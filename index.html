@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.98 Build 175', title: 'Staff Match Results Redesign', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.102 Build 179', title: 'World Balance and Release Candidate Testing', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -1712,8 +1712,8 @@ function genName(nat, teamId) {
     const profile = profiles ? weightedPick(profiles, x => x.weight) : fallback;
     const first = pick(profile.first), last = pick(profile.last);
     const full = first + ' ' + last;
-    const sameSurname = teamId && Object.values(game.players || {}).some(p => p.teamId === teamId && p.last === last);
-    if (!game._names[full] && (!sameSurname || tries > 100)) {
+    const sameSurname = teamId && Object.values(game.players || {}).some(p => !p.retired && p.teamId === teamId && p.last === last);
+    if (!game._names[full] && (!sameSurname || tries > 240)) {
       game._names[full] = 1;
       return [first, last];
     }
@@ -1721,7 +1721,7 @@ function genName(nat, teamId) {
   // Keep generating unique names even when a long-running career exhausts
   // its usual combinations; never duplicate a retired player's known name.
   for (let i = 2; ; i++) {
-    const first = pick(fallback.first), last = pick(fallback.last) + ' ' + i;
+    const first = pick(fallback.first), last = pick(fallback.last) + (i > 250 ? ' ' + i : '');
     const full = first + ' ' + last;
     if (!game._names[full]) { game._names[full] = 1; return [first, last]; }
   }
@@ -1916,7 +1916,13 @@ function makeProspect(forcedRole) {
   const q = randInt(46, 60) + RATING_SHIFT;
   const age = randInt(17, 20);
   const p = makePlayer({ role, q, age, prospect: true });
-  p.pot = clamp(peakOvr(p) + randInt(10, 28), 66, 96);
+  // Most prospects have professional ceilings; exceptional potential is rare.
+  // A small genuine upper tail is retained, without hard global superstar quotas.
+  const ceilingRoll = rand();
+  const extra = ceilingRoll < 0.007 ? randInt(22, 30) : ceilingRoll < 0.065 ? randInt(15, 22) :
+    ceilingRoll < 0.30 ? randInt(9, 16) : randInt(4, 11);
+  p.pot = clamp(peakOvr(p) + extra, peakOvr(p), Math.max(peakOvr(p), ceilingRoll < 0.007 ? 99 : ceilingRoll < 0.065 ? 96 : 92));
+  p.generationTalentBand = ceilingRoll < 0.007 ? 'exceptional' : ceilingRoll < 0.065 ? 'high' : 'regular';
   return p;
 }
 
@@ -2128,6 +2134,42 @@ for (const [nat, extra] of Object.entries(WORLD_NAME_EXPANSION)) {
 const NAME_PARTICLES = new Set(['van','de','der','du','Da','Al','Leede','Beek','Dussen','Toit','Wyk','Silva','Hasan','Balushi','Harthi','Habsi','Riyami','Mukhaini','Maawali','Busaidi','Lawati']);
 for (const profiles of Object.values(COUNTRY_NAME_PROFILES)) for (const profile of profiles) {
   if (profile.last.length > 1) profile.last = profile.last.filter(s => !NAME_PARTICLES.has(s));
+}
+
+// B177: additional linked regional naming profiles, used for future generated players only.
+// Within-profile first/surname pairing avoids arbitrary combinations across cultures.
+const GENERATION_NAME_PROFILES = {
+  AUS:[
+    {weight:9,first:['Aiden','Kobe','Jai','Dylan','Mason','Kai','Levi','Hudson','Taj','Kye','Jett','Hunter','Ashton','Wyatt','Cody'],last:['Walsh','McLean','OBrien','OConnor','Hughes','Kelleher','Bishop','Madden','Connolly','Tierney','Flanagan','Sayers','Baxter','Holloway','Warner']},
+    {weight:7,first:['Arnav','Dhruv','Kartik','Nikhil','Vihaan','Ayaan','Dev','Neel','Viraj','Kabir','Yuvan','Mihir'],last:['Desai','Mehta','Shah','Kapoor','Reddy','Rao','Menon','Iyer','Chaudhary','Bhatia','Subramanian','Chopra']},
+    {weight:5,first:['Minh','Thanh','Bao','Huy','Khoa','Linh','Anh','Duy','Quang','Tuan'],last:['Nguyen','Tran','Le','Pham','Hoang','Huynh','Vo','Dang','Bui','Do']},
+    {weight:4,first:['Tane','Ari','Mana','Kauri','Hemi','Rawiri','Nikau','Wiremu'],last:['Rangi','Ngata','Kingi','Tamatea','Ropata','Paewai','Te Aho','Whaitiri']},
+    {weight:5,first:['Omar','Yusuf','Zayd','Ibrahim','Hamza','Bilal','Musa','Sami','Zain'],last:['Hassan','Khalil','Farah','Rahman','Ahmed','Saleh','Haddad','Khan','Qureshi']}
+  ],
+  ENG:[
+    {weight:9,first:['Elliot','Archie','Sebastian','Theo','Finley','Arthur','Jude','Owen','Hugo','Albie','Ruben','Louis','Ralph'],last:['Atkinson','Henderson','Goodwin','Briggs','Crawford','Holland','Whitmore','Langford','Houghton','Kendall','Armitage']},
+    {weight:7,first:['Saif','Ayaan','Zayan','Sohail','Sameer','Shayan','Haris','Hamza','Rayan','Danish'],last:['Akhtar','Asghar','Chaudhry','Nawaz','Saeed','Sheikh','Aziz','Khan','Hussain']}
+  ],
+  NZ:[
+    {weight:9,first:['Hemi','Te Ariki','Wiremu','Rawiri','Kauri','Rangi','Ari','Nikau','Matiu','Manaaki'],last:['Ropata','Tamehana','Ngata','Whaanga','Kingi','Taiaroa','Rangihau','Whaitiri']},
+    {weight:9,first:['Harrison','Lucas','Eli','Ollie','Beau','Toby','Reuben','Felix','Jonty','Caleb','Arlo'],last:['McMillan','Hawkins','Fisher','Anderson','Nicholson','Cunningham','Robson','Henderson','Carter']}
+  ],
+  SA:[
+    {weight:7,first:['Luthando','Siyabonga','Sanele','Bongani','Thabiso','Nkosinathi','Lwazi','Sifiso','Mandla','Thulani'],last:['Mahlangu','Dube','Mthembu','Khumalo','Zulu','Mabena','Mokoena','Ntuli','Ndlovu']},
+    {weight:7,first:['Hendrik','Willem','Arno','Jaco','Francois','Christiaan','Stefan','Pieter'],last:['van Rensburg','van der Merwe','de Klerk','Pretorius','van Niekerk','Venter','du Preez','Steyn']}
+  ],
+  WI:[
+    {weight:8,first:['Kemar','Trevon','Jamar','Jayden','Kadeem','Dion','Marlon','Akeem','Rashawn','Khalil'],last:['McCoy','Hinds','Forde','Seales','Browne','Brathwaite','Dottin','Chase','Hosein','Walsh']}
+  ],
+  CAN:[
+    {weight:6,first:['Navdeep','Gurkirat','Jaspreet','Harnoor','Arsh','Simran','Prabhjot','Karan'],last:['Dhillon','Gill','Brar','Sandhu','Saini','Bajwa','Sidhu','Chahal']}
+  ],
+  USA:[
+    {weight:7,first:['Mateo','Javier','Luis','Diego','Gabriel','Emilio','Andre','Malik','Miles'],last:['Rivera','Rodriguez','Morales','Alvarez','Garcia','Johnson','Washington','Jackson','Cruz']}
+  ]
+};
+for(const [nation, profiles] of Object.entries(GENERATION_NAME_PROFILES)) {
+  COUNTRY_NAME_PROFILES[nation] = (COUNTRY_NAME_PROFILES[nation] || []).concat(profiles);
 }
 
 // Verified player names. Ratings and roles are provisional game models, not official ratings.
@@ -2648,9 +2690,20 @@ function ballContextC3(M, inn, batter, bowler, sc) {
   const fatigueRisk = fmt === 'FC' ? Math.max(0, sc.b - 135) * 0.00065 : 0;
   const phaseRisk = fmt === 'FC' ? 0 : (fmt === 'OD' ? 0.11 : 0.14) * Math.max(0, phase - 0.7) / 0.3;
   const wicketRisk = fmt === 'FC' ? 0.025 * Math.max(0, wk - 5) : 0.03 * Math.max(0, wk - 5);
+  // B176: long first-class innings remain possible. As a side passes 500,
+  // accumulated batting fatigue adds modest wicket pressure rather than an
+  // artificial innings total, declaration or hard maximum score.
+  const longInningsRisk = fmt === 'FC' ? Math.min(0.25, Math.max(0, inn.runs - 500) / 650) : 0;
   // B162: collapse brake. In white-ball cricket a side five or more down for a low score
   // stops attacking and tries to bat the overs out, so very low totals stay rare.
-  const collapseBrake = fmt !== 'FC' && wk >= 5 && inn.runs < (fmt === 'OD' ? 90 : 60) ? -0.35 : 0;
+  // B176: a collapse is a process, not a switch that activates only after
+  // the fifth wicket. Earlier consolidation and a progressively stronger
+  // response make 20–30 all-out ODI innings much rarer without score floors.
+  // A high run rate with wickets lost does not trigger the full protection.
+  const fragile = fmt !== 'FC' && inn.runs < (fmt === 'OD' ? 110 : 65);
+  const collapseBrake = !fragile || wk < 3 ? 0 :
+    -(fmt === 'OD' ? 0.16 : 0.12) * Math.min(5, wk - 2) *
+    clamp((fmt === 'OD' ? 115 : 70) / Math.max(fmt === 'OD' ? 65 : 40, inn.runs + 35), 0.7, 1.45);
   // Preserve the original context-sensitive plan, intent, field, condition and
   // bowler modifiers, while replacing only the rating hazard and settling term.
   const oldSet = sc.b < 10 ? -(10 - sc.b) * 0.6 : sc.b > 40 ? Math.min(fmt === 'FC' ? 3 : 1.5, (sc.b - 40) / 15) : 0;
@@ -2668,7 +2721,10 @@ function ballContextC3(M, inn, batter, bowler, sc) {
   const eliteBat = clamp((batRating(batter, fmt) - RATING_SHIFT - 82) / 11, 0, 1) ** 2;
   const eliteBowl = canBowl(bowler) ? clamp((bowlRating(bowler, fmt) - RATING_SHIFT - 82) / 11, 0, 1) ** 2 : 0;
   const eliteAdj = -ELITE_RAMP.bat[fmt] * eliteBat + ELITE_RAMP.bowl[fmt] * eliteBowl;
-  let hazard = logistic(logit(baseHazard) - 0.37 * gap + Math.log(contextMul) + initialRisk + fatigueRisk + phaseRisk + wicketRisk + collapseBrake + C31_HAZARD_LOGIT_ADJ[fmt] + eliteAdj);
+  // B179: Test-only 0.15 log-odds survival adjustment. In an initial 70-match
+  // ball-by-ball sample, Test draws increased from 1/70 to 5/70. Shield and
+  // white-ball dismissals are untouched. This is provisional, not a hard draw quota.
+  let hazard = logistic(logit(baseHazard) - 0.37 * gap + Math.log(contextMul) + initialRisk + fatigueRisk + phaseRisk + wicketRisk + longInningsRisk + collapseBrake + C31_HAZARD_LOGIT_ADJ[fmt] + (M.comp === 'TEST' ? -0.15 : 0) + eliteAdj);
   hazard = clamp(hazard, fmt === 'FC' ? 0.007 : fmt === 'OD' ? 0.010 : 0.016, fmt === 'FC' ? 0.042 : fmt === 'OD' ? 0.065 : 0.095);
   // Reweight the *conditional* scoring distribution independently from hazard:
   // remove a fraction of the extreme matchup boundary multiplier without
@@ -2699,13 +2755,16 @@ function internationalWhiteBallEdge(M, inn, batter, bowler, context) {
   // from giving deterministic wickets or boundaries.
   const gap = clamp(b - w, -30, 30);
   const edge = Math.tanh(gap / 22);
-  const wicketMul = Math.exp(-0.38 * edge);
+  // B176: keep genuine international skill separation, but do not let the
+  // second international modifier compound full-strength with C3.1's elite
+  // bowling and a batting collapse. Opposite-sign gaps remain symmetrical.
+  const wicketMul = Math.exp(-0.24 * edge);
   const boundaryMul = Math.exp(0.29 * edge);
   const singleMul = Math.exp(0.07 * edge);
   const p = { ...context, weights: context.weights.slice() };
   p.pW = clamp(p.pW * wicketMul,
     M.fmt === 'OD' ? 0.009 : 0.014,
-    M.fmt === 'OD' ? 0.072 : 0.105);
+    M.fmt === 'OD' ? 0.060 : 0.095);
   p.weights[1] *= singleMul;
   p.weights[4] *= boundaryMul;
   p.weights[5] *= boundaryMul;
@@ -5551,7 +5610,7 @@ function academyPotentialBoost(l) { return (l - 1) * 2 + (l >= 5 ? 2 : 0); }
 const FACILITIES = {
   training: { label:'High performance centre', desc:'Improves annual skill growth for developing players; cannot exceed their potential.', eff: l => `+${Math.round((l - 1) * FACILITY_TRAINING_STEP * 100)}% positive development` },
   medical:  { label:'Medical and recovery', desc:'Reduces match injuries and improves daily fitness recovery.', eff: l => `−${Math.round((l - 1) * FACILITY_MEDICAL_RISK_STEP * 100)}% injury risk · +${Math.round((l - 1) * FACILITY_MEDICAL_RECOVERY_STEP * 100)}% recovery` },
-  academy:  { label:'Youth academy', desc:'More graduates and higher starting ability and potential each off-season.', eff: l => `${academyGraduateCount(l)} graduate${academyGraduateCount(l) === 1 ? '' : 's'}/year · +${academyPotentialBoost(l)} potential` },
+  academy:  { label:'Youth academy', desc:'More graduates and higher starting ability and potential each off-season.', eff: l => `${academyGraduateCount(l)} graduate${academyGraduateCount(l) === 1 ? '' : 's'}/year · up to +${academyPotentialBoost(l)} potential (rarity-adjusted)` },
   stadium:  { label:'Stadium and members', desc:'Larger matchday capacity and attendance-driven gate income.', eff: l => `${(12 + (l - 1) * 6)}k capacity · bigger crowds` }
 };
 const TICKET = { low:{ label:'Low prices', demand:1.15, price:0.75, fans:+1 }, standard:{ label:'Standard', demand:1, price:1, fans:0 }, premium:{ label:'Premium', demand:0.85, price:1.35, fans:-1 } };
@@ -5936,9 +5995,19 @@ function academyIntake() {
     const roleOptions=typeof FA_INTAKE_ROLES!=='undefined'?FA_INTAKE_ROLES[roleGroup]:null;
     const p = makeProspect(roleOptions?pick(roleOptions):undefined);
     p.prospect = false; p.academy = true;
+    // Academy raises prospect quality, but cannot turn every graduate into a
+    // world-class talent. The uppermost potential remains a rare natural roll.
     const boost = academyPotentialBoost(lvl);
-    Object.keys(p.sk).forEach(k => p.sk[k] = clamp(p.sk[k] + boost * 0.5, 15, 99));
-    p.pot = clamp(p.pot + boost, 61, 97);
+    const basePotential = p.pot;
+    const headroom = Math.max(0, 93 - basePotential);
+    const effectivePotential = Math.round(boost * (basePotential >= 93 ? .18 : basePotential >= 88 ? .42 : .78));
+    const exceptional = p.generationTalentBand === 'exceptional';
+    const high = p.generationTalentBand === 'high';
+    const ceiling = exceptional ? 99 : high ? 96 : 93;
+    Object.keys(p.sk).forEach(k => p.sk[k] = clamp(p.sk[k] + boost * .30, 15, 99));
+    p.pot = clamp(Math.max(peakOvr(p), basePotential + Math.min(effectivePotential, headroom + (exceptional ? 6 : high ? 3 : 0))), peakOvr(p), Math.max(peakOvr(p), ceiling));
+    // Legacy field retained; new metadata only describes intake generation.
+    p.academyOriginLevel = lvl;
     ids.push(p.id);
   }
   return ids;
@@ -7508,7 +7577,14 @@ function aiFreeAgency() {
       const need = groupNeeds(t.id);
       const candidates = freeAgents().filter(p => askingSalary(p) <= capSpace(t.id) &&
         (p.nat === 'AUS' || overseasCount(t.id) < OVERSEAS_MAX))
-        .map(p => ({p, value:tradeValue(p), score:tradeValue(p)*(1+need[group(p)]*1.5)+recruitmentRolePriority(t.id,p)}))
+        .map(p => {
+          const incumbents=sq.filter(x=>group(x)===group(p));
+          const ageing=incumbents.filter(x=>x.age>=33).length;
+          const youth=incumbents.filter(x=>x.age<=26).length;
+          const succession=(ageing && youth<2 && p.age<=26) ? 12 + ageing*4 : 0;
+          const contractRisk=incumbents.filter(x=>x.contract?.years<=1).length;
+          return {p, value:tradeValue(p), score:tradeValue(p)*(1+need[group(p)]*1.5)+recruitmentRolePriority(t.id,p)+succession+contractRisk*1.5};
+        })
         .sort((a,b)=>b.score-a.score);
       const cand = candidates[0];
       if (!cand) break;
@@ -7587,15 +7663,27 @@ function recordEliteRatingSnapshot() {
   history.push(current);
   game.eliteRatingHistory=history.slice(-30);
 }
+function talentGenerationBalance(){
+  const cohorts={};
+  for(const p of Object.values(game?.players||{})){
+    if(p.retired||p.prospect||p.academy)continue;
+    const club=p.teamId||'FREE';
+    if(!cohorts[club])cohorts[club]={players:0,overall90:0,overall95:0,overall97:0,potential93:0,potential97:0,agedUnder25:0};
+    const a=cohorts[club],r=peakOvr(p);
+    a.players++;a.overall90+=r>=90;a.overall95+=r>=95;a.overall97+=r>=97;
+    a.potential93+=(p.pot||0)>=93;a.potential97+=(p.pot||0)>=97;a.agedUnder25+=p.age<25;
+  }
+  return {year:game.year,clubs:cohorts,policy:'No retrospective rating changes; draft potential rarity and academy taper apply only to newly generated prospects.'};
+}
 function downloadEliteRatingAudit() {
   if(!game)return;
   const data={report:'Legacy Cricket Elite Rating Audit',reportVersion:1,build:BUILD,
-    exportedAt:new Date().toISOString(),current:eliteRatingAudit(),
+    exportedAt:new Date().toISOString(),current:eliteRatingAudit(),generation:talentGenerationBalance(),
     snapshots:Array.isArray(game.eliteRatingHistory)?game.eliteRatingHistory:[],
     limitations:'Historical per-season snapshots begin only when Build 168 first records them. Active player totals exclude retired players and unsigned draft/academy prospects. No historic ratings are reconstructed.'};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`legacy-cricket-rating-audit-${game.year}-B168.json`;
+  a.download=`legacy-cricket-rating-audit-${game.year}-B179.json`;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   flash('Elite rating audit exported. No player ratings were changed.');
 }
@@ -7607,7 +7695,7 @@ function eliteRatingAuditPanel() {
   const ages=Object.entries(a.ages).map(([k,r])=>`<div class="kv"><span>${esc(k)} · ${r.players} players</span><b>${v(r)}</b></div>`).join('');
   const history=Array.isArray(game.eliteRatingHistory)?game.eliteRatingHistory:[];
   const trends=history.slice(-10).map(h=>`<div class="kv"><span>${esc(h.season||String(h.year))} · ${h.peak.players} active</span><b>${v(h.peak)}</b></div>`).join('');
-  return panel('Elite rating distribution · Build 168',`<div class="pb"><p class="s muted" style="margin-top:0">Active players across the cricket world. Columns: <b>90+ / 95+ / 97+</b>. Each player is counted once in the peak column, and once per format in format columns.</p><div class="kv"><span>All active players · ${a.peak.players}</span><b>${v(a.peak)}</b></div><div class="kv"><span>Potential 97+ (not current rating)</span><b>${a.talent.potential97}</b></div><button class="btn pri block" onclick="downloadEliteRatingAudit()">Export full ratings audit (.json)</button></div><div class="mhead">By format</div>${formats}<div class="mhead">Domestic clubs · best format</div>${clubs}<div class="mhead">Age groups · best format</div>${ages}<div class="mhead">Season-start trend · best format</div>${trends||'<div class="pb s muted">No snapshots yet. The first snapshot is recorded at the next new season; export current ratings now for a baseline.</div>'}<div class="pb xs muted">Snapshots are compact, saved once per season and do not modify player skills. Older seasons without snapshots cannot be reconstructed.</div>`,{flush:true});
+  return panel('Elite rating distribution · Build 179',`<div class="pb"><p class="s muted" style="margin-top:0">Active players across the cricket world. Columns: <b>90+ / 95+ / 97+</b>. Each player is counted once in the peak column, and once per format in format columns.</p><div class="kv"><span>All active players · ${a.peak.players}</span><b>${v(a.peak)}</b></div><div class="kv"><span>Potential 97+ (not current rating)</span><b>${a.talent.potential97}</b></div><button class="btn pri block" onclick="downloadEliteRatingAudit()">Export full ratings audit (.json)</button></div><div class="mhead">By format</div>${formats}<div class="mhead">Domestic clubs · best format</div>${clubs}<div class="mhead">Age groups · best format</div>${ages}<div class="mhead">Season-start trend · best format</div>${trends||'<div class="pb s muted">No snapshots yet. The first snapshot is recorded at the next new season; export current ratings now for a baseline.</div>'}<div class="pb xs muted">Snapshots are compact, saved once per season and do not modify player skills. Older seasons without snapshots cannot be reconstructed.</div>`,{flush:true});
 }
 // Build 172: aggregate calibration audit. Derive only from actual fixture results,
 // recorded scorecards and current contract rosters. Never estimate unsaved seasons.
@@ -7649,8 +7737,40 @@ function recordCompetitionCalibrationSnapshot() {
   if(index>=0)list[index]=rec; else list.push(rec);
   game.calibrationHistory=list.slice(-30);
 }
+// B179: observed extremes derived solely from actual saved scorecards. This is a
+// diagnostic, not a new career ledger, so it does not enlarge iPhone save files.
+function observedScoringBalance(){
+  const rows={FC:[],OD:[],T20:[]};
+  const cards=Object.values(game?.scorecards||{});
+  for(const card of cards){
+    if(!rows[card?.fmt] || !Array.isArray(card.innings))continue;
+    for(const inn of card.innings){
+      if(!inn || !Number.isFinite(inn.runs) || !Number.isFinite(inn.wkts))continue;
+      // Incomplete innings are visible but excluded from all-out statistics.
+      rows[card.fmt].push({runs:inn.runs,wickets:inn.wkts,balls:inn.balls||0,
+        allOut:inn.wkts===10,completed:!!inn.closed || inn.wkts===10,
+        competition:card.comp||'',team:inn.bat||''});
+    }
+  }
+  const out={};
+  for(const [fmt,data] of Object.entries(rows)){
+    const completed=data.filter(x=>x.completed);
+    const sorted=completed.map(x=>x.runs).sort((a,b)=>a-b);
+    const percentile=q=>sorted.length?sorted[Math.min(sorted.length-1,Math.floor((sorted.length-1)*q))]:null;
+    out[fmt]={innings:data.length,completed:completed.length,
+      allOut:completed.filter(x=>x.allOut).length,
+      averageRuns:completed.length?Math.round(completed.reduce((a,x)=>a+x.runs,0)/completed.length):null,
+      p10:percentile(.1),median:percentile(.5),p90:percentile(.9),
+      under50AllOut:completed.filter(x=>x.allOut&&x.runs<50).length,
+      under100AllOut:completed.filter(x=>x.allOut&&x.runs<100).length,
+      over500:completed.filter(x=>x.runs>=500).length,
+      over700:completed.filter(x=>x.runs>=700).length};
+  }
+  return {source:'Retained scorecards, no estimated fixtures',byFormat:out};
+}
 function calibrationAuditPanel(){
   const a=competitionCalibrationSnapshot();if(!a)return '';
+  const observed=observedScoringBalance();
   const summary=CALIBRATION_COMPS.map(id=>{
     const r=a.competitions[id];if(!r||!r.scheduled)return '';
     return `<div class="kv"><span>${esc(COMPS[id]?.name||id)} · ${r.completed}/${r.scheduled} completed</span><span>${r.draws} draws · ${r.noResults} NR</span></div>`;
@@ -7661,9 +7781,11 @@ function calibrationAuditPanel(){
     const test=h.competitions?.TEST, shield=h.competitions?.SHIELD;
     return `<div class="kv"><span>${esc(h.season||String(h.year))}</span><span>Tests ${test?.draws??0}/${test?.completed??0} drawn · Shield ${shield?.draws??0}/${shield?.completed??0} drawn</span></div>`;
   }).join('');
-  return panel('Competition and AI calibration · Build 172',
-    `<div class="pb"><p class="s muted" style="margin-top:0">Read-only evidence from completed fixtures and current squads. Historical snapshots are recorded at season review, beginning with this build. No match probabilities or player ratings are changed.</p>
+  return panel('Competition and AI calibration · Build 179',
+    `<div class="pb"><p class="s muted" style="margin-top:0">Read-only evidence from completed fixtures and current squads. Historical snapshots are recorded at season review, beginning with this build. Match rules remain unchanged from Build 176 and existing player ratings are never rewritten.</p>
     <button class="btn pri block" onclick="downloadCalibrationAudit()">Export calibration report (.json)</button></div>
+    <div class="mhead">Observed innings balance · Build 179</div>
+    ${Object.entries(observed.byFormat).map(([fmt,v])=>`<div class="kv"><span>${fmt} · ${v.completed} completed innings</span><span>${v.averageRuns??'–'} avg · ${v.under50AllOut} all-out &lt;50 · ${v.over700} totals 700+</span></div>`).join('')}
     <div class="mhead">Match outcomes this season</div>${summary||'<div class="pb s muted">No scheduled competition results yet.</div>'}
     <div class="mhead">Domestic club succession and positional cover</div>${rosters}
     <div class="mhead">Completed season history · draws</div>${trends||'<div class="pb s muted">No season-end calibration snapshot yet.</div>'}
@@ -7675,7 +7797,7 @@ function downloadCalibrationAudit(){
     exportedAt:new Date().toISOString(),current:competitionCalibrationSnapshot(),
     history:Array.isArray(game.calibrationHistory)?game.calibrationHistory:[],
     leagueHistory:(game.history||[]).map(x=>({year:x.year,champions:x.champions})),
-    matchEngine:matchEngineDiagnosticReport(),
+    matchEngine:matchEngineDiagnosticReport(),observedScoring:observedScoringBalance(),
     limitations:'No synthetic matches, no invented results. Previous seasons without snapshots have only available league champions. Detailed batting data covers retained scorecards only.'};
   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
@@ -7871,6 +7993,14 @@ function balanceLeague() {
     if (canBowl(p) && p.sk.bowl > 35) ['bowl','acc','vari','death'].forEach(k => p.sk[k] = clamp(p.sk[k] + d, 15, 99));
   });
 }
+// B176: progressive development taper is prospective only. Never reduce
+// existing ratings, alter potential or rewrite a career at load time.
+function eliteDevelopmentFactor(rating) {
+  if (rating < 84) return 1;
+  if (rating < 90) return 1 - (rating - 84) * 0.045;
+  if (rating < 95) return 0.73 - (rating - 90) * 0.07;
+  return Math.max(0.12, 0.38 - (rating - 95) * 0.065);
+}
 function developPlayer(p) {
   const cur = peakOvr(p), head = p.pot - cur;
   // B110: Players stay in their prime through their early thirties. Age
@@ -7896,7 +8026,16 @@ function developPlayer(p) {
   if (g > 0 && played >= 12) g += 0.6;
   if (p.age <= 22 && rand() < 0.06) g += 4;
   if (g > 0) g = head <= 0 ? 0 : Math.min(g, Math.max(0.3, head * 0.5));
-  if (g > 0 && p.teamId === U()) g *= 1 + (facLevel('training') - 1) * FACILITY_TRAINING_STEP;
+  if (g > 0 && p.teamId === U()) {
+    // Strong facilities still speed younger players, but their effect declines
+    // for established older players and never compounds without limit.
+    const ageWeight = p.age <= 23 ? 1 : p.age <= 27 ? .82 : p.age <= 31 ? .58 : .35;
+    g *= 1 + (facLevel('training') - 1) * FACILITY_TRAINING_STEP * ageWeight;
+  }
+  // B176: a player already rated 90+ should not improve at the same rate as
+  // an emerging prospect. Preserve natural superstars while reducing the
+  // accumulation of whole squads at 95–99 over long careers.
+  if (g > 0) g *= eliteDevelopmentFactor(cur);
   let batM = 1, bowlM = 1;
   if (p.teamId && teamDef(p.teamId) && !teamDef(p.teamId).intl) {
     const hm = 0.9 + staffEff(p.teamId, 'head') / 500;
@@ -7913,7 +8052,16 @@ function developPlayer(p) {
   const prof = ensurePersona(p) === 'professional' && g > 0 ? 1.1 : 1;
   const bs = staffSpec(p.teamId, 'bat'), ws = staffSpec(p.teamId, 'bowl');
   const specK = k => g <= 0 ? 1 : ((bs === 'technique' && (k === 'tech' || k === 'temp')) || (bs === 'power' && k === 'power') ? 1.1 : 1) * (['bowl','acc','vari','death'].includes(k) && ws ? (ws === (isSpin(p) ? 'spin' : 'pace') ? 1.12 : 0.92) : 1);
-  const bump = (k, m) => { const fm = g > 0 ? (focus.length ? (focus.includes(k) ? 1.6 : 0.85) : 1) : 1; p.sk[k] = clamp(Math.round(p.sk[k] + g * m * fm * prof * specK(k) * (0.7 + rand() * 0.6)), 15, 99); };
+  const bump = (k, m) => {
+    const fm = g > 0 ? (focus.length ? (focus.includes(k) ? 1.35 : 0.90) : 1) : 1;
+    // Coaching, facility, focus and professionalism are still meaningful,
+    // but their joint effect is bounded so each cannot multiply every other.
+    const combined = g > 0 ? Math.min(p.age <= 23 ? 1.60 : p.age <= 27 ? 1.45 : 1.25, m * fm * prof * specK(k)) : m;
+    const oldSkill = p.sk[k];
+    // Diminishing returns on the actual skill, not merely the overall rating.
+    const skillFactor = g > 0 ? eliteDevelopmentFactor(oldSkill) : 1;
+    p.sk[k] = clamp(Math.round(oldSkill + g * combined * skillFactor * (0.7 + rand() * 0.6)), 15, 99);
+  };
   if (g > 0 && focus.length) focus.forEach(k => { if (k === 'keep' && grp !== 'WK') bump('keep', 0.8); if (k === 'stamina') bump('stamina', 0.8); if (['bowl','acc','vari'].includes(k) && grp === 'BAT') bump(k, 0.7); });
   const bat = ['tech','temp','power','rot'], bowl = ['bowl','acc','vari','death'];
   if (grp === 'BAT' || grp === 'WK') bat.forEach(k => bump(k, g > 0 ? batM : 1));
@@ -8085,7 +8233,12 @@ function processContracts() {
     if (p.contract.years > 0) return;
     if (p.teamId === U()) { const per = ensurePersona(p); expiring.push({ id: p.id, ask: Math.round(askingSalary(p) * (p.morale < 50 ? 1.15 : 1) * (per === 'loyal' ? 0.9 : per === 'ambitious' ? 1.1 : 1) / 5000) * 5000, years: p.age >= 32 ? 1 : 2, status: 'pending' }); return; }
     const ask = askingSalary(p);
-    const keep = playerValueScore(p) > 0.12 && p.age <= 33 && rand() < 0.8 && payroll(p.teamId) - p.contract.salary + ask <= SALARY_CAP;
+    const neededRole = groupNeeds(p.teamId)[group(p)] || 0;
+    const replacement = squadOf(p.teamId).filter(x=>x.id!==p.id && group(x)===group(p) && x.age<=31).length;
+    const valuableVeteran = p.age >= 34 && peakOvr(p)>=85 && (neededRole>0.2 || replacement<2);
+    const keep = !retirementContractBlock(p) && playerValueScore(p) > (valuableVeteran ? 0.06 : 0.12) &&
+      p.age <= (valuableVeteran ? 38 : 34) && rand() < (valuableVeteran ? .86 : .78) &&
+      payroll(p.teamId) - p.contract.salary + ask <= SALARY_CAP;
     if (keep) p.contract = { salary: ask, years: randInt(1, 3) };
     else { p.teamId = null; p.contract = null; }
   });
