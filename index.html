@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.102 Build 179', title: 'World Balance and Release Candidate Testing', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.103 Build 180', title: 'International Ecosystem and Season Leaders', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -1486,8 +1486,12 @@ const CAL = {
   T20: [64,67,70,73,76,79,82,85,88,91], T20_SEMI: 95, T20_FINAL: 99,
   TRADE_DEADLINE: 118,
   WINDOWS: [
-    { id:'TEST', label:'Test summer', fmt:'FC', start:50, end:102, size:14, matches:5 },
-    { id:'WB',   label:'White-ball tour', fmt:'OD', start:118, end:146, size:15, matches:6 }
+    // Three non-overlapping international Test windows, reserved for Australia.
+    // Former saves retain their own serialized window and fixture lists.
+    { id:'TEST_EARLY', label:'Early-season Test tour', fmt:'FC', start:9, end:39, size:15, matches:3 },
+    { id:'TEST', label:'Test summer', fmt:'FC', start:50, end:102, size:15, matches:5 },
+    { id:'WB', label:'White-ball tour', fmt:'OD', start:118, end:146, size:15, matches:6 },
+    { id:'TEST_LATE', label:'Late-season Test tour', fmt:'FC', start:174, end:207, size:15, matches:3 }
   ]
 };
 
@@ -1979,15 +1983,34 @@ function buildSeason(year) {
   COMP_ORDER.forEach(c => { standings[c] = {}; ids.forEach(id => standings[c][id] = blankStanding()); });
   // Australia's series opponents come from the full members only; associates play the World Cup and world tours.
   const opps = shuffle(Object.keys(NATION_STRENGTH).filter(n => !['SCO','NED','NEP','USA','CAN','NAM','OMA','UAE'].includes(n)));
-  const windows = CAL.WINDOWS.map((w, i) => Object.assign({}, w, { opp: opps[i], squad: [], result: null, fx: [] }));
+  // Reserve three different established Test opponents, then a separate white-ball
+  // rival. This keeps 3+2..5+3 Tests in the annual calendar without repeating a
+  // Test opponent within the same season.
+  const assigned=[];
+  const nextOpponent=(testOnly)=>{
+    const candidates=(testOnly ? opps.filter(n=>WTC_TEAMS.includes(n)) : opps);
+    const chosen=candidates.find(n=>!assigned.includes(n))||candidates[0];
+    assigned.push(chosen);
+    return chosen;
+  };
+  const windows = CAL.WINDOWS.map(w => Object.assign({}, w, {
+    opp: nextOpponent(w.fmt==='FC'), squad: [], result: null, fx: []
+  }));
   windows.forEach(w => {
     const venues = shuffle(ids);
-    const testDates = [52,62,72,82,93];
-    const count = australiaTestSeriesLength(w.opp);
-    const plan = w.id === 'TEST'
-      ? testDates.slice(0, count).map(day => [day,'TEST'])
+    const isTestTour = w.fmt === 'FC';
+    const dates = w.id === 'TEST_EARLY' ? [10,18,26]
+      : w.id === 'TEST_LATE' ? [175,183,191]
+      : [52,62,72,82,93];
+    // A full summer can contain a five-Test marquee contest. Touring blocks
+    // generally provide two or three Tests, generating 7-11 per season.
+    const count = !isTestTour ? 0 : w.id === 'TEST'
+      ? australiaTestSeriesLength(w.opp)
+      : dates.length;
+    const plan = isTestTour
+      ? dates.slice(0, count).map(day => [day,'TEST'])
       : [[121,'ODI'],[125,'ODI'],[129,'ODI'],[134,'T20I'],[137,'T20I'],[140,'T20I']];
-    if (w.id === 'TEST') {
+    if (isTestTour) {
       w.matches = count;
       // Keep national players on duty until the final scheduled Test finishes,
       // rather than for the unused remainder of the old five-Test window.
@@ -4412,7 +4435,8 @@ function worldTourPairs(year, block) {
 }
 function addWorldFixtures(year, fixtures, windows, nextId) {
   const seasonTours = [];
-  // Three distinct tour windows, with a natural short gap between multi-format series.
+  // Three distinct tour blocks, with Test cricket scheduled in every block for
+  // established nations so worldwide career counts reflect a working calendar.
   // Each country faces rotating opponents instead of only one annual pairing.
   const starts = [7, 77, 147];
   starts.forEach((base, block) => worldTourPairs(year, block).forEach(([home, away], idx) => {
@@ -4421,7 +4445,7 @@ function addWorldFixtures(year, fixtures, windows, nextId) {
     // fixtures in loaded careers are never regenerated or modified.
     const marquee = ['ENG','IND','SA','NZ','PAK'].includes(home) && ['ENG','IND','SA','NZ','PAK'].includes(away);
     const established = WTC_TEAMS.includes(home) && WTC_TEAMS.includes(away);
-    const testCount = block === 1 ? 0 : (marquee && block === 0 && (year + idx) % 3 === 0 ? 4 : established ? (year + block + idx) % 3 === 0 ? 3 : 2 : 1);
+    const testCount = block === 1 ? (established ? 2 : 1) : (marquee && block === 0 && (year + idx) % 3 === 0 ? 4 : established ? (year + block + idx) % 3 === 0 ? 3 : 2 : 1);
     const odiCount = (year + block + idx) % 5 === 0 ? 2 : 3;
     const t20Count = (year + block * 2 + idx) % 4 === 0 ? 2 : 3;
     const formats = [...(testCount ? [['TEST',testCount]] : []), ['ODI',odiCount], ['T20I',t20Count]];
@@ -7228,6 +7252,19 @@ function computeAwards() {
   return a;
 }
 
+// B180: Season top-five lists derive from the same scored season statistics as
+// player profiles. No separate match-stat ledger or fictional performances.
+function domesticSeasonTopFive() {
+  const ps=Object.values(game.players).filter(p=>!p.retired && TEAM_DEFS.some(t=>t.id===p.teamId));
+  const result={};
+  for(const f of FMT_LIST){
+    const ranked=stat=>ps.filter(p=>p.stats?.season?.[f]?.[stat]>0)
+      .sort((a,b)=>b.stats.season[f][stat]-a.stats.season[f][stat] || String(a.id).localeCompare(String(b.id)))
+      .slice(0,5).map(p=>({id:p.id,value:p.stats.season[f][stat],team:p.teamId,matches:p.stats.season[f].m}));
+    result[f]={runs:ranked('r'),wickets:ranked('w')};
+  }
+  return result;
+}
 // International season awards are scored from recorded scorecards only (not cumulative
 // career totals or ratings). Background fixtures without scorecards are excluded.
 // B145: Every played international contributes to a compact, save-friendly season
@@ -7311,16 +7348,18 @@ function computeIntlSeasonAwards() {
   const winners={overall:best(eligible,impact),young:best(eligible.filter(x=>P(x.id).age<=23),impact),
     bat:best(eligible,battingImpact),bowl:best(eligible,bowlImpact),
     FC:bestFmt('FC'),OD:bestFmt('OD'),T20:bestFmt('T20')};
-  const leaders={};
+  const leaders={},topFive={};
   for(const f of ['FC','OD','T20']){
     const active=rows.filter(x=>per(x,f).m>0);
-    const runs=best(active,x=>per(x,f).runs),wickets=best(active,x=>per(x,f).wickets);
-    leaders[f]={runs:runs?{id:runs.id,value:per(runs,f).runs}:null,
-      wickets:wickets?{id:wickets.id,value:per(wickets,f).wickets}:null};
+    const ranks=stat=>active.filter(x=>per(x,f)[stat]>0)
+      .sort((a,b)=>per(b,f)[stat]-per(a,f)[stat] || String(a.id).localeCompare(String(b.id)))
+      .slice(0,5).map(x=>({id:x.id,value:per(x,f)[stat],matches:per(x,f).m}));
+    topFive[f]={runs:ranks('runs'),wickets:ranks('wickets')};
+    leaders[f]={runs:topFive[f].runs[0]||null,wickets:topFive[f].wickets[0]||null};
   }
   const scheduled=game.season.fixtures.filter(f=>COMPS[f.comp]?.intl&&f.result&&!f.result.noResult&&!String(f.result.text||'').includes('Not played')).length;
   return {year:game.year,sampled:Object.keys(ledger.fixtures).length,scheduled,global:true,
-    winners:Object.fromEntries(Object.entries(winners).map(([k,v])=>[k,v?{id:v.id}:null])),leaders};
+    winners:Object.fromEntries(Object.entries(winners).map(([k,v])=>[k,v?{id:v.id}:null])),leaders,topFive};
 }
 
 // §12 TRADES, CONTRACTS, FREE AGENCY ---------------------------------------------
@@ -7948,6 +7987,7 @@ function endSeason() {
   settleSeasonFinances();
   const awards = computeAwards();
   const intlAwards = computeIntlSeasonAwards();
+  const domesticTopFive = domesticSeasonTopFive();
   game.intlSeasonHonours = game.intlSeasonHonours || [];
   game.intlSeasonHonours.unshift(intlAwards);
   game.intlSeasonHonours = game.intlSeasonHonours.slice(0, 30);
@@ -7961,7 +8001,7 @@ function endSeason() {
     const s = p.stats.season, tot = s.FC.m + s.OD.m + s.T20.m;
     if (tot) p.hist.push({ year: game.year, team: p.teamId, FC: { m: s.FC.m, r: s.FC.r, w: s.FC.w }, OD: { m: s.OD.m, r: s.OD.r, w: s.OD.w }, T20: { m: s.T20.m, r: s.T20.r, w: s.T20.w } });
   });
-  game.offseason = { awards, intlAwards, board, dev: null, expiring: [], draft: null, jobOffers: [] };
+  game.offseason = { awards, intlAwards, domesticTopFive, board, dev: null, expiring: [], draft: null, jobOffers: [] };
   if (board.fired) {
     game.gm.fired = true;
     game.offseason.jobOffers = TEAM_DEFS.filter(t => t.id !== U()).map(t => t.id).sort(() => rand() - 0.5).slice(0, 2);
@@ -9921,6 +9961,20 @@ function playerRow(p, o) {
     <div class="end">${o.end != null ? o.end : `${p.teamId === U() && p.morale < 45 ? `<span class="tag bad">${p.wantsOut ? 'Wants out' : 'Unhappy'}</span>` : ''}${o.noStatus ? '' : statusChip(p)}${o.all ? `<span class="hide-m flex" style="gap:4px">${pill(overall(p, 'FC'))}${pill(overall(p, 'OD'))}${pill(overall(p, 'T20'))}</span><span class="hide-d">${pill(overall(p, f))}</span>` : pill(o.val != null ? o.val : overall(p, f))}`}</div></div>`;
 }
 
+// B180: Compact, source-aligned leaderboards for every cricket format.
+function seasonTopFivePanel(title, list, domestic=false){
+  const rows=(list||[]).filter(x=>x && P(x.id)).slice(0,5);
+  const label=domestic?(x=>{const t=teamDef(x.team);return t ? (t.short||x.team) : (x.team||'');}):
+    (x=>NATIONS[P(x.id)?.nat]||P(x.id)?.nat||'');
+  return `<div class="day-sections" style="margin:0 0 10px"><div class="day-section-title">${esc(title)}</div>`+
+    (rows.length?rows.map((x,i)=>`<div class="day-session-row"><span style="display:flex;gap:7px;min-width:0;align-items:center"><span class="dim">${i+1}.</span><span style="min-width:0">${plink(P(x.id),pname(P(x.id)))}<span class="dim xs" style="display:block">${esc(label(x))} · ${x.matches||0} matches</span></span></span><b>${Number(x.value).toLocaleString('en-AU')}</b></div>`).join(''):
+    '<div class="empty">No recorded performances this season.</div>')+'</div>';
+}
+function domesticSeasonTopSections(top){
+  const data=top||domesticSeasonTopFive();
+  return FMT_LIST.map(f=>panel(`${compName(f)} · leading performers`,
+    `<div class="pb">${seasonTopFivePanel('Top five run scorers',data[f]?.runs,true)}${seasonTopFivePanel('Top five wicket takers',data[f]?.wickets,true)}</div>`));
+}
 function intlSeasonAwardSections(a) {
   if (!a || !a.sampled) return [panel('International awards', '<div class="empty">No retained international match scorecards this season.</div>', {flush:true})];
   const recipient=item=>item&&P(item.id)?`${nationTag(P(item.id).nat)} ${plink(P(item.id),pname(P(item.id)))}`:'<span class="dim">Not awarded</span>';
@@ -9931,7 +9985,13 @@ function intlSeasonAwardSections(a) {
     return `<div class="kv"><span>${fmt==='FC'?'Test':fmt==='OD'?'ODI':'T20I'} ${label}</span><span class="intl-award-recipient">${recipient(item)}${item?' · '+item.value:''}</span></div>`;
   }).join('')).join('');
   const note=a.global?`<div class="xs muted pb">Based on ${a.sampled} international matches recorded across all nations this season.${a.scheduled>a.sampled?' '+(a.scheduled-a.sampled)+' earlier matches lacked recoverable scorecards.':''} Award eligibility requires two appearances.</div>`:`<div class="xs muted pb">Historical award based on ${a.sampled} retained international scorecards; not a complete global sample.</div>`;
-  return [panel('International awards',`<div class="rows">${awards}</div>${note}`,{flush:true}),panel('International stat leaders',`<div class="rows">${leaders}</div>${note}`,{flush:true})];
+  const tables=['FC','OD','T20'].map(fmt=>{
+    const name=fmt==='FC'?'Test':fmt==='OD'?'ODI':'T20I';
+    const groups=a.topFive?.[fmt];
+    return groups?panel(`${name} · worldwide leaders`,`<div class="pb">${seasonTopFivePanel('Top five run scorers',groups.runs)}${seasonTopFivePanel('Top five wicket takers',groups.wickets)}</div>`):null;
+  }).filter(Boolean);
+  return [panel('International awards',`<div class="rows">${awards}</div>${note}`,{flush:true}),...tables,
+    ...(!tables.length?[panel('International stat leaders',`<div class="rows">${leaders}</div>${note}`,{flush:true})]:[] )];
 }
 // §18 OFF-SEASON ------------------------------------------------------------------
 function renderOffseason() {
@@ -9951,7 +10011,7 @@ function renderOffseason() {
         <div class="kv"><span>Confidence</span><span class="b">${b.confidence} (${b.delta >= 0 ? '+' : ''}${b.delta})</span></div></div>
         ${game.gm.fired ? `<div class="pb"><div class="note bad">The board has terminated your contract. Choose your next job.</div><div class="flex wrap" style="margin-top:8px">${o.jobOffers.map(t => `<button class="btn pri sm" onclick="acceptJob('${t}');autosave();render()">Take the ${teamName(t)} job</button>`).join('')}</div></div>` : ''}`, { flush: true })}
       ${panel('Domestic awards', `<div class="rows">${aw('Player of the Year', a.poy)}${aw('Young Player of the Year', a.young)}${FMT_LIST.map(f => aw(compName(f) + ' player of the tournament', a.best[f])).join('')}</div>`, { flush: true })}
-      ${panel('Domestic stat leaders', `<div class="rows">${FMT_LIST.map(f => aw(compName(f) + ' runs', a.runs[f], 'runs') + aw(compName(f) + ' wickets', a.wkts[f], 'wkts')).join('')}</div>`, { flush: true })}
+      ${domesticSeasonTopSections(o.domesticTopFive).join('')}
       ${intlSeasonAwardSections(o.intlAwards).join('')}</div>`;
     btn = 'Player development ▸';
   } else if (game.phase === 'development') {
