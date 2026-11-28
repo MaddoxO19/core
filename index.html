@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.104 Build 181', title: 'Squad Dynamics and Talent Pathways', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.105 Build 182', title: 'Contract Manager Delegation and Renewal Reliability', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -8257,7 +8257,7 @@ function setContractManagerMode(mode){
 function contractManagerSettingsPanel(){
   const mode=contractManagerMode(),manager=staffIn(U(),'contract');
   const choices=[['manual','Manual'],['assisted','Assisted'],['automatic','Automatic']];
-  return panel('Contract Manager',`<div class="flex wrap" style="gap:7px">${choices.map(([id,label])=>`<button class="btn sm ${mode===id?'pri':''}" onclick="setContractManagerMode('${id}')">${label}</button>`).join('')}</div><div class="xs muted" style="margin-top:8px">${manager?`${esc(manager.first+' '+manager.last)} · rated ${manager.rating}. `:'No manager appointed. Hire one under Club › Staff. '}${mode==='manual'?'You control all negotiations.':mode==='assisted'?'Your manager recommends renewal terms; you approve each agreement.':'Your manager completes affordable renewals; exceptions remain for your decision.'} Existing contracts are not reset.</div>${!manager&&mode!=='manual'?'<button class="btn sm" style="margin-top:9px" onclick="staffMarketSheet(&quot;contract&quot;)">Hire Contract Manager</button>':''}`);
+  return panel('Contract Manager',`<div class="flex wrap" style="gap:7px">${choices.map(([id,label])=>`<button class="btn sm ${mode===id?'pri':''}" onclick="setContractManagerMode('${id}')">${label}</button>`).join('')}</div><div class="xs muted" style="margin-top:8px">${manager?`${esc(manager.first+' '+manager.last)} · rated ${manager.rating}. `:'No manager appointed. Hire one under Club › Staff. '}${mode==='manual'?'You control all negotiations.':mode==='assisted'?'Your manager recommends renewal terms; you approve each agreement.':'Your manager renews affordable players against next season’s projected cap. Exceptions remain for your decision before the draft.'} Existing contracts are not reset.</div>${!manager&&mode!=='manual'?'<button class="btn sm" style="margin-top:9px" onclick="staffMarketSheet(&quot;contract&quot;)">Hire Contract Manager</button>':''}`);
 }
 function contractManagerOffer(e){
   const p=P(e.id),manager=staffIn(U(),'contract');if(!p||!manager||isDoNotRenew(p.id)||p.wantsOut||retirementContractBlock(p)||negotiationSuspension(p))return null;
@@ -8279,31 +8279,77 @@ function approveContractManagerOffer(id){
   logTx(`Contract Manager renewed ${pname(p)} (${money(offer.salary)} × ${offer.years} yr).`);
   autosave();render();flash('Renewal approved.');
 }
+// Build 182: delegated renewals operate against *post-expiry* committed wages.
+// Pending salaries are not guaranteed commitments: retaining them in payroll here
+// previously made affordable renewals look impossible, especially for 20+ season squads.
+function contractManagerBudget(){
+  const entries=game.offseason?.expiring||[];
+  const pending=entries.filter(e=>e.status==='pending' && P(e.id) && P(e.id).teamId===U());
+  const pendingIds=new Set(pending.map(e=>e.id));
+  const committed=squadOf(U()).reduce((sum,p)=>sum+(!pendingIds.has(p.id)?(p.contract?.salary||0):0),0)+(game.deadMoney||0);
+  const retained=squadOf(U()).length-pending.length;
+  return {pending,committed,retained};
+}
 function runContractManagerRenewals(){
   const o=game.offseason,mode=contractManagerMode(),manager=staffIn(U(),'contract');
   if(!o||!Array.isArray(o.expiring)||mode==='manual'||!manager)return;
-  const candidates=o.expiring.filter(e=>e.status==='pending').sort((a,b)=>{
-    const pa=P(a.id),pb=P(b.id);return (pb?peakOvr(pb):0)-(pa?peakOvr(pa):0);
+  // A repeat pass is safe: signed and released decisions are never revisited.
+  const initial=contractManagerBudget();
+  let committed=initial.committed, retained=initial.retained, signed=0,proposed=0;
+  let exceptions=0,unaffordable=0;
+  const candidates=initial.pending.slice().sort((a,b)=>{
+    const pa=P(a.id),pb=P(b.id);
+    const va=(p)=>p?peakOvr(p)+(p.age<=30?3:0)+(p.id===game.captain?3:0):0;
+    return va(pb)-va(pa);
   });
-  let signed=0,proposed=0;
   for(const e of candidates){
-    if(isDoNotRenew(e.id)||P(e.id)?.wantsOut||retirementContractBlock(P(e.id)))continue;
-    const offer=e.managerOffer||contractManagerOffer(e);if(!offer)continue;
     const p=P(e.id);
-    const other=payroll(U())-(p.contract?.salary||0);
-    if(other+offer.salary>SALARY_CAP)continue;
-    if(mode==='assisted'){e.managerOffer=offer;proposed++;continue;}
-    // Preserve budget headroom for the minimum number of required squad places.
-    const remaining=o.expiring.filter(x=>x.status==='pending'&&x.id!==e.id).length;
-    const futureSlots=Math.max(0,SQUAD_MIN-(squadOf(U()).length-remaining));
-    if(other+offer.salary+futureSlots*MIN_SALARY>SALARY_CAP)continue;
-    p.contract={salary:offer.salary,years:offer.years};e.status='signed';e.managerOffer=null;
+    if(!p||p.teamId!==U())continue;
+    if(isDoNotRenew(e.id)){
+      // Explicit instructions are honoured without silently renewing the player.
+      if(mode==='automatic'){e.status='released';e.managerReason='GM marked do not renew';}
+      else exceptions++;
+      continue;
+    }
+    if(p.wantsOut||retirementContractBlock(p)||negotiationSuspension(p)){
+      e.managerReason=p.wantsOut?'Player requested a transfer':retirementContractBlock(p)?'Retirement announced':'Negotiations suspended';
+      exceptions++;continue;
+    }
+    const offer=e.managerOffer||contractManagerOffer(e);
+    if(!offer){e.managerReason='No viable offer';exceptions++;continue;}
+    if(mode==='assisted'){
+      e.managerOffer=offer;e.managerReason=null;proposed++;continue;
+    }
+    const minReserve=Math.max(0,SQUAD_MIN-(retained+1))*MIN_SALARY;
+    if(committed+offer.salary+minReserve>SALARY_CAP){
+      // Leave the player available for a manual decision, rather than silently
+      // releasing anyone or allowing automatic progress to discard them.
+      e.managerReason='Insufficient projected cap space';unaffordable++;continue;
+    }
+    p.contract={salary:offer.salary,years:offer.years};e.status='signed';
+    e.managerOffer=null;e.managerReason=null;
     p.negBreakdown=null;p.noTalksUntil=null;
+    committed+=offer.salary;retained++;signed++;
     logTx(`Contract Manager renewed ${pname(p)} (${money(offer.salary)} × ${offer.years} yr).`);
-    signed++;
   }
-  if(signed||proposed)addNews('Contracts','Contract Manager update',`${signed} renewal${signed===1?'':'s'} completed; ${proposed} offer${proposed===1?'':'s'} awaiting approval. Unresolved players remain under your control.`);
+  // Do not allow automatic season progression to bypass a departing contract manager.
+  // Retain the manager's own contract when financially valid (staff salary is not player cap).
+  if(mode==='automatic')for(const e of (o.expiringStaff||[])){
+    const st=game.staff?.[e.id];
+    if(e.status==='pending'&&st?.teamId===U()&&st.role==='contract')resignStaff(e.id);
+  }
+  const unresolved=exceptions+unaffordable;
+  if(signed||proposed||unresolved){
+    const detail=`${signed} renewed, ${proposed} awaiting approval, ${unresolved} require GM decisions`;
+    addNews('Contracts','Contract Manager renewal report',detail+'. Unresolved players will not be released without your decision.');
+    o.managerReport={signed,proposed,exceptions,unaffordable,mode,year:game.year};
+  }
 }
+function rerunContractManager(){
+  if(game.phase!=='contracts')return;
+  runContractManagerRenewals();autosave();render();
+}
+
 function processContracts() {
   const expiring = [];
   Object.values(game.players).forEach(p => {
@@ -8438,7 +8484,7 @@ function offseasonContinue() {
     case 'development':
       processContracts(); staffOffseason(); game.phase = 'contracts'; runContractManagerRenewals(); break;
     case 'contracts':
-      if ((game.offseason.expiring || []).some(e => e.status === 'pending')) { flash('Resolve every expiring player contract before continuing.'); return; }
+      if ((game.offseason.expiring || []).some(e => e.status === 'pending')) { if(contractManagerMode()==='automatic')runContractManagerRenewals(); if ((game.offseason.expiring || []).some(e => e.status === 'pending')) { flash('Contract Manager needs your decision on unresolved renewals before the draft.');autosave();render();return; } }
       if ((game.offseason.expiringStaff || []).some(e => e.status === 'pending')) { flash('Resolve expiring staff contracts before continuing.'); return; }
       finaliseExpiring(); finaliseExpiringStaff(); setupDraft(); game.phase = 'draft';
       runDraftUntilUser(false); break;
@@ -10080,7 +10126,7 @@ function renderOffseason() {
       <div class="kv"><span>Budget after minimum reserve</span><b>${money(forecast.discretionary)}</b></div>
       <div class="kv"><span>Pending renewal requests</span><b>${money(forecast.asks)}</b></div>
       </div><div class="pb xs muted">Forecast assumes unresolved contracts expire. Re-signing a player replaces their existing salary; it does not add the full request to current payroll. The squad reserve is guidance, not a forced signing decision.</div>`,{flush:true});
-    body = budgetPanel + contractManagerSettingsPanel() + '<div style="height:8px"></div>' + panel(`Expiring contracts · cap space ${money(capSpace(U()))}`, `<div class="rows">${ex.map(e => { const p = P(e.id); return playerRow(p, { sub: `${ROLES[p.role].short} · ${p.age} · asks ${money(e.ask)} × ${e.years} · current ${money(p.contract?.salary||0)}`,
+    body = budgetPanel + contractManagerSettingsPanel() + (contractManagerMode()!=='manual'?`<div class="pb"><button class="btn sm" onclick="rerunContractManager()">Run Contract Manager renewals</button><div class="xs muted" style="margin-top:6px">Automatic renewals use the projected payroll after expiring deals. Any unresolved cap, retirement, or transfer cases require your decision before the draft.</div></div>`:'') + '<div style="height:8px"></div>' + panel(`Expiring contracts · cap space ${money(capSpace(U()))}`, `<div class="rows">${ex.map(e => { const p = P(e.id); return playerRow(p, { sub: `${ROLES[p.role].short} · ${p.age} · asks ${money(e.ask)} × ${e.years} · current ${money(p.contract?.salary||0)}${e.managerReason?' · '+e.managerReason:''}`,
       end: e.status === 'pending' ? `${pill(peakOvr(p))}${contractManagerMode()==='assisted' && e.managerOffer ? `<button class="btn sm pri" onclick="event.stopPropagation();approveContractManagerOffer('${e.id}')">Approve ${money(e.managerOffer.salary)}</button>` : ''}<button class="btn sm pri" onclick="event.stopPropagation();negotiate('${e.id}','resign')">Negotiate</button><button class="btn sm ghost" onclick="event.stopPropagation();letGoExpiring('${e.id}');render()">Let go</button>` : chip(e.status === 'signed' ? 'good' : 'bad', e.status === 'signed' ? 'Re-signed' : 'Leaving') }); }).join('') || '<div class="empty">No contracts expire this year.</div>'}</div>
       <div class="pb"><div class="note">Settle every pending decision first. Players marked Leaving go to free agency.</div></div>`, { flush: true }) +
       ((o.expiringStaff || []).length ? '<div style="height:8px"></div>' + panel('Expiring staff contracts', `<div class="rows">${o.expiringStaff.map(e => { const st = game.staff[e.id]; return `<div class="row"><div class="stack"><div class="main-t">${esc(st.first + ' ' + st.last)}</div><div class="sub-t">${STAFF_ROLES[st.role].label} · asks ${money(e.ask)} × 2</div></div><div class="end">${pill(st.rating)}${e.status === 'pending' ? `<button class="btn sm pri" onclick="resignStaff('${e.id}');render()">Re-sign</button><button class="btn sm ghost" onclick="(game.offseason.expiringStaff.find(x=>x.id==='${e.id}')||{}).status='released';render()">Let go</button>` : chip(e.status === 'signed' ? 'good' : 'bad', e.status === 'signed' ? 'Re-signed' : 'Leaving')}</div></div>`; }).join('')}</div>`, { flush: true }) : '');
