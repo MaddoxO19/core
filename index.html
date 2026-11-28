@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.108 Build 185', title: 'Automatic Captaincy Succession', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.109 Build 186', title: 'Persistent Career Calibration', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -6848,6 +6848,7 @@ function applyIntlMatch(M) {
   fx.result = { winner: M.result.winner, draw: !!M.result.draw, tie: !!M.result.tie, noResult: !!M.result.noResult, text: M.result.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
   fx.result.inns = M.innings.map(i => ({ bat: i.bat, bowl: i.bowl, runs: i.runs, balls: i.allOut ? mOvers(M) * 6 : i.balls }));
   if(M.superOvers?.length){fx.result.superOvers=M.superOvers;fx.result.tie=true;}
+  recordPersistentCalibrationMatch(M);
   ledgerAddInternational(fx,M);
   if (M.home === 'AUS' || M.away === 'AUS' || /^(wc(semi|final)|global(semi|final))/.test(fx.stage)) game.scorecards[fx.id] = compactScorecard(M);
   if (!fx.result.noResult) {
@@ -6939,6 +6940,7 @@ function applyMatch(M) {
     });
   }
   fx.result = { winner: res.winner, draw: !!res.draw && !res.advanced, tie: !!res.tie, noResult: !!res.noResult && !res.advanced, text: res.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
+  recordPersistentCalibrationMatch(M);
   gateTakings(M);
   if (M.home === U() || M.away === U() || fx.stage !== 'league') game.scorecards[fx.id] = compactScorecard(M);
   if (M.home === U() || M.away === U()) squadOf(U()).forEach(p => { p.rest = false; });
@@ -7890,6 +7892,64 @@ function recordCompetitionCalibrationSnapshot() {
   if(index>=0)list[index]=rec; else list.push(rec);
   game.calibrationHistory=list.slice(-30);
 }
+// Build 186: persistent, compact match diagnostics. Unlike scorecards this ledger
+// survives season rollover. No earlier match data is fabricated.
+const PERSIST_CAL_FORMATS=['FC','OD','T20'];
+function calibrationBlankBucket(){return {matches:0,innings:0,completed:0,allOut:0,runs:0,balls:0,wickets:0,under50:0,under100:0,over500:0,over700:0,peak:0,low:null,
+  inningsBands:[0,0,0,0,0,0,0,0],batInnings:0,batRuns:0,batOuts:0,batEarly10:0,batEarly20:0,bat50:0,bat100:0,positions:Array.from({length:11},()=>({n:0,r:0,o:0,early10:0,early20:0}))};}
+function calibrationMatchSeason(y){
+  if(!game)return null;
+  if(!Array.isArray(game.calibrationMatchHistory))game.calibrationMatchHistory=[];
+  let r=game.calibrationMatchHistory.find(x=>x.year===y);
+  if(!r){r={year:y,season:game.season?.label||`${y}–${String(y+1).slice(-2)}`,sinceBuild:186,coverage:'partial if Build 186 was installed during this season',matches:0,formats:{},competitions:{},seen:[]};game.calibrationMatchHistory.push(r);game.calibrationMatchHistory.sort((a,b)=>a.year-b.year);game.calibrationMatchHistory=game.calibrationMatchHistory.slice(-30);}
+  return r;
+}
+function calibrationObserveInnings(bucket,inn){
+  if(!inn||!Number.isFinite(inn.runs))return;
+  const runs=Math.max(0,inn.runs), wickets=Math.max(0,inn.wkts||0), balls=Math.max(0,inn.balls||0);
+  const done=!!inn.closed||!!inn.allOut||wickets>=10;
+  bucket.innings++;
+  if(done){
+    bucket.completed++;bucket.runs+=runs;bucket.balls+=balls;bucket.wickets+=wickets;
+    bucket.peak=Math.max(bucket.peak,runs);bucket.low=bucket.low===null?runs:Math.min(bucket.low,runs);
+    bucket.inningsBands[runs<50?0:runs<100?1:runs<200?2:runs<300?3:runs<400?4:runs<500?5:runs<700?6:7]++;
+    if(runs>=500)bucket.over500++;if(runs>=700)bucket.over700++;
+    if(wickets>=10||inn.allOut){bucket.allOut++;if(runs<50)bucket.under50++;if(runs<100)bucket.under100++;}
+  }
+  if(!Array.isArray(inn.card))return;
+  inn.card.forEach((c,i)=>{
+    if(!c?.in)return;
+    const n=i+1,r=Math.max(0,c.r||0),b=Math.max(0,c.b||0),out=!!c.out;
+    bucket.batInnings++;bucket.batRuns+=r;bucket.batOuts+=out?1:0;
+    if(r>=100)bucket.bat100++;else if(r>=50)bucket.bat50++;
+    if(out&&b<=10)bucket.batEarly10++;if(out&&b<=20)bucket.batEarly20++;
+    if(n<=11){const pos=bucket.positions[i];pos.n++;pos.r+=r;pos.o+=out?1:0;pos.early10+=out&&b<=10?1:0;pos.early20+=out&&b<=20?1:0;}
+  });
+}
+function recordPersistentCalibrationMatch(M){
+  if(!game||!M||M.abandoned||M.result?.noResult||!M.fxId||!PERSIST_CAL_FORMATS.includes(M.fmt))return;
+  const r=calibrationMatchSeason(game.year),id=String(M.fxId);
+  if(!Array.isArray(r.seen))r.seen=[];
+  if(r.seen.includes(id))return;
+  r.seen.push(id);r.matches++;
+  const buckets=[r.formats[M.fmt]||(r.formats[M.fmt]=calibrationBlankBucket()),r.competitions[M.comp]||(r.competitions[M.comp]=calibrationBlankBucket())];
+  for(const bucket of buckets){bucket.matches++;for(const inn of M.innings||[])calibrationObserveInnings(bucket,inn);}
+}
+function finalisePersistentCalibrationSeason(){
+  const r=game?.calibrationMatchHistory?.find(x=>x.year===game.year);
+  if(!r)return;
+  const total=(game.season?.fixtures||[]).filter(f=>f.result&&!f.result.noResult).length;
+  r.season=game.season?.label||r.season;
+  const pending=(game.season?.fixtures||[]).filter(f=>!f.result).length;
+  r.eligibleMatches=total;r.unplayedFixtures=pending;r.coverage=total===r.matches&&pending===0?'complete':'partial';
+  // Match identities only prevent double counting during the current season.
+  delete r.seen;
+}
+function persistentCalibrationSummary(){
+  const history=Array.isArray(game?.calibrationMatchHistory)?game.calibrationMatchHistory:[];
+  return history.map(r=>({year:r.year,season:r.season,matches:r.matches,eligibleMatches:r.eligibleMatches??null,unplayedFixtures:r.unplayedFixtures??null,coverage:r.coverage,
+    formats:Object.fromEntries(Object.entries(r.formats||{}).map(([k,b])=>[k,{matches:b.matches,innings:b.innings,completed:b.completed,averageRuns:b.completed?+(b.runs/b.completed).toFixed(1):null,averageWickets:b.completed?+(b.wickets/b.completed).toFixed(2):null,allOut:b.allOut,allOutBelow50:b.under50,allOutBelow100:b.under100,innings500Plus:b.over500,innings700Plus:b.over700,highest:b.peak,lowest:b.low,runBands:b.inningsBands,battingPositionSummary:(b.positions||[]).map((v,i)=>({position:i+1,...v}))}])),competitions:Object.fromEntries(Object.entries(r.competitions||{}).map(([k,b])=>[k,{matches:b.matches,completedInnings:b.completed,averageRuns:b.completed?+(b.runs/b.completed).toFixed(1):null,allOutBelow50:b.under50,innings700Plus:b.over700}]))}));
+}
 // B179: observed extremes derived solely from actual saved scorecards. This is a
 // diagnostic, not a new career ledger, so it does not enlarge iPhone save files.
 function observedScoringBalance(){
@@ -7924,6 +7984,8 @@ function observedScoringBalance(){
 function calibrationAuditPanel(){
   const a=competitionCalibrationSnapshot();if(!a)return '';
   const observed=observedScoringBalance();
+  const persistent=persistentCalibrationSummary();
+  const historyRows=persistent.slice(-10).reverse().map(h=>{const f=h.formats.FC||{},o=h.formats.OD||{},t=h.formats.T20||{};return `<div class="kv"><span>${esc(h.season)} · ${h.matches} matches · ${esc(h.coverage)}</span><span>FC ${f.averageRuns??'–'} · OD ${o.averageRuns??'–'} · T20 ${t.averageRuns??'–'} avg</span></div>`;}).join('');
   const summary=CALIBRATION_COMPS.map(id=>{
     const r=a.competitions[id];if(!r||!r.scheduled)return '';
     return `<div class="kv"><span>${esc(COMPS[id]?.name||id)} · ${r.completed}/${r.scheduled} completed</span><span>${r.draws} draws · ${r.noResults} NR</span></div>`;
@@ -7934,10 +7996,13 @@ function calibrationAuditPanel(){
     const test=h.competitions?.TEST, shield=h.competitions?.SHIELD;
     return `<div class="kv"><span>${esc(h.season||String(h.year))}</span><span>Tests ${test?.draws??0}/${test?.completed??0} drawn · Shield ${shield?.draws??0}/${shield?.completed??0} drawn</span></div>`;
   }).join('');
-  return panel('Competition and AI calibration · Build 179',
+  return panel('Competition and AI calibration · Build 186',
     `<div class="pb"><p class="s muted" style="margin-top:0">Read-only evidence from completed fixtures and current squads. Historical snapshots are recorded at season review, beginning with this build. Match rules remain unchanged from Build 176 and existing player ratings are never rewritten.</p>
     <button class="btn pri block" onclick="downloadCalibrationAudit()">Export calibration report (.json)</button></div>
-    <div class="mhead">Observed innings balance · Build 179</div>
+    <div class="mhead">Career match scoring · persistent since Build 186</div>
+    ${historyRows||'<div class="pb s muted">Collection begins with newly completed matches after this update. Existing completed seasons cannot be reconstructed.</div>'}
+    <div class="pb xs muted">Average innings totals are shown by format. Partial seasons are labelled. Full batting-position aggregates and scoring bands are included in the exported report, without storing every scorecard.</div>
+    <div class="mhead">Recently retained scorecards · separate sample</div>
     ${Object.entries(observed.byFormat).map(([fmt,v])=>`<div class="kv"><span>${fmt} · ${v.completed} completed innings</span><span>${v.averageRuns??'–'} avg · ${v.under50AllOut} all-out &lt;50 · ${v.over700} totals 700+</span></div>`).join('')}
     <div class="mhead">Match outcomes this season</div>${summary||'<div class="pb s muted">No scheduled competition results yet.</div>'}
     <div class="mhead">Domestic club succession and positional cover</div>${rosters}
@@ -7946,15 +8011,15 @@ function calibrationAuditPanel(){
 }
 function downloadCalibrationAudit(){
   if(!game)return;
-  const report={report:'Legacy Cricket Competition and AI Calibration',reportVersion:1,build:BUILD,
+  const report={report:'Legacy Cricket Competition and AI Calibration',reportVersion:2,build:BUILD,
     exportedAt:new Date().toISOString(),current:competitionCalibrationSnapshot(),
     history:Array.isArray(game.calibrationHistory)?game.calibrationHistory:[],
     leagueHistory:(game.history||[]).map(x=>({year:x.year,champions:x.champions})),
-    matchEngine:matchEngineDiagnosticReport(),observedScoring:observedScoringBalance(),
-    limitations:'No synthetic matches, no invented results. Previous seasons without snapshots have only available league champions. Detailed batting data covers retained scorecards only.'};
+    matchEngine:matchEngineDiagnosticReport(),observedScoring:observedScoringBalance(),persistentMatchCalibration:persistentCalibrationSummary(),
+    limitations:'New match aggregates persist from Build 186 onward. Pre-update matches are not retroactively reconstructed. Retained scorecard diagnostics are a separate limited sample. Partial seasons are marked.'};
   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`legacy-cricket-calibration-${game.year}-B172.json`;
+  a.download=`legacy-cricket-calibration-${game.year}-B186.json`;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   flash('Calibration report exported. No gameplay settings changed.');
 }
@@ -8097,6 +8162,7 @@ function balancedDraftRole() {
 function endSeason() {
   archiveAssociateQualification();
   recordCompetitionCalibrationSnapshot();
+  finalisePersistentCalibrationSeason();
   game.phase = 'review';
   settleSeasonFinances();
   const awards = computeAwards();
