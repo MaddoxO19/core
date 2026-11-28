@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.106 Build 183', title: 'Squad Depth and Salary Cap Safeguards', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.108 Build 185', title: 'Automatic Captaincy Succession', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2308,6 +2308,32 @@ function battingOrder(xi, fmt) {
   const rest = xi.filter(p => !openers.includes(p)).sort((a, b) => (tierOf(a) - tierOf(b)) || byBat(a, b));
   return [...openers, ...rest];
 }
+// Build 185: captaincy is an appointment, not a required personality trait.
+// Only fill a vacant or departed captaincy: the GM's manual appointment is retained.
+// A stable leadership score favours experience, consistent skill and the Leader trait,
+// without excluding capable captains when nobody has that personality.
+function coachCaptainChoice(teamId) {
+  const candidates = squadOf(teamId).filter(p => !p.retired);
+  const games = p => FMT_LIST.reduce((n, f) => n + (Number(p.stats?.career?.[f]?.m) || 0), 0);
+  const score = p => {
+    const personality = p.persona === 'leader' ? 13 : p.persona === 'professional' ? 5 : p.persona === 'volatile' ? -5 : 0;
+    const experience = Math.min(14, Math.log2(1 + games(p)) * 2.2);
+    const age = p.age >= 24 && p.age <= 35 ? 5 : p.age >= 21 && p.age <= 39 ? 2 : -2;
+    return peakOvr(p) * 0.62 + (overall(p,'FC') + overall(p,'OD') + overall(p,'T20')) / 3 * 0.16 + personality + experience + age;
+  };
+  return candidates.sort((a,b) => score(b) - score(a) || String(a.id).localeCompare(String(b.id)))[0] || null;
+}
+function ensureClubCaptain() {
+  if (!game || !game.gm) return false;
+  const current = game.captain ? P(game.captain) : null;
+  if (current && current.teamId === U() && !current.retired) return false;
+  const next = coachCaptainChoice(U());
+  const id = next ? next.id : null;
+  if (game.captain === id) return false;
+  game.captain = id;
+  return true;
+}
+
 function finaliseXI(xi, fmt, keepOrder) {
   const ordered = keepOrder ? xi : battingOrder(xi, fmt);
   const keeper = xi.slice().sort((a, b) => b.sk.keep - a.sk.keep)[0];
@@ -2381,6 +2407,7 @@ function ensureDomesticMatchDepth(teamId) {
   return missing;
 }
 function selectXI(teamId, fmt, fx) {
+  if (teamId === U() && ensureClubCaptain()) autosave();
   ensureDomesticMatchDepth(teamId);
   if (teamId && teamId.startsWith('X_')) {
     const nat=teamId.slice(2);
@@ -6713,7 +6740,7 @@ function createGame(gmName, teamId, year, nationGm, rosterMode) {
   if (game.meta.rosterMode !== 'authentic') for (let i = 0; i < 10; i++) { const p = makePlayer({ role: pick(['OPEN','TOP','MID','BAR','PACE','PACE','LEG','OFF','BWAR']), q: randInt(66, 82) + RATING_SHIFT, age: generatedStartingAge(), nat: pick(osNats) }); seedCareer(p); }
   balanceStartingSquads();
   replenishFreeAgentMarket(); // initial new-career market must contain specialists
-  game.captain = squadOf(teamId).sort((a, b) => (peakOvr(b) + b.age * 0.6) - (peakOvr(a) + a.age * 0.6))[0].id;
+  ensureClubCaptain();
   balanceLeague();
   ensureStaff(); ensureNationCoach();
   game.season = buildSeason(year);
@@ -7252,10 +7279,28 @@ function objectiveStatus(o) {
   if (o.type === 'wins') return game.season.userWins >= o.count;
   return false;
 }
+// Build 184: Give a newly appointed GM a genuine settling-in season. The board
+// still assesses performance, finances and targets, but must issue a warning
+// before dismissal. Save data and previously completed evaluations stay intact.
+function boardAppointmentSeasons() {
+  const jobs = Array.isArray(game.gm?.jobs) ? game.gm.jobs : [];
+  const job = [...jobs].reverse().find(j => j && j.teamId === U());
+  const first = Number.isFinite(Number(job?.from)) ? Number(job.from) : game.year - (game.gm?.seasons || 0);
+  return Math.max(1, game.year - first + 1);
+}
 function evaluateBoard() {
   const b = game.board; const lines = [];
+  const appointmentSeason = boardAppointmentSeasons();
+  const debut = appointmentSeason === 1;
   let delta = 0;
-  b.objectives.forEach(o => { const ok = objectiveStatus(o); delta += ok ? 12 : -11; lines.push({ text: o.text, ok }); game.gm.rep = clamp(game.gm.rep + (ok ? 1 : -2), 0, 100); });
+  b.objectives.forEach(o => {
+    const ok = objectiveStatus(o);
+    // Early results still matter, but one difficult first season is not a
+    // career-ending event. Subsequent seasons retain meaningful expectations.
+    delta += ok ? 12 : (debut ? -6 : -11);
+    lines.push({ text: o.text, ok });
+    game.gm.rep = clamp(game.gm.rep + (ok ? 1 : (debut ? -1 : -2)), 0, 100);
+  });
   const trophies = COMP_ORDER.filter(c => game.season.champions[c] === U()).length;
   delta += trophies * 8;
   const pay = payroll(U());
@@ -7263,13 +7308,37 @@ function evaluateBoard() {
   if (game.fin) {
     const L = game.fin.ledger, profit = income(L) - spend(L);
     const ok = profit >= 0;
-    delta += ok ? 5 : profit < -500000 ? -12 : -6;
+    delta += ok ? 5 : (debut ? (profit < -500000 ? -6 : -3) : (profit < -500000 ? -12 : -6));
     lines.push({ text: `Run the club at a profit (${profit >= 0 ? '+' : ''}${money(Math.round(profit))})`, ok });
-    if (game.fin.cash < 0) { delta -= 15; lines.push({ text: 'Keep the club out of debt', ok: false }); }
+    if (game.fin.cash < 0) { delta -= debut ? 7 : 15; lines.push({ text: 'Keep the club out of debt', ok: false }); }
   }
-  b.confidence = clamp(b.confidence + delta, 0, 100);
-  const fired = b.confidence < 20;
-  return { lines, delta, trophies, confidence: b.confidence, fired };
+  const rawConfidence = clamp(b.confidence + delta, 0, 100);
+  const warning = rawConfidence < 30;
+  // First season has an absolute dismissal grace period. Afterwards a serious
+  // warning must have been issued in a prior review, not just on the same day.
+  const fired = !debut && rawConfidence < 20 && (b.warningSeasons || 0) >= 1;
+  b.warningSeasons = warning ? (b.warningSeasons || 0) + 1 : 0;
+  b.confidence = debut ? Math.max(30, rawConfidence) : rawConfidence;
+  return { lines, delta, trophies, confidence: b.confidence, fired, warning, debut, appointmentSeason };
+}
+// Recover first-season careers already fired by Builds 183 and earlier. This
+// opt-in appeal is only available while the original review is still visible.
+function appealFirstSeasonDismissal() {
+  if (!game || game.phase !== 'review' || !game.gm?.fired || boardAppointmentSeasons() !== 1) return;
+  game.gm.fired = false;
+  game.board.confidence = Math.max(30, game.board.confidence || 0);
+  game.board.warningSeasons = 1;
+  if (game.offseason) {
+    game.offseason.jobOffers = [];
+    if (game.offseason.board) {
+      game.offseason.board.fired = false;
+      game.offseason.board.warning = true;
+      game.offseason.board.debut = true;
+      game.offseason.board.confidence = game.board.confidence;
+    }
+  }
+  addNews('Club', 'Board grants a second season', 'The board recognises this was your first season and has issued a performance warning instead of terminating your contract.');
+  autosave(); render();
 }
 
 function seasonImpact(p, fmt) {
@@ -8051,14 +8120,15 @@ function endSeason() {
     game.gm.fired = true;
     game.offseason.jobOffers = TEAM_DEFS.filter(t => t.id !== U()).map(t => t.id).sort(() => rand() - 0.5).slice(0, 2);
     addNews('Club', 'The board has terminated your contract', `Board confidence fell to ${board.confidence}. Two states have offered you a role.`);
-  } else addNews('Club', 'Season review', `Board confidence is now ${board.confidence} (${board.delta >= 0 ? '+' : ''}${board.delta}).`);
+  } else addNews('Club', board.warning ? 'Board performance warning' : 'Season review', `Board confidence is now ${board.confidence} (${board.delta >= 0 ? '+' : ''}${board.delta}).${board.debut && board.warning ? ' The board has guaranteed you a second season to show improvement.' : ''}`);
 }
 function acceptJob(teamId) {
   game.gm.teamId = teamId; game.gm.fired = false; game.gm.rep = clamp(game.gm.rep - 4, 0, 100);
   game.gm.jobs.push({ teamId, from: game.year + 1 });
-  game.board = { confidence: 55, objectives: [] };
+  game.board = { confidence: 55, objectives: [], warningSeasons: 0 };
   game.userXI = { FC:[], OD:[], T20:[] }; game.autoXI = { FC:true, OD:true, T20:true }; game.captain = null; game.deadMoney = 0;
   game.offseason.jobOffers = [];
+  ensureClubCaptain();
   addNews('Club', `${game.gm.name} joins ${teamName(teamId)}`, 'A fresh start, with a new board and a new squad.');
 }
 
@@ -8471,8 +8541,7 @@ function startNewSeason() {
   if (game.fin) game.fin.ledger = blankLedger();
   Object.values(game.players).forEach(p => { p.rest = false; p.noTalksUntil = null; /* Negotiation history remains, but the previous season's cooldown expires. */ });
   FMT_LIST.forEach(f => game.userXI[f] = (game.userXI[f] || []).filter(id => P(id) && P(id).teamId === U()));
-  if (game.captain && (!P(game.captain) || P(game.captain).teamId !== U())) game.captain = null;
-  if (!game.captain) { const c = squadOf(U()).sort((a, b) => (peakOvr(b) + b.age * 0.6) - (peakOvr(a) + a.age * 0.6))[0]; game.captain = c ? c.id : null; }
+  ensureClubCaptain();
   game.board.objectives = makeObjectives(U());
   Object.keys(game.nation.rankings).forEach(n => { if (n !== 'AUS') game.nation.rankings[n] += Math.round(randn() * 3); });
   game.phase = 'season'; game.offseason = null;
@@ -9489,6 +9558,8 @@ function actbarHtml() {
 }
 function render() {
   if (!game) return;
+  // Assign a successor if retirement, trades or a loaded legacy career left the role vacant.
+  if (ensureClubCaptain()) autosave();
   normaliseRoute();
   const pages = { home: renderHome, squad: renderSquad, club: renderClubPage, league: renderLeague, intl: renderIntl, legacy: renderLegacy, office: renderOffice, matchday: renderMatchday, live: renderLive, natsel: renderNatSel };
   if (ui.page === 'live' && !game.live) ui.page = 'home';
@@ -10108,7 +10179,7 @@ function renderOffseason() {
         ${COMP_ORDER.map(c => `<div class="kv"><span>Your ${COMPS[c].short} finish</span><span class="${compOutcome(c, U()) === 'Champions' ? 'win b' : ''}">${outcomeLine(c, U())}</span></div>`).join('')}<div class="kv"><span>Season record</span><span>${game.season.userWins}W ${game.season.userLosses}L</span></div></div>`, { flush: true })}
       ${panel('Board review', `<div class="rows">${b.lines.map(l => `<div class="kv"><span>${l.text}</span><span class="${l.ok ? 'win' : 'loss'}">${l.ok ? 'Met' : 'Missed'}</span></div>`).join('')}
         <div class="kv"><span>Confidence</span><span class="b">${b.confidence} (${b.delta >= 0 ? '+' : ''}${b.delta})</span></div></div>
-        ${game.gm.fired ? `<div class="pb"><div class="note bad">The board has terminated your contract. Choose your next job.</div><div class="flex wrap" style="margin-top:8px">${o.jobOffers.map(t => `<button class="btn pri sm" onclick="acceptJob('${t}');autosave();render()">Take the ${teamName(t)} job</button>`).join('')}</div></div>` : ''}`, { flush: true })}
+        ${game.gm.fired ? `<div class="pb"><div class="note bad">The board has terminated your contract. Choose your next job.</div>${boardAppointmentSeasons() === 1 ? '<div style="margin-top:9px"><button class="btn pri block" onclick="appealFirstSeasonDismissal()">Request first-season review</button></div>' : ''}<div class="flex wrap" style="margin-top:8px">${o.jobOffers.map(t => `<button class="btn pri sm" onclick="acceptJob('${t}');autosave();render()">Take the ${teamName(t)} job</button>`).join('')}</div></div>` : (b.warning ? `<div class="pb"><div class="note warn">${b.debut ? 'First-season review: the board will give you another season to improve.' : 'Formal performance warning: improvements are expected next season.'}</div></div>` : '')}`, { flush: true })}
       ${panel('Domestic awards', `<div class="rows">${aw('Player of the Year', a.poy)}${aw('Young Player of the Year', a.young)}${FMT_LIST.map(f => aw(compName(f) + ' player of the tournament', a.best[f])).join('')}</div>`, { flush: true })}
       ${domesticSeasonTopSections(o.domesticTopFive).join('')}
       ${intlSeasonAwardSections(o.intlAwards).join('')}</div>`;
