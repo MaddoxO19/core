@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.103 Build 180', title: 'International Ecosystem and Season Leaders', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.104 Build 181', title: 'Squad Dynamics and Talent Pathways', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -1923,10 +1923,10 @@ function makeProspect(forcedRole) {
   // Most prospects have professional ceilings; exceptional potential is rare.
   // A small genuine upper tail is retained, without hard global superstar quotas.
   const ceilingRoll = rand();
-  const extra = ceilingRoll < 0.007 ? randInt(22, 30) : ceilingRoll < 0.065 ? randInt(15, 22) :
-    ceilingRoll < 0.30 ? randInt(9, 16) : randInt(4, 11);
-  p.pot = clamp(peakOvr(p) + extra, peakOvr(p), Math.max(peakOvr(p), ceilingRoll < 0.007 ? 99 : ceilingRoll < 0.065 ? 96 : 92));
-  p.generationTalentBand = ceilingRoll < 0.007 ? 'exceptional' : ceilingRoll < 0.065 ? 'high' : 'regular';
+  const extra = ceilingRoll < 0.01 ? randInt(22, 30) : ceilingRoll < 0.09 ? randInt(15, 22) :
+    ceilingRoll < 0.38 ? randInt(9, 16) : randInt(4, 11);
+  p.pot = clamp(peakOvr(p) + extra, peakOvr(p), Math.max(peakOvr(p), ceilingRoll < 0.01 ? 99 : ceilingRoll < 0.09 ? 96 : 92));
+  p.generationTalentBand = ceilingRoll < 0.01 ? 'exceptional' : ceilingRoll < 0.09 ? 'high' : 'regular';
   return p;
 }
 
@@ -4094,6 +4094,26 @@ const PERSONAS = {
   volatile:     { label:'Temperamental',desc:'Big form swings and quick to fall out.', w:1.3 },
   easygoing:    { label:'Easy-going',   desc:'Not bothered by selection or results.', w:1.7 }
 };
+// Build 181: optional, career-local commissioner preferences; absent in older saves.
+function careerRules() {
+  if (!game) return {morale:'balanced', injuries:'normal', development:'balanced'};
+  if (!game.commissionerRules || typeof game.commissionerRules !== 'object') game.commissionerRules = {};
+  const r=game.commissionerRules;
+  if (!['full','balanced','off'].includes(r.morale)) r.morale='balanced';
+  if (!['normal','reduced','off'].includes(r.injuries)) r.injuries='normal';
+  if (!['balanced','challenging'].includes(r.development)) r.development='balanced';
+  return r;
+}
+function commissionerSetting(key,value) {
+  const allowed={morale:['full','balanced','off'],injuries:['normal','reduced','off'],development:['balanced','challenging']};
+  if(!allowed[key] || !allowed[key].includes(value))return;
+  careerRules()[key]=value;
+  if(key==='morale' && value==='off') squadOf(U()).forEach(p=>{
+    p.wantsOut=null; p.transferListed=false; p.contractConcern=false;
+    p.promise=null; p.letDown=null; p.morale=Math.max(68,p.morale||68);
+  });
+  autosave(); openMenu();
+}
 function ensurePersona(p) { if (!p.persona) p.persona = weightedPick(Object.keys(PERSONAS), k => PERSONAS[k].w); if (p.morale == null) p.morale = 68; return p.persona; }
 function moodLabel(m) { return m >= 78 ? 'Delighted' : m >= 62 ? 'Content' : m >= 45 ? 'Unsettled' : m >= 30 ? 'Unhappy' : 'Wants out'; }
 function moodClass(m) { return m >= 62 ? 'good' : m >= 45 ? 'warn' : 'bad'; }
@@ -4103,7 +4123,7 @@ function moodClass(m) { return m >= 62 ? 'good' : m >= 45 ? 'warn' : 'bad'; }
 function selectionRole(p) {
   if (!p || !p.teamId || !teamDef(p.teamId) || teamDef(p.teamId).intl) return {tier:'rotation', fmt:null, target:0.25};
   const ranked=['FC','OD','T20'].map(f=>({f, v:overall(p,f)})).sort((a,b)=>b.v-a.v);
-  const specialist=ranked[0].v-ranked[2].v>=5;
+  const specialist=ranked[0].v-ranked[2].v>=3;
   const best=ranked[0].f;
   const pool=squadOf(p.teamId).filter(x=>!x.retired && !x.injury);
   const rank=pool.filter(x=>overall(x,best)>overall(p,best)).length;
@@ -4116,7 +4136,11 @@ function selectionRole(p) {
 function selectionProgress(p) {
   const role=selectionRole(p), h=p.selectionHistory;
   if(!h) return {role, games:0, opportunities:0, fraction:0.6};
-  const keys=role.fmt?[role.fmt]:['FC','OD','T20'];
+  // A versatile player is assessed in formats where he is genuinely competitive,
+  // rather than being penalised for omitted specialist formats.
+  const ratings=['FC','OD','T20'].map(f=>({f,v:overall(p,f)}));
+  const best=Math.max(...ratings.map(x=>x.v));
+  const keys=role.fmt?[role.fmt]:ratings.filter(x=>x.v>=best-3).map(x=>x.f);
   const opportunities=keys.reduce((n,k)=>n+(h[k]?.opp||0),0);
   const games=keys.reduce((n,k)=>n+(h[k]?.games||0),0);
   return {role,games,opportunities,fraction:opportunities?games/opportunities:0.6};
@@ -4142,6 +4166,7 @@ function trackSelection(M) {
 // Contract value is a club reward, not a recurring morale penalty. Only an explicit,
 // personality-weighted grievance can affect mood; an agreed deal normally stands.
 function contractConcern(p) {
+  if(careerRules().morale==='off')return false;
   if (!p.contract || !p.teamId || p.retired) return false;
   const per = ensurePersona(p), gap = askingSalary(p) / Math.max(1, p.contract.salary);
   const yrs = p.contract.years;
@@ -4150,6 +4175,7 @@ function contractConcern(p) {
   return !!p.contractConcern;
 }
 function reviewContractExpectation(p) {
+  if(careerRules().morale==='off'){p.contractConcern=false;return;}
   if (!p.contract || p.retired) { p.contractConcern = false; return; }
   const per = ensurePersona(p), gap = askingSalary(p) / Math.max(1, p.contract.salary);
   const threshold = { loyal:2.45, professional:2.30, easygoing:2.30, leader:2.05, ambitious:1.62, volatile:1.48 }[per];
@@ -4162,6 +4188,12 @@ function reviewContractExpectation(p) {
   if (rand() < chance * (p.contract.years <= 1 ? 1.5 : 1)) p.contractConcern = true;
 }
 function weeklyMorale() {
+  const mode=careerRules().morale;
+  if(mode==='off') {
+    squadOf(U()).forEach(p=>{p.wantsOut=null;p.transferListed=false;p.contractConcern=false;p.promise=null;p.letDown=null;p.morale=Math.max(68,p.morale||68);});
+    return;
+  }
+  const moraleWeight=mode==='balanced' ? 0.60 : 1;
   const res = {};
   TEAM_DEFS.forEach(t => {
     const recent = game.season.fixtures.filter(f => f.result && (f.home === t.id || f.away === t.id) && f.day > game.day - 14 && f.day <= game.day);
@@ -4177,32 +4209,33 @@ function weeklyMorale() {
     const sel=selectionProgress(p);
     // No selection grievance until there is a meaningful sample of eligible
     // opportunities. Backups and development prospects have lower expectations.
-    if(!p.injury&&!p.natDuty&&sel.opportunities>=5&&sel.fraction+0.12<sel.role.target)
+    if(!p.injury&&!p.natDuty&&sel.opportunities>=7&&sel.fraction+0.12<sel.role.target)
       d -= (per==='ambitious'?4.2:per==='volatile'?3.5:per==='easygoing'?0.7:2.2) *
-        (sel.role.tier==='regular'?1:sel.role.tier==='rotation'?0.55:0.25);
+        (sel.role.tier==='regular'?1:sel.role.tier==='rotation'?0.55:0.25) * moraleWeight;
     d += clamp(r.form, -3, 3) * (per === 'ambitious' ? 0.8 : per === 'easygoing' ? 0.2 : 0.45);
     reviewContractExpectation(p);
-    if (contractConcern(p)) d -= per === 'volatile' ? 1.5 : per === 'ambitious' ? 1 : 0.25;
+    if (contractConcern(p)) d -= (per === 'volatile' ? 1.5 : per === 'ambitious' ? 1 : 0.25)*moraleWeight;
     d += (r.mm - 60 - STAFF_SHIFT) / 20;
     if (r.leader) d += 1;
     if (p.promise && game.day > p.promise.until) { if (selectionProgress(p).opportunities >= 4 && selectionProgress(p).fraction < 0.4) { d -= 15; p.letDown = game.day; addNews('Locker', `${pname(p)} feels let down`, 'He was promised more cricket and has not had it.'); } p.promise = null; }
-    if (per === 'volatile') d *= 1.5; if (per === 'professional') d *= 0.7;
+    if (per === 'volatile') d *= mode==='balanced'?1.12:1.5; if (per === 'professional') d *= 0.7;
     d += (67 - p.morale) * 0.09;
     // The head coach looks after everyday mood: unsettled players (45-61) get a weekly lift from his man-management.
     if (p.morale >= 45 && p.morale < 62 && !p.wantsOut && !(p.letDown && game.day - p.letDown >= 0 && game.day - p.letDown < 42)) d += clamp((r.mm - 50) / 14, 0.3, 2.5);
     p.morale = clamp(Math.round(p.morale + d + randn() * 1.2), 5, 100);
     p.form = clamp(Math.round(p.form + (p.morale - 60) / 25), 15, 92);
     if (p.teamId === U()) {
-      if (p.morale < (per === 'volatile' ? 27 : per === 'ambitious' ? 23 : 17) && !p.wantsOut && (per === 'volatile' || per === 'ambitious' || p.letDown || p.contractConcern || (selectionProgress(p).opportunities >= 8 && selectionProgress(p).fraction < selectionProgress(p).role.target * 0.5))) { p.wantsOut = game.day; addNews('Locker', `${pname(p)} asks for a trade`, `${moodLabel(p.morale)}. He wants to leave ${teamDef(U()).nick}. Talk to him, give him games, or move him on.`); }
+      if (p.morale < (per === 'volatile' ? (mode==='balanced'?19:27) : per === 'ambitious' ? (mode==='balanced'?17:23) : 14) && !p.wantsOut && (per === 'volatile' || per === 'ambitious' || p.letDown || p.contractConcern || (selectionProgress(p).opportunities >= 8 && selectionProgress(p).fraction < selectionProgress(p).role.target * 0.5))) { p.wantsOut = game.day; addNews('Locker', `${pname(p)} asks for a trade`, `${moodLabel(p.morale)}. He wants to leave ${teamDef(U()).nick}. Talk to him, give him games, or move him on.`); }
       if (p.wantsOut && p.morale >= 50) { p.transferListed = false; p.wantsOut = null; addNews('Locker', `${pname(p)} withdraws his trade request`, 'He is settled again.'); }
     } else if (p.morale >= 50) p.wantsOut = null;
   });
   // A sulking player unsettles the room.
   const sulk = squadOf(U()).filter(p => p.wantsOut && game.day - p.wantsOut > 28).length;
-  if (sulk) squadOf(U()).forEach(p => { if (!p.wantsOut) p.morale = clamp(p.morale - Math.min(2, sulk * 0.5), 5, 100); });
+  if (sulk && mode==='full') squadOf(U()).forEach(p => { if (!p.wantsOut) p.morale = clamp(p.morale - Math.min(2, sulk * 0.5), 5, 100); });
 }
 // Issues only the GM can settle: trade requests, Unhappy or Wants out, broken promises and contract disputes.
 function gmIssue(p) {
+  if(careerRules().morale==='off')return null;
   if (p.wantsOut) return 'Asked for a trade';
   if (p.letDown && game.day - p.letDown >= 0 && game.day - p.letDown < 42 && p.morale < 62) return 'Promised games he did not get';
   if (contractConcern(p) && p.morale < 62) return 'Concerned about contract terms';
@@ -5820,7 +5853,7 @@ const EVENTS = {
       choices: [['Rest him', { rest: p.id, morale: { id: p.id, v: 5 } }], ['He plays', { morale: { id: p.id, v: -6 }, fitness: { id: p.id, v: -5 } }]] };
   },
   discipline() {
-    const p = squadOf(U()).filter(x => ensurePersona(x) === 'volatile' || x.morale < 50)[0];
+    const p = careerRules().morale==='off' ? null : squadOf(U()).filter(x => ensurePersona(x) === 'volatile' || x.morale < 50)[0];
     if (!p) return null;
     return { title: `${pname(p)} late for training again`, body: 'The coaching staff want to know how you will handle it. The rest of the squad is watching.', pid: p.id,
       choices: [['Fine him', { morale: { id: p.id, v: -8 }, team: 1 }], ['Quiet word', { morale: { id: p.id, v: 2 } }], ['Let it go', { team: -1 }]] };
@@ -6030,6 +6063,12 @@ function academyIntake() {
     const ceiling = exceptional ? 99 : high ? 96 : 93;
     Object.keys(p.sk).forEach(k => p.sk[k] = clamp(p.sk[k] + boost * .30, 15, 99));
     p.pot = clamp(Math.max(peakOvr(p), basePotential + Math.min(effectivePotential, headroom + (exceptional ? 6 : high ? 3 : 0))), peakOvr(p), Math.max(peakOvr(p), ceiling));
+    // Better academies have a genuine, non-guaranteed chance of identifying a
+    // promising homegrown prospect. Do not manufacture 97+ potential annually.
+    const discovery=rand(), chance=Math.max(0,lvl-1)*0.045;
+    if(discovery<chance && p.pot<86) p.pot=Math.max(p.pot,randInt(81,86));
+    if(lvl>=4 && discovery<0.022 && p.pot<91) p.pot=Math.max(p.pot,randInt(87,91));
+    p.pot=clamp(p.pot,peakOvr(p),Math.max(peakOvr(p),ceiling));
     // Legacy field retained; new metadata only describes intake generation.
     p.academyOriginLevel = lvl;
     ids.push(p.id);
@@ -6646,7 +6685,7 @@ function createGame(gmName, teamId, year, nationGm, rosterMode) {
     defaultPlan: { FC: Object.assign({}, DEFAULT_PLAN), OD: Object.assign({}, DEFAULT_PLAN), T20: Object.assign({}, DEFAULT_PLAN) },
     board: { confidence: 60, objectives: [] },
     history: [], live: null, pendingFx: null, offseason: null, rng: 0, staff: {}, nextSid: 1, scaleV: SCALE_VERSION, realCareersV: REAL_CAREERS_VERSION,
-    contractManager: { mode:'manual', doNotRenew:[] }, philosophy: { FC:'balanced', OD:'balanced', T20:'balanced' }, coachRel: 60, matchOverride: null, clashMode: 'intl',
+    commissionerRules: {morale:'balanced',injuries:'normal',development:'balanced'}, contractManager: { mode:'manual', doNotRenew:[] }, philosophy: { FC:'balanced', OD:'balanced', T20:'balanced' }, coachRel: 60, matchOverride: null, clashMode: 'intl',
     nation: { gm: !!nationGm, conf: 60, rankings: null, history: [] }
   };
   game.nation.rankings = initRankings();
@@ -6724,6 +6763,7 @@ const INJURIES = {
   other: [['Hamstring strain',7,18,3],['Finger fracture',10,24,2],['Calf strain',7,16,2],['Concussion',5,10,1],['Ankle sprain',5,14,2]]
 };
 function injure(p) {
+  if(careerRules().injuries==='off')return;
   const list = isPace(p) ? INJURIES.pace : INJURIES.other;
   const t = weightedPick(list, x => x[3]);
   const days = Math.max(3, Math.round(randInt(t[1], t[2]) * (1.25 - staffEff(p.teamId, 'physio') / 250)));
@@ -6815,7 +6855,7 @@ function matchWear(M, inXI) {
     risk *= 0.65;
     risk *= 1.3 - staffEff(p.teamId, 'physio') / 200;
     if (p.teamId === U()) risk *= 1 - (facLevel('medical') - 1) * FACILITY_MEDICAL_RISK_STEP;
-    if (!p.injury && rand() < risk) injure(p);
+    if (!p.injury && rand() < risk*(careerRules().injuries==='reduced'?0.35:careerRules().injuries==='off'?0:1)) injure(p);
     p.form = clamp(Math.round(p.form * 0.75 + matchPerformance(M, id) * 0.25), 15, 92);
   });
 }
@@ -8075,7 +8115,7 @@ function developPlayer(p) {
   // B176: a player already rated 90+ should not improve at the same rate as
   // an emerging prospect. Preserve natural superstars while reducing the
   // accumulation of whole squads at 95–99 over long careers.
-  if (g > 0) g *= eliteDevelopmentFactor(cur);
+  if (g > 0) g *= eliteDevelopmentFactor(cur) * (p.teamId===U() && careerRules().development==='challenging' ? 0.78 : 1);
   let batM = 1, bowlM = 1;
   if (p.teamId && teamDef(p.teamId) && !teamDef(p.teamId).intl) {
     const hm = 0.9 + staffEff(p.teamId, 'head') / 500;
@@ -9553,6 +9593,13 @@ function openMenu() {
     <div class="gear-row"><div><b>Editor mode</b><span>Edit players and teams</span></div>
       <span class="switch ${game.editor ? 'on' : ''}" onclick="game.editor=!game.editor;if(game.editor)game.edited=true;autosave();openMenu()"><i></i>${game.editor ? 'On' : 'Off'}</span></div>
     ${game.editor ? `<div class="gear-row"><div><b>Teams</b><span>Rename teams and change colours</span></div><button class="btn sm" onclick="editTeamsSheet()">Edit teams</button></div>` : ''}
+    <div class="gear-sec">Commissioner options</div>
+    <div class="gear-row"><div><b>Player issues</b><span>Morale, grievances and trade requests</span></div>
+      <select aria-label="Player issues" onchange="commissionerSetting('morale',this.value)">${[['full','Full realism'],['balanced','Balanced'],['off','Off']].map(([v,t])=>`<option value="${v}" ${careerRules().morale===v?'selected':''}>${t}</option>`).join('')}</select></div>
+    <div class="gear-row"><div><b>Injuries</b><span>New match injuries; past records are retained</span></div>
+      <select aria-label="Injuries" onchange="commissionerSetting('injuries',this.value)">${[['normal','Normal'],['reduced','Reduced'],['off','Off']].map(([v,t])=>`<option value="${v}" ${careerRules().injuries===v?'selected':''}>${t}</option>`).join('')}</select></div>
+    <div class="gear-row"><div><b>Development</b><span>Future growth; existing ratings unaffected</span></div>
+      <select aria-label="Development difficulty" onchange="commissionerSetting('development',this.value)">${[['balanced','Balanced'],['challenging','Challenging']].map(([v,t])=>`<option value="${v}" ${careerRules().development===v?'selected':''}>${t}</option>`).join('')}</select></div>
     <div class="gear-sec">More</div>
     <button class="gear-link" onclick="openSaves()"><span>Backup and restore</span><i>›</i></button>
     <button class="gear-link" onclick="closeModal();showHelp()"><span>How to play</span><i>›</i></button>
@@ -12144,14 +12191,14 @@ function moraleInitiativesHtml(){const f=game.fin,now=game.year*400+game.day;ret
 function renderDressingRoom() {
   const sq = squadOf(U()).sort((a, b) => a.morale - b.morale);
   const tm = teamMorale(U()), cap = P(game.captain), h = staffIn(U(), 'head');
-  const needs = sq.filter(gmIssue), care = sq.filter(p => !gmIssue(p) && p.morale < 62);
+  const needs = sq.filter(gmIssue), care = careerRules().morale==='off'?[]:sq.filter(p => !gmIssue(p) && p.morale < 62);
   const coach = h ? `Coach ${esc(h.last)}` : 'Your coaching staff';
   const careLine = care.length ? `${coach} is working with ${care.length} unsettled player${care.length > 1 ? 's' : ''}: ${care.map(p => esc(p.last)).join(', ')}. ${h ? `His man-management (${h.mm}) lifts them a little each week.` : 'Hire a head coach to settle them faster.'}` : `${coach} reports a settled group.`;
   const needRows = needs.map(p => playerRow(p, { sub: `<span class="loss">${gmIssue(p)}</span> · ${PERSONAS[ensurePersona(p)].label} · ${selectionProgress(p).opportunities ? Math.round(selectionProgress(p).fraction * 100) + '% relevant games' : 'new'}`, end: `${chip(moodClass(p.morale), p.transferListed ? 'Listed' : moodLabel(p.morale))}<button class="btn sm" onclick="event.stopPropagation();talkSheet('${p.id}')">Talk</button>` })).join('');
   return `<div class="kpis" style="grid-template-columns:repeat(4,1fr)"><div class="kpi"><div class="v ${tm < 50 ? 'loss' : tm >= 65 ? 'win' : ''}">${tm}</div><div class="l">Morale</div></div><div class="kpi"><div class="v ${needs.length ? 'loss' : ''}">${needs.length}</div><div class="l">Need you</div></div><div class="kpi"><div class="v">${sq.filter(p => p.wantsOut).length}</div><div class="l">Trade asks</div></div><div class="kpi"><div class="v">${h ? h.mm : '–'}</div><div class="l">Coach care</div></div></div>
     <div style="height:8px"></div><div class="xs muted" style="margin-bottom:8px">${care.length} players with coaching staff · ${needs.length} need GM attention</div>
     ${panel(`Needs the GM · ${needs.length}`, needs.length ? `<div class="rows">${needRows}</div>` : '<div class="empty">Nobody needs you right now. Your coach is handling the squad.</div>', { flush: true })}
-    ${moraleInitiativesHtml()}<div style="height:8px"></div><details class="panel locker-more"><summary>Other players · ${sq.length-needs.length}</summary><div class="rows">${sq.filter(p => !gmIssue(p)).map(p => playerRow(p, { sub: `${PERSONAS[ensurePersona(p)].label} · ${selectionProgress(p).opportunities ? Math.round(selectionProgress(p).fraction * 100) + '% relevant games' : 'new'}`, end: chip(moodClass(p.morale), moodLabel(p.morale)) })).join('')}</div></details>
+    ${careerRules().morale==='off' ? '<div class="pb s muted">Player issues are disabled in Settings. Personality and leadership traits remain active.</div>' : moraleInitiativesHtml()}<div style="height:8px"></div><details class="panel locker-more"><summary>Other players · ${sq.length-needs.length}</summary><div class="rows">${sq.filter(p => !gmIssue(p)).map(p => playerRow(p, { sub: `${PERSONAS[ensurePersona(p)].label} · ${selectionProgress(p).opportunities ? Math.round(selectionProgress(p).fraction * 100) + '% relevant games' : 'new'}`, end: chip(moodClass(p.morale), moodLabel(p.morale)) })).join('')}</div></details>
     `;
 }
 function talkSheet(id) {
