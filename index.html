@@ -1402,6 +1402,18 @@ body.live-mode .actbar{display:none}
 .md202-player-ident strong,.md202-player-stat strong{font-size:13px}
 .md202-player-stat strong{color:var(--text)}
 @media(max-width:390px){.md202-player-ident,.md202-player-stat{display:block}.md202-player-ident span,.md202-player-stat span{display:block;margin-top:2px}}
+
+/* Build 214: full record-holder details and compact cricket milestone leaderboards. */
+.md214-records{display:grid;gap:7px}
+.md214-record-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:11px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--surface2,#14283a);min-width:0}
+.md214-record-label{color:var(--muted);font-size:13px;align-self:center}
+.md214-record-row>strong{font-size:17px;font-variant-numeric:tabular-nums}
+.md214-record-holder{grid-column:1/-1;font-size:12px;color:var(--text);overflow-wrap:anywhere;line-height:1.4}
+.md214-leaders{display:grid;gap:7px}
+.md214-leader{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--surface2,#14283a);min-width:0}
+.md214-leader-title{font-size:13px;color:var(--muted)}
+.md214-leader>strong{font-size:18px;font-variant-numeric:tabular-nums}
+.md214-leader-name{grid-column:1/-1;font-size:13px;font-weight:700;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -1460,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.136 Build 213', title: 'Secondary Ground Artwork Completion', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.137 Build 214', title: 'Ground Record Holders and Player Achievements', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -12401,6 +12413,8 @@ function openMatchDayGroundRecords(venue,comp){
  ui.intlTab='grounds';
  go('intl');
 }
+// Build 214: display verified ground record holders, not just numbers.
+// This reads the already-persisted top-five record arrays; older saves need no migration.
 function matchDayHistoryPane(fx){
  normaliseGroundRecordHistory();
  const venue=canonicalGroundRecordVenue(fx.venue||fx.home);
@@ -12409,19 +12423,24 @@ function matchDayHistoryPane(fx){
  const choices=[fx.comp,...all.filter(c=>c!==fx.comp)];
  const comp=choices.includes(current)?current:fx.comp;
  const g=game.groundRecords?.[venue+'|'+comp];
- const results=(game.season?.fixtures||[]).filter(f=>f.result&&f.comp===comp&&((f.home===fx.home&&f.away===fx.away)||(f.home===fx.away&&f.away===fx.home))).sort((a,b)=>b.day-a.day).slice(0,5);
- const rec=(label,x,suffix='')=>`<div class="kv"><span>${label}</span><b>${x?esc(String(x.v))+suffix:'No data yet'}</b></div>`;
- const h2h=results.length?results.map(f=>`<div class="kv"><span>${esc(dateStr(f.day))} · ${esc(teamDef(f.home)?.short||f.home)} v ${esc(teamDef(f.away)?.short||f.away)}</span><b>${esc(f.result.text||'Completed')}</b></div>`).join(''):'<div class="xs muted">No results yet.</div>';
+ const record=(label,x,type)=>{
+  if(!x)return `<div class="md214-record-row"><span class="md214-record-label">${label}</span><strong>No data yet</strong></div>`;
+  const value=type==='bowl'?`${Number(x.v)||0}/${Number(x.r)||0}`:(Number(x.v)||0).toLocaleString('en-AU')+(type==='bat'&&x.no?'*':'');
+  const who=type==='team'?(teamDef(x.team)?.name||teamName(x.team)||x.team||'Team'):(x.name||(P(x.id)?pname(P(x.id)):'Player unavailable'));
+  const other=type==='team'?x.opp:x.opp;
+  const detail=[who,other?'v '+(teamDef(other)?.name||teamName(other)||other):null,x.year||null].filter(Boolean).join(' · ');
+  return `<div class="md214-record-row"><span class="md214-record-label">${label}</span><strong>${esc(value)}</strong><span class="md214-record-holder">${esc(detail)}</span></div>`;
+ };
  const options=choices.map(c=>`<option value="${c}"${c===comp?' selected':''}>${esc(COMPS[c].name)}</option>`).join('');
  const tabs=`<label class="md-history-format-label" for="md-history-format">Competition</label><select class="md-history-format-select" id="md-history-format" aria-label="Ground record competition" onchange="setMatchDayHistoryComp(this.value)">${options}</select>`;
  return `<section class="panel"><div class="pb"><div class="mhead">${esc(venueMeta(venue).name)} · Ground history</div>
  ${tabs}<div class="md-history-section-label">${esc(COMPS[comp].name)} records${comp===fx.comp?' · Current match':''}</div>
  ${g?`<div class="md-history-summary"><strong>${g.matches}</strong><span>Matches recorded${g.since?' since '+esc(String(g.since)):''}</span>${g.firstInnings?`<span>Average first innings: <b>${Math.round(g.firstRuns/g.firstInnings)}</b></span>`:''}</div>
- ${rec('Highest team total',g.top?.totals?.[0])}${rec('Lowest all-out total',validatedGroundLowest(g)[0])}
- ${rec('Highest individual score',g.top?.bat?.[0])}${rec('Best bowling figures',g.top?.bowl?.[0],g.top?.bowl?.[0]?'/'+g.top.bowl[0].r:'')}
+ <div class="md214-records">${record('Highest team total',g.top?.totals?.[0],'team')}${record('Lowest all-out total',validatedGroundLowest(g)[0],'team')}
+ ${record('Highest individual score',g.top?.bat?.[0],'bat')}${record('Best bowling figures',g.top?.bowl?.[0],'bowl')}</div>
  ${g.careerPartial?'<div class="xs muted" style="margin-top:8px">Some earlier career totals are unavailable.</div>':''}`:
  `<div class="note">No ${esc(COMPS[comp].short||COMPS[comp].name)} ground records yet.</div>`}
- <div class="mhead">Recent meetings · ${esc(COMPS[comp].short||COMPS[comp].name)}</div>${h2h}<button class="btn block md-ground-record-link" onclick="openMatchDayGroundRecords('${venue}','${comp}')">View full ground records</button>
+ <button class="btn block md-ground-record-link" onclick="openMatchDayGroundRecords('${venue}','${comp}')">View full ground records</button>
  </div></section>`;
 }
 function matchDaySeriesPane(fx){
@@ -12462,31 +12481,55 @@ function matchDaySeriesPane(fx){
 }
 // Build 202: concise player form for tournament and standalone fixtures.
 // Draws only from existing XI, player logs and statistics; no RNG or save mutations.
+// Build 214: career milestone leaders among the two playing XIs.
+// Ducks and ten-wicket matches use the bounded recent match logs, not invented
+// lifetime totals. Hat-tricks use only the milestones retained this season.
+// All computation is display-only and consumes no seeded RNG.
 function matchDayPlayersPane(fx,fmt,mine,theirs){
  const own=myTeamIn(fx);
  const sides=[{id:own,xi:mine},{id:own===fx.home?fx.away:fx.home,xi:theirs}];
  const intl=!!COMPS[fx.comp].intl;
- const summary=sides.map(side=>{
-  const squad=(side.xi?.order||[]).map(id=>P(id)).filter(Boolean);
-  const stats=p=>(intl?p.stats?.intl?.[fmt]:p.stats?.season?.[fmt])||{};
-  const eligible=squad.filter(p=>p&&p.id);
-  const scorer=eligible.slice().sort((a,b)=>(+stats(b).r||0)-(+stats(a).r||0)||batRating(b,fmt)-batRating(a,fmt)||String(a.id).localeCompare(String(b.id)))[0];
-  const bowlers=eligible.filter(p=>['PACE','SPIN'].includes(group(p))||bowlRating(p,fmt)>58);
-  const bowler=bowlers.sort((a,b)=>(+stats(b).w||0)-(+stats(a).w||0)||bowlRating(b,fmt)-bowlRating(a,fmt)||String(a.id).localeCompare(String(b.id))).find(p=>p.id!==scorer?.id);
-  const chosen=[{p:scorer,title:'Batter'},{p:bowler||eligible.find(p=>p.id!==scorer?.id),title:'Bowler'}].filter(x=>x.p);
-  const cards=chosen.map(({p,title})=>{
-   const st=stats(p),recent=(p.log||[]).filter(x=>x[0]===fmt&&Boolean(x[4])===intl).slice(-3).reverse();
-   // International aggregate stats are career-to-date. Domestic season stats reset
-   // at each season rollover. Do not mislabel an international career total.
-   const period=intl?'international career':'this season';
-   const metric=title==='Batter'?`${(+st.r||0).toLocaleString('en-AU')} runs · ${period}`:`${(+st.w||0).toLocaleString('en-AU')} wickets · ${period}`;
-   const scores=recent.map(x=>title==='Batter'?(Number(x[1])<0?'DNB':String(x[1])):String(x[2]??0)).join(' · ');
-   const sub=recent.length?`Last ${recent.length}: ${scores}`:'No recent match figures';
-   return `<div class="md202-player-row"><div class="md202-player-ident"><strong>${esc(pname(p))}</strong><span class="xs muted">${esc(title)} · ${overall(p,fmt)} OVR</span></div><div class="md202-player-stat"><strong>${metric}</strong><span class="xs muted">${esc(sub)}</span></div></div>`;
-  }).join('');
-  return `<div class="md202-player-side"><div class="mhead">${esc(teamDef(side.id)?.name||side.id)}</div>${cards||'<div class="xs muted">Player figures unavailable.</div>'}</div>`;
- }).join('');
- return `<section class="panel"><div class="pb"><div class="mhead">Players to watch</div><div class="xs muted md202-player-intro">${intl?'International career figures and recent performances.':'Season figures and recent performances for this match\'s teams.'}</div>${summary}</div></section>`;
+ const entries=sides.flatMap(side=>(side.xi?.order||[]).map(id=>P(id)).filter(Boolean).map(p=>({p,team:side.id})));
+ const career=p=>(intl?p.stats?.intl?.[fmt]:p.stats?.career?.[fmt])||{};
+ const qualified=entries.filter(({p})=>(Number(career(p).m)||0)>0);
+ const recent=p=>(p.log||[]).filter(x=>x[0]===fmt&&Boolean(x[4])===intl);
+ const ducks=p=>recent(p).reduce((n,x)=>n+(Array.isArray(x[6])?x[6].filter(v=>String(v)==='0').length:0),0);
+ const tenW=p=>fmt==='FC'?recent(p).filter(x=>Number(x[2])>=10).length:0;
+ const seasonHats=new Map();
+ for(const f of game.season?.fixtures||[]){
+  if(!f.result||COMPS[f.comp]?.fmt!==fmt||!!COMPS[f.comp]?.intl!==intl)continue;
+  const seen=new Set();
+  for(const m of f.result.milestones||[]){
+   if(m.type!=='hat-trick'||m.playerId==null)continue;
+   const id=String(m.playerId),key=id+':'+(m.key||m.innings||'');
+   if(seen.has(key))continue;seen.add(key);
+   seasonHats.set(id,(seasonHats.get(id)||0)+1);
+  }
+ }
+ const leader=(label,metric,coverage)=>{
+  const candidates=qualified.map(x=>({...x,value:Number(metric(x.p))||0})).filter(x=>x.value>0).sort((a,b)=>b.value-a.value||String(a.p.id).localeCompare(String(b.p.id)));
+  if(!candidates.length)return `<div class="md214-leader"><span>${label}</span><span class="muted xs">No verified record</span></div>`;
+  const best=candidates[0];
+  return `<div class="md214-leader"><span class="md214-leader-title">${label}</span><strong>${best.value.toLocaleString('en-AU')}</strong><span class="md214-leader-name">${esc(pname(best.p))} · ${esc(teamDef(best.team)?.short||best.team)}</span></div>`;
+ };
+ const fmtLabel=intl?'International career':'Domestic career';
+ const rows=[
+  leader('Most fifties',p=>career(p).c50),
+  leader('Most centuries',p=>career(p).c100),
+  leader('Most five-wicket hauls',p=>career(p).w5)
+ ].join('');
+ const limited=[
+  leader('Ducks · recent innings',ducks),
+  ...(fmt==='FC'?[leader('Ten-wicket matches · recent',tenW)]:[]),
+  leader('Hat-tricks · this season',p=>seasonHats.get(String(p.id))||0)
+ ].join('');
+ return `<section class="panel"><div class="pb"><div class="mhead">Player achievements</div>
+ <div class="xs muted md202-player-intro">Leading players from the two selected XIs. ${fmtLabel} totals for this format.</div>
+ <div class="md214-leaders">${rows}</div>
+ <div class="mhead" style="margin-top:16px">Other notable performances</div>
+ <div class="xs muted md202-player-intro">Ducks and ten-wicket matches cover available recent player logs (up to 15 matches). Hat-tricks cover milestones retained this season. These are not all-time totals.</div>
+ <div class="md214-leaders">${limited}</div>
+ </div></section>`;
 }
 function renderMatchday() {
   const fx=fixtureById(game.pendingFx);if(!fx)return '';
