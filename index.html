@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.109 Build 186', title: 'Persistent Career Calibration', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.110 Build 187', title: 'Uninterrupted Sim to Result', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -11617,7 +11617,14 @@ function startLive() {
 }
 function liveStep(mode) {
   const M = game.live; if (!M || M.done || !M.toss.decision) return;
-  if (mode === 'match') { M.pause = null; M.noPause = true; }
+  // Build 187: 'Result' is a continuous simulation command. Weather and
+  // session events still happen and remain in the match log, but they do not
+  // demand acknowledgement when the GM has chosen to finish the match.
+  const toResult = mode === 'match';
+  const acknowledgeWeather = () => {
+    (M.weatherEvents || []).forEach(e => { if (!e.seen) e.seen = true; });
+  };
+  if (toResult) { M.pause = null; M.noPause = true; acknowledgeWeather(); }
   else if (M.pause) return;
   if (curInn(M).closed && mode !== 'match') return;
   let guard = 0, legal = 0;
@@ -11627,7 +11634,8 @@ function liveStep(mode) {
     const inn0 = curInn(M);
     if (inn0.closed && mode !== 'match') break;
     const ev = simBall(M);
-    if ((M.weatherEvents || []).some(e => !e.seen)) break;
+    if (toResult) acknowledgeWeather();
+    else if ((M.weatherEvents || []).some(e => !e.seen)) break;
     if (!ev) continue;
     if (ev.legal) legal++;
     const inn = curInn(M);
