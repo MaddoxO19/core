@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.144 Build 221', title: 'Consolidated Player Honours', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.145 Build 222', title: 'Expanded Ground Records', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -3019,7 +3019,7 @@ function dismissal(M, inn, bowler, sc, mix) {
 // Each record carries player IDs, avoiding ambiguous same-surname commentary.
 function noteMilestone(M, type, playerId, innNo, text) {
  const arr = M.milestones || (M.milestones=[]);
- const key = `${type}:${playerId}:${innNo}`;
+ const key = `${type}:${playerId}:${innNo}` + (type==='hat-trick' ? `:${M.balls}` : '');
  if (arr.some(m=>m.key===key)) return;
  arr.push({key,type,playerId,innings:innNo,text});
  if (M.live) { M.log.unshift({cls:'sys', text}); if(M.log.length>80)M.log.length=80; }
@@ -3069,10 +3069,11 @@ function checkBallMilestones(M, inn, ev, bowler, sc) {
  // Run outs and non-wicket deliveries reset the sequence; wides/no-balls do not count.
  if (ev.legal) {
    const bowlerWicket=!!(ev.wkt && sc.out && sc.out.bowler===bowler.id);
-   const st=M.hatTrack || (M.hatTrack={bowler:null,count:0});
-   if(bowlerWicket) { st.count = st.bowler===bowler.id ? st.count+1 : 1; st.bowler=bowler.id; }
-   else { st.count=0; st.bowler=null; }
-   if(st.count===3) {
+   const track=inn.hatByBowler||(inn.hatByBowler={});
+   const count=bowlerWicket?(track[bowler.id]||0)+1:0;
+   track[bowler.id]=count;
+   if(count===3) {
+     track[bowler.id]=0;
      const text=`HAT-TRICK! ${pname(bowler)} takes three wickets in three consecutive balls.`;
      noteMilestone(M,'hat-trick',bowler.id,inningsNo,text);
    }
@@ -8187,7 +8188,7 @@ function normaliseGroundRecordHistory(){
   for(const [id,v]of Object.entries(rec.career||{})){
    if(!dst.career[id]){dst.career[id]={...v};continue;}
    const d=dst.career[id];if(!d.n&&v.n)d.n=v.n;
-   for(const field of ['r','i','o','w','br','balls','c100'])d[field]=(d[field]||0)+(v[field]||0);
+   for(const field of ['r','i','o','w','br','balls','c100','c50','ducks','w5','hats'])d[field]=(d[field]||0)+(v[field]||0);
   }
   dst.careerPartial=!!(dst.careerPartial||rec.careerPartial);
  }
@@ -8254,13 +8255,13 @@ function groundRecordMatch(M){
   if(wk>=10){c.allOut++;if(rn<100)c.low100++;}
   if(rn>=500)c.high500++;
   const base={fx:id,ix,year,team:inn.bat,opp:inn.bowl};
-  groundTopInsert(g,'totals',{...base,v:rn,w:wk},(a,b)=>b.v-a.v);
+  groundTopInsert(g,'totals',{...base,v:rn,w:wk,...(inn.declared?{d:1}:{})},(a,b)=>b.v-a.v);
   // Lowest totals mean all ten wickets lost, with full scheduled overs available
   // in limited-overs matches. No declared or weather-shortened innings qualify.
   const fullOvers=!(M.overs>0)||M.overs>=FORMATS[M.fmt].overs;
   const weatherReduced=M.fmt!=='FC'&&!!M.cond?.days?.some(d=>Number(d.lost)>0);
-  if(wk===10&&(M.fmt==='FC'||(fullOvers&&!weatherReduced&&!M.result?.noResult)))
-   groundTopInsert(g,'low',{...base,v:rn,w:10},(a,b)=>a.v-b.v);
+  if(!inn.declared&&(M.fmt==='FC'?wk===10:(fullOvers&&!weatherReduced&&!M.result?.noResult&&!(inn.target&&rn>=inn.target)&&(wk===10||balls>=FORMATS[M.fmt].overs*6))))
+   groundTopInsert(g,'low',{...base,v:rn,w:wk,q:1},(a,b)=>a.v-b.v);
   if(inn.target&&M.result.winner===inn.bat&&inn.runs>=inn.target){c.chaseWins++;groundTopInsert(g,'chases',{...base,v:rn,target:inn.target},(a,b)=>b.v-a.v,3);}
   if(inn.target&&M.fmt!=='FC')c.chaseAttempts++;
   for(const b of inn.card||[]){if(!b?.in)continue;
@@ -8270,19 +8271,26 @@ function groundRecordMatch(M){
    if(b.b100&&b.b100>=1)groundTopInsert(g,'fast100',{...base,id:b.id,name:nm,v:b.b100},(a,b)=>a.v-b.v,3);
    // Compact per-venue career accumulators are exact, including low-volume appearances.
    const rec=g.career[b.id]||(g.career[b.id]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});
-   rec.r+=r;rec.i++;rec.o+=b.out?1:0;rec.c100+=r>=100?1:0;
+   rec.r+=r;rec.i++;rec.o+=b.out?1:0;rec.c100+=r>=100?1:0;if(r>=50&&r<100)rec.c50=(rec.c50||0)+1;if(r===0&&b.out)rec.ducks=(rec.ducks||0)+1;
   }
   for(const [bowlerId,bw] of Object.entries(inn.bw||{})){
    const w=+bw.w||0,r=+bw.r||0;if(!bw.balls)continue;
    const nm=P(bowlerId)?pname(P(bowlerId)):String(bowlerId);
    groundTopInsert(g,'bowl',{...base,id:bowlerId,name:nm,v:w,r},(a,b)=>b.v-a.v||a.r-b.r);
    const old=bowled.get(bowlerId)||{w:0,r:0,name:nm};old.w+=w;old.r+=r;bowled.set(bowlerId,old);
-   const rec=g.career[bowlerId]||(g.career[bowlerId]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});rec.w+=w;rec.br+=r;rec.balls+=bw.balls;
+   const rec=g.career[bowlerId]||(g.career[bowlerId]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});rec.w+=w;rec.br+=r;rec.balls+=bw.balls;if(w>=5)rec.w5=(rec.w5||0)+1;
   }
  }
  if(M.fmt==='FC')for(const [bid,b] of bowled)groundTopInsert(g,'bowlingMatch',{fx:id,ix:0,year,id:bid,name:b.name,v:b.w,r:b.r},(a,b)=>b.v-a.v||a.r-b.r,3);
- // Constrain historical growth: rollups are exact, do not retain full scorecards.
- if(Object.keys(g.career).length>180){const values=Object.entries(g.career).sort((a,b)=>(b[1].r+b[1].w*22)-(a[1].r+a[1].w*22));g.career=Object.fromEntries(values.slice(0,180));g.careerPartial=true;}
+ // Count hat-tricks from the match's existing milestone stream; no delivery logs retained.
+ for(const m of M.milestones||[]){if(m.type!=='hat-trick'||!m.playerId)continue;const rec=g.career[m.playerId];if(rec)rec.hats=(rec.hats||0)+1;}
+ // Active players retain exact counters. Retired players outside every top ten
+ // cannot improve their totals, so they can safely be discarded.
+ if(Object.keys(g.career).length>180){
+  const entries=Object.entries(g.career),keep=new Set();
+  for(const field of ['r','w','c100','c50','ducks','w5','hats'])entries.filter(x=>(x[1][field]||0)>0).sort((a,b)=>b[1][field]-a[1][field]||a[0].localeCompare(b[0])).slice(0,10).forEach(x=>keep.add(x[0]));
+  for(const [pid] of entries){const p=P(pid);if(!p||!p.retired||keep.has(pid))continue;delete g.career[pid];}
+ }
  const yrs=Object.keys(game.groundCalibration).sort((a,b)=>+a-+b);for(const y of yrs.slice(0,-30))delete game.groundCalibration[y];
 }
 function groundCalibrationReport(){
@@ -8305,7 +8313,7 @@ function groundSharedFactsHtml(data){
 function validatedGroundLowest(g){
  // Older builds could display unverified low-score rows. Only a full
  // 10-wicket dismissal qualifies; declared and incomplete innings do not.
- return (g?.top?.low||[]).filter(x=>Number(x.w)===10&&Number.isFinite(Number(x.v))&&Number(x.v)>=0).sort((a,b)=>a.v-b.v).slice(0,5);
+ return (g?.top?.low||[]).filter(x=>(Number(x.w)===10||x.q===1)&&Number.isFinite(Number(x.v))&&Number(x.v)>=0).sort((a,b)=>a.v-b.v).slice(0,5);
 }
 // Build 195: Standard venue overview for both League and International ground records.
 // Reuses the Match Day stadium renderer. It does not roll match conditions or change saves.
@@ -8324,6 +8332,7 @@ function groundRecordOverview(venue){
    ${groundSharedFactsHtml(d)}
  </div></section>`;
 }
+function setGroundRecordTab(tab){ui.groundRecordTab=tab;render();}
 function groundRecordsHtml(){
  normaliseGroundRecordHistory();
  const values=Object.values(game?.groundRecords||{});
@@ -8337,20 +8346,16 @@ function groundRecordsHtml(){
  comps.sort((a,b)=>preferred.indexOf(a)-preferred.indexOf(b));
  const comp=comps.includes(ui.groundComp)?ui.groundComp:comps[0];
  const g=values.find(x=>x.venue===venue&&x.comp===comp);
- const row=(title,entries,render)=>`<div class="mhead">${title}</div>`+(entries?.length?entries.map((x,i)=>`<div class="kv"><span>${i+1}. ${render(x)}</span><b>${x.v.toLocaleString('en-AU')}${title==='Best bowling figures'?'/'+x.r:''}</b></div>`).join(''):'<div class="pb xs muted">No records yet</div>');
+ const row=(title,entries,render)=>`<div class="mhead">${title}</div>`+(entries?.length?entries.map((x,i)=>`<div class="kv"><span>${i+1}. ${render(x)}</span><b>${x.v.toLocaleString('en-AU')}${title==='Best bowling figures'||title==='Best match bowling'?'/'+x.r:title.includes('innings totals')&&x.w!=null?'/'+x.w+(x.d?'d':''):title==='Highest individual scores'&&x.no?'*':''}</b></div>`).join(''):'<div class="pb xs muted">No records yet</div>');
  const career=Object.entries(g?.career||{}).map(([id,v])=>({id,...v}));
- const cr=career.slice().sort((a,b)=>b.r-a.r).slice(0,5),cw=career.slice().sort((a,b)=>b.w-a.w).slice(0,5);
+ const careerRows=(title,field)=>row(title,career.filter(x=>(x[field]||0)>0).sort((a,b)=>b[field]-a[field]||a.id.localeCompare(b.id)).slice(0,10).map(x=>({...x,v:x[field]})),x=>esc(P(x.id)?pname(P(x.id)):x.n||x.id));
+ const tab=['team','bat','bowl'].includes(ui.groundRecordTab)?ui.groundRecordTab:'team';
  const label=(x)=>`${esc(x.name||teamName(x.team)||'Team')} · ${x.year} ${x.opp?'v '+esc(teamName(x.opp)):''}`;
  const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,COMPS[c]?.name||c]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
  return `${controls}${groundRecordOverview(venue)}<div class="mhead">${esc(COMPS[comp]?.name||comp)} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}`:'No records yet for this competition.'}</div>${!g?'':`
- ${row('Highest innings totals',g.top.totals,label)}${row('Lowest all-out innings totals',validatedGroundLowest(g),label)}
- ${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year} ${x.no?'not out':''}`)}
- ${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}
- ${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}
- ${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}
- <div class="mhead">Most career runs at this ground</div>${cr.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.r)}</b></div>`).join('')||'<div class="pb xs muted">No records yet</div>'}
- <div class="mhead">Most career wickets at this ground</div>${cw.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.w)}</b></div>`).join('')||'<div class="pb xs muted">No records yet</div>'}
- ${g.careerPartial?'<div class="pb xs muted">Some older player totals are unavailable.</div>':''}`}`;
+ ${seg([['team','Team'],['bat','Batting'],['bowl','Bowling']],tab,'setGroundRecordTab')}
+ ${tab==='team'?`${row('Highest innings totals',g.top.totals,label)}${row('Lowest innings totals',validatedGroundLowest(g),label)}${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}`:tab==='bat'?`${careerRows('Most runs','r')}${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most centuries','c100')}${careerRows('Most half-centuries','c50')}${careerRows('Most ducks','ducks')}${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}`:`${careerRows('Most wickets','w')}${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most five-wicket hauls','w5')}${careerRows('Most hat-tricks','hats')}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}`}`}`;
+
 }
 
 // Build 186: persistent, compact match diagnostics. Unlike scorecards this ledger
@@ -12477,7 +12482,7 @@ function matchDayHistoryPane(fx){
  const g=game.groundRecords?.[venue+'|'+comp];
  const record=(label,x,type)=>{
   if(!x)return `<div class="md214-record-row"><span class="md214-record-label">${label}</span><strong>No data yet</strong></div>`;
-  const value=type==='bowl'?`${Number(x.v)||0}/${Number(x.r)||0}`:(Number(x.v)||0).toLocaleString('en-AU')+(type==='bat'&&x.no?'*':'');
+  const value=type==='bowl'?`${Number(x.v)||0}/${Number(x.r)||0}`:(Number(x.v)||0).toLocaleString('en-AU')+(type==='bat'&&x.no?'*':type==='team'&&x.w!=null?'/'+x.w+(x.d?'d':''):'');
   const who=type==='team'?(teamDef(x.team)?.name||teamName(x.team)||x.team||'Team'):(x.name||(P(x.id)?pname(P(x.id)):'Player unavailable'));
   const other=type==='team'?x.opp:x.opp;
   const detail=[who,other?'v '+(teamDef(other)?.name||teamName(other)||other):null,x.year||null].filter(Boolean).join(' · ');
@@ -12488,9 +12493,9 @@ function matchDayHistoryPane(fx){
  return `<section class="panel"><div class="pb"><div class="mhead">${esc(venueMeta(venue).name)} · Ground history</div>
  ${tabs}<div class="md-history-section-label">${esc(COMPS[comp].name)} records${comp===fx.comp?' · Current match':''}</div>
  ${g?`<div class="md-history-summary"><strong>${g.matches}</strong><span>Matches recorded${g.since?' since '+esc(String(g.since)):''}</span>${g.firstInnings?`<span>Average first innings: <b>${Math.round(g.firstRuns/g.firstInnings)}</b></span>`:''}</div>
- <div class="md214-records">${record('Highest innings total',g.top?.totals?.[0],'team')}${record('Lowest all-out innings total',validatedGroundLowest(g)[0],'team')}
+ <div class="md214-records">${record('Highest innings total',g.top?.totals?.[0],'team')}${record('Lowest innings total',validatedGroundLowest(g)[0],'team')}
  ${record('Highest individual score',g.top?.bat?.[0],'bat')}${record('Best bowling figures',g.top?.bowl?.[0],'bowl')}</div>
- ${g.careerPartial?'<div class="xs muted" style="margin-top:8px">Some earlier career totals are unavailable.</div>':''}`:
+`:
  `<div class="note">No ${esc(COMPS[comp].short||COMPS[comp].name)} ground records yet.</div>`}
  <button class="btn block md-ground-record-link" onclick="openMatchDayGroundRecords('${venue}','${comp}')">View full ground records</button>
  </div></section>`;
