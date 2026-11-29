@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.150 Build 227', title: 'Match Outcome Calibration', engine: 'C3.1G Ball-by-Ball with First-Class Match Context' };
+const BUILD = { version: 'v0.9.151 Build 228', title: 'GM Fixture Management & Control', engine: 'C3.1G Ball-by-Ball with First-Class Match Context' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -3878,7 +3878,8 @@ function migrateGame(g) {
   // v0.7.3: the coach runs the plan. Turn the old standing brief into a club philosophy.
   if (!g.philosophy) { g.philosophy = {}; ['FC','OD','T20'].forEach(f => { const t = (g.tactics || {})[f] || {}; g.philosophy[f] = t.bat === 'aggressive' || t.field === 'attacking' ? 'attacking' : t.bat === 'defensive' || t.field === 'defensive' ? 'patient' : 'balanced'; }); }
   if (g.coachRel == null) g.coachRel = 60;
-  if (g.clashMode === 'staff' || g.clashMode == null) g.clashMode = 'intl';   // v0.7.7: international matches first by default
+  if (!g.clashPreferenceV) { g.clashMode = 'ask'; g.clashPreferenceV = 1; }
+  if (!['ask','intl','domestic'].includes(g.clashMode)) g.clashMode = 'ask';
   if (g.season) COMP_ORDER.forEach(c => Object.values(g.season.standings[c]).forEach(s => { if (s.NR == null) s.NR = 0; }));
   return g;
 }
@@ -6942,7 +6943,7 @@ function createGame(gmName, teamId, year, nationGm, rosterMode) {
     defaultPlan: { FC: Object.assign({}, DEFAULT_PLAN), OD: Object.assign({}, DEFAULT_PLAN), T20: Object.assign({}, DEFAULT_PLAN) },
     board: { confidence: 60, objectives: [] },
     history: [], live: null, pendingFx: null, offseason: null, rng: 0, staff: {}, nextSid: 1, scaleV: SCALE_VERSION, realCareersV: REAL_CAREERS_VERSION,
-    commissionerRules: {morale:'balanced',injuries:'normal',development:'balanced'}, contractManager: { mode:'manual', doNotRenew:[] }, philosophy: { FC:'balanced', OD:'balanced', T20:'balanced' }, coachRel: 60, matchOverride: null, clashMode: 'intl',
+    commissionerRules: {morale:'balanced',injuries:'normal',development:'balanced'}, contractManager: { mode:'manual', doNotRenew:[] }, philosophy: { FC:'balanced', OD:'balanced', T20:'balanced' }, coachRel: 60, matchOverride: null, clashMode: 'ask', clashPreferenceV: 1,
     nation: { gm: !!nationGm, conf: 60, rankings: null, history: [] }
   };
   game.nation.rankings = initRankings();
@@ -7252,9 +7253,8 @@ function updateFinals(comp) {
 // The GM's match today. When both his teams play, the longer match (then the national one) comes first,
 // so the other becomes the clash his staff run.
 function userFixtureToday() {
-  const today = game.season.fixtures.filter(f => f.day === game.day && !f.result && f.home && (isUserTeam(f.home) || isUserTeam(f.away)) && (f.stage !== 'intl' || activeWindow()));
-  const dom = clashMode() === 'domestic';
-  return today.sort((a, b) => dom ? ((matchLen(b) - matchLen(a)) || ((a.stage === 'intl') - (b.stage === 'intl'))) : (((b.stage === 'intl') - (a.stage === 'intl')) || (matchLen(b) - matchLen(a))))[0];
+  const today = game.season.fixtures.filter(f => f.day === game.day && gmFixture(f));
+  return today.sort((a,b) => Number(!!b.gmDelegate)-Number(!!a.gmDelegate) || (clashMode()==='domestic'? Number(isNationalFixture(a))-Number(isNationalFixture(b)):Number(isNationalFixture(b))-Number(isNationalFixture(a))) || matchLen(b)-matchLen(a))[0];
 }
 function quickPlay(fx) {
   const M = createMatch(fx);
@@ -7330,23 +7330,42 @@ function busyLabel() {
   return `${teamDef(me).nick} v ${teamDef(me === f.home ? f.away : f.home).nick} (${COMPS[f.comp].short}, ${b.until > b.from ? d(b.from) + ' to ' + d(b.until) : d(b.from)})`;
 }
 function myTeamOf(fx) { return isUserTeam(fx.home) ? fx.home : fx.away; }
-// game.clashMode: 'intl' (default) internationals take priority, 'domestic' the state side does,
-// 'ask' the GM chooses on match day. Whichever match he runs, the other is run by the staff.
-function clashMode() { const m = game.clashMode; return m === 'domestic' || m === 'ask' ? m : 'intl'; }
-// International-first: a state match that overlaps one of Australia's is handed to the staff.
-function yieldsToIntl(fx) { return clashMode() === 'intl' && fx && fx.stage !== 'intl' && !isFinalFx(fx) && clashesWith(fx).some(f => f.stage === 'intl'); }
-// Finals always ask: a domestic semi-final or final involved in a clash is never handed over silently.
-function askClash(fx) { const cl = clashesWith(fx); return cl.length > 0 && (clashMode() === 'ask' || isFinalFx(fx) || cl.some(isFinalFx)); }
+// B228: delegation is a compact flag on a pending fixture, not a new match archive.
+function clashMode() { return ['intl','domestic'].includes(game.clashMode) ? game.clashMode : 'ask'; }
+function gmFixture(f) { return !!(f && !f.result && f.home && f.away && (isUserTeam(f.home)||isUserTeam(f.away))); }
 function isClash(fx) {
-  const b = game.busy;
-  if (!b || !fx) return false;
-  return fx.day >= b.from && fx.day <= b.until && myTeamOf(fx) !== b.team && fx.id !== b.fx;
+  const b=game.busy;
+  return !!(b && fx && fx.day>=b.from && fx.day<=b.until && myTeamOf(fx)!==b.team && fx.id!==b.fx);
 }
-// Fixtures of the GM's other team that this match will clash with.
 function clashesWith(fx) {
-  const me = myTeamOf(fx), end = fx.day + matchLen(fx) - 1;
-  return game.season.fixtures.filter(f => !f.result && f.id !== fx.id && f.day >= fx.day && f.day <= end && f.home && (isUserTeam(f.home) || isUserTeam(f.away)) && myTeamOf(f) !== me && (f.stage !== 'intl' || activeWindow()));
+  if (!gmFixture(fx)) return [];
+  return game.season.fixtures.filter(f=>gmFixture(f) && !f.gmDelegate && f.id!==fx.id && myTeamOf(f)!==myTeamOf(fx) && f.day>=game.day && f.day<=fx.day+matchLen(fx)-1 && fx.day<=f.day+matchLen(f)-1);
 }
+function askClash(fx) { return clashMode()==='ask' && !fx.gmDelegate && clashesWith(fx).length>0; }
+function assignClash(chosen) {
+  for(const f of clashesWith(chosen)) f.gmDelegate=chosen.id;
+}
+function fixtureDisposition(fx) {
+  if(fx.gmDelegate || isClash(fx)) return 'staff';
+  const others=clashesWith(fx);
+  if(!others.length) return 'manage';
+  if(clashMode()==='ask') return 'ask';
+  const preferred=clashMode()==='intl';
+  if(isNationalFixture(fx)===preferred){ assignClash(fx); return 'manage'; }
+  fx.gmDelegate=others[0].id; return 'staff';
+}
+function delegateScheduled(fx) {
+  if(!gmFixture(fx)||fx.day!==game.day) return false;
+  const chosen=fx.gmDelegate && fixtureById(fx.gmDelegate);
+  staffPlay(fx,chosen?`You chose ${fxLabel(chosen)}.`:undefined);
+  delete fx.gmDelegate;
+  return true;
+}
+function setClashPreference(v) {
+  if(!['ask','intl','domestic'].includes(v))return;
+  game.clashMode=v;game.clashPreferenceV=1;autosave();
+}
+
 function staffPlay(fx, why) {
   const M = quickPlay(fx), team = myTeamOf(fx);
   const reason = why || (game.busy ? `You were at ${busyLabel()}.` : '');
@@ -7354,7 +7373,7 @@ function staffPlay(fx, why) {
   addNews('Staff', `Staff run ${teamDef(team).nick} v ${teamDef(team === fx.home ? fx.away : fx.home).nick}`, `${M.result.text}. ${reason}`);
   return M;
 }
-function intlReason(fx) { const f = clashesWith(fx).find(x => x.stage === 'intl'); return f ? `Internationals take priority. You were needed for ${fxLabel(f)}.` : ''; }
+
 // Main "Continue": sims forward to the next thing that needs the GM.
 function continueGame() {
   if (!game) return;
@@ -7367,9 +7386,10 @@ function continueGame() {
   if (showPendingWorldCupPreview()) { go('home'); return; }
   if (showPendingChampionsTrophyBrief()) { go('home'); return; }
   const pend = game.pendingFx && fixtureById(game.pendingFx);
-  if (pend && !pend.result && isClash(pend) && !isFinalFx(pend)) { staffPlay(pend); game.pendingFx = null; }
-  else if (pend && !pend.result && yieldsToIntl(pend)) { staffPlay(pend, intlReason(pend)); game.pendingFx = null; }
-  else if (pend && !pend.result) { go('matchday'); return; }
+  if (gmFixture(pend) && pend.day===game.day) {
+    if(fixtureDisposition(pend)==='staff') delegateScheduled(pend);
+    else { go('matchday'); return; }
+  }
   game.pendingFx = null;
   const done = page => { autosave(); go(page); if(showPendingPostMatchReports())return; if(!showPendingWorldCupReview())showPendingChampionsTrophyBrief(); };
   for (let i = 0; i < 400; i++) {
@@ -7378,8 +7398,7 @@ function continueGame() {
     playAIFixturesToday();
     let ufx, g2 = 0;
     while ((ufx = userFixtureToday()) && g2++ < 6) {
-      if (isClash(ufx) && !isFinalFx(ufx)) staffPlay(ufx);
-      else if (yieldsToIntl(ufx)) staffPlay(ufx, intlReason(ufx));
+      if (fixtureDisposition(ufx)==='staff') delegateScheduled(ufx);
       else break;
     }
     if (ufx) { game.pendingFx = ufx.id; return done('matchday'); }
@@ -7427,7 +7446,12 @@ function simDays(n, untilEnd) {
     if(showPendingWorldCupPreview()||showPendingChampionsTrophyBrief()){autosave();go('home');return;}
     playAIFixturesToday();
     let ufx, g2 = 0;
-    while ((ufx = userFixtureToday()) && g2++ < 5) quickPlay(ufx);
+    while ((ufx = userFixtureToday()) && g2++ < 6) {
+      const d=fixtureDisposition(ufx);
+      if(d==='ask'){game.pendingFx=ufx.id;autosave();go('matchday');return;}
+      if(d==='staff')delegateScheduled(ufx);
+      else {const M=quickPlay(ufx);setBusy(ufx,M);}
+    }
     for (const w of game.season.windows) if (w.selecting) { w.locked = w.pick; w.selecting = false; }
     if (seasonDone()) { game.pendingFx = null; endSeason(); break; }
     if (!untilEnd && game.day - start >= n) break;
@@ -10405,6 +10429,8 @@ function openMenu() {
     <div class="gear-row"><div><b>Editor mode</b><span>Edit players and teams</span></div>
       <span class="switch ${game.editor ? 'on' : ''}" onclick="game.editor=!game.editor;if(game.editor)game.edited=true;autosave();openMenu()"><i></i>${game.editor ? 'On' : 'Off'}</span></div>
     ${game.editor ? `<div class="gear-row"><div><b>Teams</b><span>Rename teams and change colours</span></div><button class="btn sm" onclick="editTeamsSheet()">Edit teams</button></div>` : ''}
+    <div class="gear-sec">GM Preferences</div>
+    <div class="gear-row"><div><b>Fixture management priority</b><span>When your domestic and national fixtures overlap</span></div><select aria-label="Fixture management priority" onchange="setClashPreference(this.value)">${[['intl','Always control Nation'],['domestic','Always control Domestic'],['ask','Always give me a choice']].map(([v,t])=>`<option value="${v}" ${clashMode()===v?'selected':''}>${t}</option>`).join('')}</select></div>
     <div class="gear-sec">Commissioner options</div>
     <div class="gear-row"><div><b>Player issues</b><span>Morale, grievances and trade requests</span></div>
       <select aria-label="Player issues" onchange="commissionerSetting('morale',this.value)">${[['full','Full realism'],['balanced','Balanced'],['off','Off']].map(([v,t])=>`<option value="${v}" ${careerRules().morale===v?'selected':''}>${t}</option>`).join('')}</select></div>
@@ -12077,36 +12103,32 @@ function matchContextForLive(M) {
 function myTeamIn(fx) { return isUserTeam(fx.home) ? fx.home : fx.away; }
 // Show fixture overlap only when it matters; never occupy permanent dashboard space.
 // Acknowledgement changes no result or fixture priority. Delegation is explicit.
-const shownFixtureClashes = new Set();
 function chooseClashFixture(fixtureId, delegatedId) {
-  const chosen = fixtureById(fixtureId), delegated = fixtureById(delegatedId);
-  if (!chosen || chosen.result || !delegated || delegated.result) { closeModal(); return; }
-  // One explicit decision: complete the other fixture through existing staff simulation,
-  // keep the chosen fixture pending and do not invoke the auto-continue decision loop.
-  closeModal();
-  staffPlay(delegated, `You chose ${fxLabel(chosen)}.`);
-  game.pendingFx = chosen.id;
-  autosave();
-  ui.page = 'matchday'; render();
-  flash(`Managing ${chosen.home === 'AUS' || chosen.away === 'AUS' ? 'Nation' : 'Club'} · other match delegated`);
+  const chosen=fixtureById(fixtureId), delegated=fixtureById(delegatedId);
+  if(!gmFixture(chosen)||!gmFixture(delegated)||!clashesWith(chosen).some(f=>f.id===delegated.id)) {closeModal();return;}
+  assignClash(chosen);
+  closeModal();game.pendingFx=null;autosave();continueGame();
 }
-
 function showFixtureClashPrompt() {
-  if (!game || !game.pendingFx || $('modalRoot').innerHTML) return;
-  const fx = fixtureById(game.pendingFx);
-  if (!fx || fx.result) return;
-  const other = clashesWith(fx).find(f => !f.result && (isUserTeam(f.home) || isUserTeam(f.away)));
-  if (!other || shownFixtureClashes.has(fx.id)) return;
-  shownFixtureClashes.add(fx.id);
-  const national = f => f.home === 'AUS' || f.away === 'AUS';
-  const nationFx = national(fx) ? fx : national(other) ? other : null;
-  const clubFx = !national(fx) ? fx : !national(other) ? other : null;
-  if (!nationFx || !clubFx) return;
-  sheet('Fixture clash', 'Choose your match',
-    `<p class="s muted">Both matches are scheduled for ${esc(dateStr(fx.day))}. Staff will manage the fixture you do not choose.</p>
-    <div class="clash-option"><strong>Nation · ${esc(fxLabel(nationFx))}</strong><button class="btn pri block" onclick="chooseClashFixture('${nationFx.id}','${clubFx.id}')">Manage Nation</button></div>
-    <div class="clash-option"><strong>Club · ${esc(fxLabel(clubFx))}</strong><button class="btn block" onclick="chooseClashFixture('${clubFx.id}','${nationFx.id}')">Manage Club</button></div>`,
+  if(!game || !game.pendingFx || $('modalRoot').innerHTML)return;
+  const fx=fixtureById(game.pendingFx);
+  if(!gmFixture(fx)||!askClash(fx))return;
+  const other=clashesWith(fx)[0];
+  if(!other)return;
+  const nationFx=isNationalFixture(fx)?fx:other, clubFx=isNationalFixture(fx)?other:fx;
+  const dates=f=>dateStr(f.day)+(matchLen(f)>1?' to '+dateStr(f.day+matchLen(f)-1):'');
+  sheet('Fixture clash','Choose your match',
+    `<p class="s muted">Your management responsibilities overlap. Staff will manage delegated fixtures on their scheduled dates.</p>
+    <div class="clash-option"><strong>Nation · ${esc(fxLabel(nationFx))}</strong><span class="xs muted">${esc(dates(nationFx))}</span><button class="btn pri block" onclick="chooseClashFixture('${nationFx.id}','${clubFx.id}')">Manage Nation</button></div>
+    <div class="clash-option"><strong>Domestic · ${esc(fxLabel(clubFx))}</strong><span class="xs muted">${esc(dates(clubFx))}</span><button class="btn block" onclick="chooseClashFixture('${clubFx.id}','${nationFx.id}')">Manage Domestic</button></div>`,
     {foot:'<button class="btn ghost block" onclick="closeModal()">Decide later</button>'});
+}
+function guardGMFixture(fx){
+  if(!gmFixture(fx)||fx.day!==game.day)return false;
+  const d=fixtureDisposition(fx);
+  if(d==='ask'){showFixtureClashPrompt();return false;}
+  if(d==='staff'){continueGame();return false;}
+  return true;
 }
 function isNationalFixture(fx) { return !!fx && (fx.home === 'AUS' || fx.away === 'AUS' || fx.stage === 'intl' || fx.comp === 'TEST' || fx.comp === 'ODI' || fx.comp === 'T20I'); }
 // Build 191: a read-only tabbed match-day presentation. All pitch and sky data
@@ -12837,12 +12859,14 @@ function scoutOpposition(fxId, opp) {
 // Ask-me mode: the GM hands this match to the staff and takes the one it clashes with.
 function handToStaff(fxId) {
   const fx = fixtureById(fxId); if (!fx || fx.result) return;
-  const other = clashesWith(fx)[0];
-  staffPlay(fx, isClash(fx) ? `You stayed with ${busyLabel()}.` : other ? `You chose ${fxLabel(other)}.` : 'You handed this match to your staff.');
+  if(fx.day!==game.day)return;
+  if(askClash(fx)){showFixtureClashPrompt();return;}
+  staffPlay(fx, 'You handed this match to your staff.');
   game.pendingFx = null; continueGame();
 }
 function quickSimUser() {
   const fx = fixtureById(game.pendingFx);
+  if(!guardGMFixture(fx))return;
   const M = quickPlay(fx);
   setBusy(fx, M);
   game.pendingFx = null;
@@ -12870,6 +12894,7 @@ function initLiveWeather(M) {
 }
 function startLive() {
   const fx = fixtureById(game.pendingFx);
+  if(!guardGMFixture(fx))return;
   if (previewConditions(fx).abandoned) { quickSimUser(); return; }
   const M = createMatch(fx);
   M.live = true;
