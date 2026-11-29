@@ -1350,6 +1350,18 @@ body.live-mode .actbar{display:none}
 .md-player-card{padding:12px 0;border-bottom:1px solid var(--line2);display:flex;flex-direction:column;gap:6px}
 .md-player-card:last-child{border-bottom:0}.md-player-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 @media(max-width:390px){.md-tabs button{font-size:11.5px}.md-stadium-caption{display:block}.md-stadium-caption span{display:block;margin-top:2px}}
+
+/* Build 192: concise venue information and player profiles. */
+.md-capacity{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 12px;background:var(--surface2,#14283a);border:1px solid var(--line2);border-radius:10px;margin:0 0 12px;font-size:13px}
+.md-capacity strong{font-size:17px;color:var(--text)}
+.md-history-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:7px 12px;padding:11px 12px;background:var(--surface2,#14283a);border-radius:10px;margin-bottom:12px;font-size:12px}
+.md-history-summary>strong{font-size:22px}.md-history-summary>span{color:var(--muted)}
+.md-player-team+.md-player-team{margin-top:14px}.md-player-team-title{font-weight:800;color:var(--accent);padding:10px 0 5px}
+.md-player-card{background:var(--surface2,#122536);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:8px 0;gap:9px}
+.md-player-card:last-child{border-bottom:1px solid var(--line2)}
+.md-player-top{align-items:center}.md-player-rating{border:1px solid var(--line2);border-radius:7px;padding:5px 7px;color:var(--muted);font-size:11px;font-weight:700;white-space:nowrap}
+.md-player-stats{display:grid;gap:8px}.md-player-stats>div{display:flex;flex-wrap:wrap;gap:4px 9px;align-items:baseline;justify-content:space-between}.md-player-stats strong{font-size:13px}.md-player-stats span{font-size:12px;color:var(--muted)}
+.md-player-fact{border-top:1px solid var(--line2);padding-top:7px;font-size:12px;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -1408,7 +1420,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.114 Build 191', title: 'Tabbed Match Day and Stadium Experience', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.116 Build 193', title: 'Distinctive Stadium Visual Identity', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -11638,83 +11650,162 @@ const MATCHDAY_GROUND_FACTS={
  'GND_AUS_5':['Bellerive Oval has hosted Tests, ODIs and T20 internationals.'],
  'TAS':['Bellerive Oval has hosted Tests, ODIs and T20 internationals.']
 };
-function matchDayGroundSvg(fx, pre){
- const v=String(fx.venue||fx.home), p=groundProfile(v)||{};
- const night=!!fx.dayNight, sky=pre.cond.days?.[0]?.sky||'sunny';
- const dark=night, overcast=['rain','showers','overcast'].includes(sky);
- const top=dark?'#112139':overcast?'#647b8d':'#6aafcb',bottom=dark?'#b16e55':overcast?'#bac8ca':'#d7e7da';
- const name=groundDisplay(v);
- const long=p.straight==='long', short=p.straight==='short';
- const rx=long?112:short?140:128,ry=p.square==='short'?43:52;
- const lights=night||['GND_AUS_6','SA','GND_AUS_2','VIC','GND_AUS_0','GND_AUS_4','WA','GND_AUS_5','TAS'].includes(v);
- const pavilion=['GND_AUS_6','GND_AUS_8','GND_AUS_5','TAS','GND_ENG_0'].includes(v);
- const topSeats=pavilion?'#445c70':'#344c69';
- // Keep SVG IDs unique per preview, including modal or rerender scenarios.
- const grad='md-sky',field='md-field';
- return `<svg class="md-stadium" viewBox="0 0 340 185" role="img" aria-label="Stylised illustration of ${esc(name)} ${night?'under floodlights':'during the day'}">
- <defs><linearGradient id="${grad}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient><clipPath id="${field}"><ellipse cx="170" cy="132" rx="${rx}" ry="${ry}"/></clipPath></defs>
- <rect width="340" height="185" fill="url(#${grad})"/><path d="M0 84L45 73L80 80L124 70L170 75L218 68L265 77L310 72L340 76V138H0Z" fill="${dark?'#192538':'#547486'}" opacity=".7"/>
- <ellipse cx="170" cy="130" rx="166" ry="76" fill="#172d41"/><ellipse cx="170" cy="133" rx="154" ry="66" fill="${topSeats}"/>
- <ellipse cx="170" cy="132" rx="143" ry="59" fill="#5a7789"/>
- ${pavilion?'<path d="M24 111L60 75L108 72L121 104Z" fill="#273f53"/><path d="M219 104L233 72L281 75L316 111Z" fill="#273f53"/>':'<path d="M17 114Q170 37 322 114L308 119Q170 61 32 119Z" fill="#7896a5" opacity=".7"/>'}
- <ellipse cx="170" cy="132" rx="${rx}" ry="${ry}" fill="#2d7544" stroke="#dce5d5" stroke-width="1.5"/>
- <g clip-path="url(#${field})">${Array.from({length:9},(_,i)=>`<rect x="${31+i*34}" y="65" width="17" height="124" fill="#458e53" opacity=".48"/>`).join('')}</g>
- <ellipse cx="170" cy="133" rx="49" ry="17" fill="none" stroke="#dce5d5" opacity=".45" stroke-dasharray="3 4"/>
- <path d="M165 114H175L177 153H163Z" fill="#d0bb86"/><path d="M164 120H176M164 147H176" stroke="#f3efe2" stroke-width="1.3"/>
- ${lights?'<path d="M35 101V29M305 101V29" stroke="#8da2ae" stroke-width="3"/><rect x="26" y="25" width="18" height="8" rx="1" fill="#fff0bb"/><rect x="296" y="25" width="18" height="8" rx="1" fill="#fff0bb"/>':''}
- ${night?'<circle cx="35" cy="29" r="21" fill="#ffedb7" opacity=".10"/><circle cx="305" cy="29" r="21" fill="#ffedb7" opacity=".10"/>':''}
+// Indicative event capacity, not match attendance. Values sourced from venue operators,
+// ICC, Austadiums and published venue information; not used by simulation.
+const MATCHDAY_VENUE_CAPACITY={
+ GND_AUS_0:100024,VIC:100024,
+ GND_AUS_2:53500,SA:53500,
+ GND_AUS_3:42000,QLD:42000,
+ GND_AUS_5:19500,TAS:19500,
+ GND_AUS_6:13550,
+ GND_AUS_8:7000
+};
+function matchDayVenueCapacity(venue){
+ const n=MATCHDAY_VENUE_CAPACITY[String(venue)];
+ return Number.isFinite(n)?n.toLocaleString('en-AU'):'';
+}
+// Build 193: Presentation-only stadium art profiles. These influence SVG geometry,
+// never playing conditions, weather, seeded RNG, player data, or saved fixtures.
+const MATCHDAY_STADIUM_ART={
+ 'VIC':{style:'mega',feature:'mcg',roof:'#dbe2df',seats:'#476575',accent:'#c5b58b',lights:'roof',shape:'wide'},
+ 'GND_AUS_0':{style:'mega',feature:'mcg',roof:'#dbe2df',seats:'#476575',accent:'#c5b58b',lights:'roof',shape:'wide'},
+ 'NSW':{style:'heritage',feature:'scg',roof:'#e6dac0',seats:'#647f8b',accent:'#c9b78f',lights:'tower',shape:'oval'},
+ 'GND_AUS_1':{style:'heritage',feature:'scg',roof:'#e6dac0',seats:'#647f8b',accent:'#c9b78f',lights:'tower',shape:'oval'},
+ 'SA':{style:'scenic',feature:'adelaide',roof:'#ede8d8',seats:'#506f7a',accent:'#dbbd92',lights:'roof',shape:'long'},
+ 'GND_AUS_2':{style:'scenic',feature:'adelaide',roof:'#ede8d8',seats:'#506f7a',accent:'#dbbd92',lights:'roof',shape:'long'},
+ 'QLD':{style:'mega',feature:'gabba',roof:'#abbcc3',seats:'#406070',accent:'#e2d1a8',lights:'tower',shape:'oval'},
+ 'GND_AUS_3':{style:'mega',feature:'gabba',roof:'#abbcc3',seats:'#406070',accent:'#e2d1a8',lights:'tower',shape:'oval'},
+ 'WA':{style:'modern',feature:'perth',roof:'#e1cdbb',seats:'#516175',accent:'#c89357',lights:'roof',shape:'oval'},
+ 'GND_AUS_4':{style:'modern',feature:'perth',roof:'#e1cdbb',seats:'#516175',accent:'#c89357',lights:'roof',shape:'oval'},
+ 'TAS':{style:'open',feature:'bellerive',roof:'#e2e6de',seats:'#6a8792',accent:'#d0c3a6',lights:'tower',shape:'long'},
+ 'GND_AUS_5':{style:'open',feature:'bellerive',roof:'#e2e6de',seats:'#6a8792',accent:'#d0c3a6',lights:'tower',shape:'long'},
+ 'GND_AUS_6':{style:'open',feature:'manuka',roof:'#e8ded0',seats:'#526e65',accent:'#d7bea0',lights:'tower',shape:'long'},
+ 'GND_AUS_8':{style:'open',feature:'junction',roof:'#d2dad4',seats:'#5b7780',accent:'#c5bfae',lights:'tower',shape:'oval'},
+ 'GND_ENG_0':{style:'heritage',feature:'lords',roof:'#eee5ce',seats:'#607b70',accent:'#bd9670',lights:'none',shape:'oval'},
+ 'GND_ENG_1':{style:'heritage',feature:'oval',roof:'#e3dfd5',seats:'#6b7d83',accent:'#c0a283',lights:'tower',shape:'oval'},
+ 'GND_NZ_0':{style:'compact',feature:'eden',roof:'#d2e2e5',seats:'#407c86',accent:'#b5d1d0',lights:'roof',shape:'compact'},
+ 'GND_NZ_1':{style:'open',feature:'basin',roof:'#ece5d2',seats:'#597d69',accent:'#e6cc9a',lights:'none',shape:'oval'},
+ 'GND_SA_0':{style:'modern',feature:'wanderers',roof:'#e0e2df',seats:'#457279',accent:'#ceaf83',lights:'tower',shape:'oval'},
+ 'GND_SA_1':{style:'scenic',feature:'newlands',roof:'#d5dfd6',seats:'#527f71',accent:'#d6bb94',lights:'tower',shape:'oval'},
+ 'GND_IND_0':{style:'mega',feature:'narendra',roof:'#e7dcc9',seats:'#536a83',accent:'#c7aa80',lights:'roof',shape:'wide'},
+ 'GND_IND_1':{style:'compact',feature:'wankhede',roof:'#e9e8dc',seats:'#56768b',accent:'#d0c7ad',lights:'roof',shape:'compact'},
+ 'GND_IND_2':{style:'heritage',feature:'edenGardens',roof:'#dedfd8',seats:'#5a7480',accent:'#d0b799',lights:'tower',shape:'wide'},
+ 'GND_SL_2':{style:'open',feature:'galle',roof:'#ddd7bd',seats:'#72836f',accent:'#d9b980',lights:'tower',shape:'oval'},
+ 'GND_WI_0':{style:'heritage',feature:'kensington',roof:'#e5d9c8',seats:'#497a84',accent:'#c3a979',lights:'tower',shape:'oval'}
+};
+function matchDayStadiumArt(venue){
+ const v=String(venue||''), found=MATCHDAY_STADIUM_ART[v];if(found)return found;
+ const nation=/^GND_([A-Z]+)_/.exec(v)?.[1]||'';
+ const defaults={ENG:'heritage',IND:'modern',SA:'scenic',NZ:'open',PAK:'compact',SL:'open',WI:'scenic',BAN:'compact',IRE:'open',ZIM:'open',AFG:'compact',AUS:'modern'};
+ const style=defaults[nation]||'compact';
+ const palette={heritage:['#e0d8c7','#697b7b','#c7ab88'],modern:['#dbe0e2','#577486','#c2a786'],scenic:['#e4ded1','#637d80','#bfc7b5'],open:['#dcded8','#587e75','#d6c8aa'],compact:['#e0e3df','#5e7586','#c2b2a1']};
+ const c=palette[style]||palette.compact;
+ return {style,feature:'',roof:c[0],seats:c[1],accent:c[2],lights:style==='open'?'tower':'roof',shape:style==='compact'?'compact':'oval'};
+}
+function matchDayGroundSvg(fx,pre){
+ const venue=String(fx.venue||fx.home),art=matchDayStadiumArt(venue),name=groundDisplay(venue);
+ const night=!!fx.dayNight, sky=pre.cond.days?.[0]?.sky||'sunny',wet=['rain','showers'].includes(sky),cloud=['cloudy','overcast','rain','showers'].includes(sky);
+ const top=night?'#172543':cloud?'#718e9c':'#65a6c5',horizon=night?'#b57872':cloud?'#c3ced0':'#dce6dd';
+ const ground=art.shape==='long'?{x:170,rx:124,ry:44}:art.shape==='compact'?{x:170,rx:133,ry:46}:art.shape==='wide'?{x:170,rx:141,ry:52}:{x:170,rx:133,ry:49};
+ const fieldId='md193-pitchfield',skyId='md193-sky',grassId='md193-turf',shadeId='md193-shade';
+ const roof=art.roof,seats=art.seats,accent=art.accent;
+ const upper=art.style==='mega'?'<path d="M5 125 Q20 41 170 39 Q320 41 335 125 L317 126 Q306 61 170 58 Q34 61 23 126Z" fill="'+roof+'"/><path d="M15 119 Q38 56 170 53 Q302 56 325 119" fill="none" stroke="#f8f8eb" stroke-width="3" opacity=".65"/>':art.style==='modern'?'<path d="M3 127 Q27 39 170 43 Q313 39 337 127 L317 126 Q293 67 170 65 Q47 67 23 126Z" fill="'+roof+'"/><path d="M9 123Q59 31 170 37 Q281 31 331 123" fill="none" stroke="'+accent+'" stroke-width="7" opacity=".9"/>':art.style==='heritage'?'<path d="M12 120Q38 73 108 62L111 83Q47 88 28 127Z M232 62Q303 73 328 120L312 128Q293 88 229 83Z" fill="'+roof+'"/>':'<path d="M15 125Q42 79 108 78L110 90Q53 92 34 128Z M232 78Q298 79 325 125L306 128Q287 92 230 90Z" fill="'+roof+'"/>';
+ const tower=(x,y,height)=>`<g><path d="M${x-4} ${y+height} L${x-2} ${y+8} L${x+2} ${y+8} L${x+4} ${y+height}" fill="none" stroke="#889ca8" stroke-width="2"/><path d="M${x-3} ${y+height-18}H${x+3}M${x-3} ${y+height-36}H${x+3}" stroke="#a8b8bf" stroke-width="1"/><rect x="${x-12}" y="${y}" width="24" height="10" rx="2" fill="#e2e9e2" stroke="#768997"/><g fill="${night?'#fff7d3':'#dbe4e4'}">${[-8,-2,4].map(dx=>`<rect x="${x+dx}" y="${y+2}" width="4" height="6"/>`).join('')}</g>${night?`<ellipse cx="${x}" cy="${y+5}" rx="30" ry="19" fill="#fff2c5" opacity=".1"/>`:''}</g>`;
+ const roofLights=`<g fill="${night?'#fff3be':'#b6c7cf'}">${[52,85,255,288].map(x=>`<rect x="${x-6}" y="69" width="12" height="4" rx="1"/>`).join('')}</g>`;
+ const features={
+ lords:`<g><rect x="134" y="48" width="72" height="40" fill="#f5ead5" stroke="#866f5b"/><path d="M128 49L170 29L212 49Z" fill="#a76754"/><path d="M136 53H204" stroke="#7a5d4a" stroke-width="2"/>${[143,156,169,182,195].map(x=>`<rect x="${x}" y="59" width="8" height="17" fill="#8eaa9f" stroke="#f2e6cb" stroke-width="2"/>`).join('')}<rect x="162" y="72" width="16" height="16" fill="#80634f"/></g><g><path d="M240 72 L251 48 Q267 37 286 48 L299 72" fill="#d2d5d0" stroke="#b8c3c5" stroke-width="3"/><path d="M251 51Q268 38 285 51" fill="none" stroke="#f0f0ed" stroke-width="3"/></g>`,
+ mcg:`<g><path d="M7 111Q45 20 170 24Q295 20 333 111" fill="none" stroke="#a4b4b6" stroke-width="7"/><path d="M13 113Q49 38 170 35Q291 38 327 113" fill="none" stroke="#edf1ea" stroke-width="2" opacity=".8"/>${[27,45,63,81,99,117,135,153,171,189,207,225,243,261,279,297,315].map(x=>`<path d="M${x} 67v13" stroke="#aebac2" stroke-width="2" opacity=".5"/>`).join('')}</g>`,
+ perth:`<g><path d="M7 122Q30 32 170 27Q310 32 333 122" fill="none" stroke="#d6ba9c" stroke-width="12"/><path d="M14 118Q43 43 170 40Q297 43 326 118" fill="none" stroke="#f2dfc7" stroke-width="3"/>${[37,67,97,127,157,187,217,247,277,307].map(x=>`<path d="M${x} 74l${x<170?5:-5} -18" stroke="#b6805d" stroke-width="2" opacity=".8"/>`).join('')}</g>`,
+ scg:`<g><rect x="128" y="52" width="80" height="38" fill="#f0e5cb"/><path d="M121 53l47-17 47 17" fill="#d5cfb7" stroke="#94836d" stroke-width="2"/>${[138,153,168,183,198].map(x=>`<path d="M${x} 59v22" stroke="#b7ae98" stroke-width="3"/>`).join('')}<path d="M122 86H216" stroke="#f4e5c9" stroke-width="5"/></g>`,
+ adelaide:`<g><path d="M2 128Q30 81 80 80V93Q41 95 30 130Z" fill="#e1d5b7"/><path d="M255 89Q292 67 329 121L316 133Q299 100 255 100Z" fill="#e9e5dc"/><rect x="41" y="82" width="25" height="32" fill="#585d50"/><path d="M38 79h31" stroke="#d4c69b" stroke-width="3"/><path d="M43 89h20M43 96h20M43 103h20" stroke="#d3c3a4" stroke-width="2"/></g>`,
+ gabba:`<g><path d="M10 115Q36 37 170 42Q304 37 330 115" fill="none" stroke="#d3dadb" stroke-width="9"/><path d="M24 115Q54 57 170 56Q286 57 316 115" fill="none" stroke="#94aeb5" stroke-width="3"/></g>`,
+ manuka:`<g><path d="M6 125Q35 99 92 95V109H6Z" fill="#557e54"/><path d="M247 98Q299 100 334 125H247Z" fill="#557e54"/><rect x="123" y="71" width="75" height="20" fill="#f1e7ce"/><path d="M118 73L160 57L204 73" fill="#a9ac9d"/><path d="M137 78h50" stroke="#9a896e" stroke-width="2"/></g>`,
+ bellerive:`<g><path d="M6 127Q32 101 97 91V108Q42 110 20 131Z" fill="#698b7c"/><path d="M237 91Q296 101 335 127L320 132Q293 110 237 108Z" fill="#698b7c"/><rect x="126" y="75" width="91" height="20" fill="#d6e1dc"/><path d="M122 76Q171 54 220 76" fill="#a0b4b4"/></g>`,
+ basin:`<g><path d="M3 126Q33 101 103 98V117H3Z M236 98Q308 101 338 126H236Z" fill="#6b8d64"/><rect x="139" y="73" width="62" height="26" fill="#e9e4cd"/><path d="M134 74L170 58L206 74" fill="#a56f57"/>${[149,161,173,185].map(x=>`<rect x="${x}" y="81" width="7" height="10" fill="#79999d"/>`).join('')}</g>`,
+ eden:`<g><path d="M12 109Q39 37 169 47Q299 37 328 109" fill="none" stroke="#b1dadf" stroke-width="8"/><path d="M25 114Q40 65 169 64Q298 65 315 114" fill="none" stroke="#59939a" stroke-width="3"/></g>`,
+ narendra:`<g><path d="M4 116Q32 24 170 26Q308 24 336 116" fill="none" stroke="#e9d9bc" stroke-width="11"/><path d="M13 114Q41 41 170 40Q299 41 327 114" fill="none" stroke="#9fbed0" stroke-width="3"/></g>`,
+ wanderers:`<g><path d="M10 115Q35 37 170 41Q305 37 330 115" fill="none" stroke="#dce4e0" stroke-width="8"/><path d="M26 110Q45 63 170 60Q295 63 314 110" fill="none" stroke="#9bb7b3" stroke-width="3"/></g>`,
+ galle:`<g><path d="M0 101Q49 78 109 89Q178 74 240 88Q293 78 340 96V120H0Z" fill="#99a48a"/><path d="M0 93Q54 76 112 86" fill="none" stroke="#d8c49b" stroke-width="5"/></g>`,
+ newlands:`<g><path d="M0 88L42 46L72 68L106 34L154 87L206 55L244 85L302 43L340 82V120H0Z" fill="#748b89" opacity=".82"/></g>`
+ };
+ const distant=art.style==='open'||art.style==='scenic'?'<path d="M0 92Q42 76 84 90Q123 70 165 89Q215 71 263 88Q305 71 340 87V139H0Z" fill="'+(night?'#314755':'#789a90')+'" opacity=".48"/>':'';
+ const standBands=`<ellipse cx="170" cy="137" rx="169" ry="75" fill="#162b3d"/><ellipse cx="170" cy="138" rx="159" ry="67" fill="${roof}"/><ellipse cx="170" cy="141" rx="154" ry="61" fill="${seats}"/>${[0,1,2,3].map(i=>`<path d="M${18+i*4} ${119+i*5}Q170 ${56+i*8} ${322-i*4} ${119+i*5}" fill="none" stroke="${i%2?accent:'#b1c4c6'}" stroke-width="${i===0?2:1.4}" opacity=".55"/>`).join('')}`;
+ const spectators=Array.from({length:94},(_,i)=>{const x=23+(i*47%295),y=103+(i*19%21);return `<circle cx="${x}" cy="${y}" r="${i%5===0?1.05:.65}" fill="${i%3?'#e7e5d7':'#e8b176'}" opacity="${i%4===0?.65:.38}"/>`;}).join('');
+ return `<svg class="md-stadium" viewBox="0 0 340 200" role="img" aria-label="Illustrated ${esc(name)} ${night?'under floodlights':'in daylight'}" xmlns="http://www.w3.org/2000/svg">
+ <defs><linearGradient id="${skyId}" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${horizon}"/></linearGradient><radialGradient id="${grassId}"><stop stop-color="#4d9957"/><stop offset="1" stop-color="#215b3c"/></radialGradient><linearGradient id="${shadeId}" x2="0" y2="1"><stop stop-color="#06121d" stop-opacity="0"/><stop offset="1" stop-color="#06121d" stop-opacity=".18"/></linearGradient><clipPath id="${fieldId}"><ellipse cx="170" cy="145" rx="${ground.rx}" ry="${ground.ry}"/></clipPath></defs>
+ <rect width="340" height="200" fill="url(#${skyId})"/>${night?'<circle cx="286" cy="36" r="9" fill="#f4dfb0" opacity=".8"/>':'<circle cx="287" cy="30" r="14" fill="#fff2cc" opacity=".35"/>'}
+ ${cloud?'<path d="M12 49Q33 33 54 46Q70 34 85 48M194 37Q216 23 237 38Q255 27 275 39" fill="none" stroke="#e9f0f0" stroke-width="8" opacity=".4"/>':''}
+ ${distant}${standBands}${upper}${features[art.feature]||''}${spectators}
+ ${art.lights==='tower'?tower(28,34,85)+tower(312,34,85):art.lights==='roof'?roofLights:''}
+ <ellipse cx="170" cy="145" rx="${ground.rx+4}" ry="${ground.ry+3}" fill="#d3dfcc"/><ellipse cx="170" cy="145" rx="${ground.rx}" ry="${ground.ry}" fill="url(#${grassId})"/>
+ <g clip-path="url(#${fieldId})">${Array.from({length:12},(_,i)=>`<rect x="${26+i*25}" y="96" width="12" height="111" fill="#95cb82" opacity=".12"/>`).join('')}<path d="M0 173Q170 101 340 173" stroke="#cee2c5" stroke-width="1" opacity=".15" fill="none"/></g>
+ <ellipse cx="170" cy="144" rx="46" ry="18" stroke="#edf4dd" opacity=".32" stroke-dasharray="3 5" fill="none"/>
+ <path d="M165 119L175 119L179 165L161 165Z" fill="#d6bc8a"/><path d="M163 125H177M162 157H178" stroke="#f6f0d8" stroke-width="1.8"/><path d="M169 126V130M171 126V130M173 126V130M169 151V155M171 151V155M173 151V155" stroke="#faf7e7" stroke-width=".8"/>
+ <rect width="340" height="200" fill="url(#${shadeId})" pointer-events="none"/>
+ ${wet?'<g stroke="#d1e8f4" stroke-width=".7" opacity=".25">'+Array.from({length:18},(_,i)=>`<path d="M${i*23} ${i*17%100}l-4 9"/>`).join('')+'</g>':''}
  </svg>`;
 }
 function matchDayGroundPane(fx,pre){
- const venue=String(fx.venue||fx.home), id=groundProfile(venue),name=groundDisplay(venue);
+ const venue=String(fx.venue||fx.home),profile=groundProfile(venue),name=groundDisplay(venue);
  const facts=MATCHDAY_GROUND_FACTS[venue]||[];
- const descr=id?`${id.straight==='long'?'Longer straight boundaries':id.straight==='short'?'Shorter straight boundaries':'Standard straight boundary profile'}; ${id.square==='short'?'shorter square boundaries':id.square==='long'?'longer square boundaries':'standard square boundary profile'}.`:'No specific boundary profile is available.';
- const bowl=fx.dayNight?(fx.comp==='TEST'?'Pink ball':'Under lights'):'Day match';
- return `<section class="panel md-ground-pane"><div class="pb"><div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(name)}</strong><span>${esc(bowl)} · ${esc(SKIES[pre.cond.days[0].sky].label)}</span></div></div>
- <div class="mhead">Ground identity</div><div class="note">${esc(descr)} <span class="muted">This is an indicative game profile, not a measured boundary distance.</span></div>
- ${facts.length?`<div class="mhead">Researched ground facts</div>${facts.map(f=>`<div class="kv"><span>${esc(f)}</span></div>`).join('')}`:''}
- <div class="mhead">Today's conditions</div><div class="kv"><span>Pitch</span><b>${esc(PITCHES[pre.cond.pitch].label)}</b></div><div class="kv"><span>Sky</span><b>${esc(SKIES[pre.cond.days[0].sky].label)}</b></div><div class="kv"><span>Match</span><b>${esc(bowl)}</b></div>
- <div class="xs muted" style="margin-top:10px">The illustration is a stylised representation of the ground. Match conditions come from the current fixture forecast.</div></div></section>`;
+ const capacity=matchDayVenueCapacity(venue);
+ const descr=profile?`${profile.straight==='long'?'Long straight boundaries':profile.straight==='short'?'Short straight boundaries':'Standard straight boundaries'} · ${profile.square==='short'?'short square boundaries':profile.square==='long'?'long square boundaries':'standard square boundaries'}`:'';
+ const session=fx.dayNight?(fx.comp==='TEST'?'Pink-ball match':'Day/night match'):'Day match';
+ return `<section class="panel md-ground-pane"><div class="pb">
+ <div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(name)}</strong><span>${esc(session)}</span></div></div>
+ ${capacity?`<div class="md-capacity"><span class="muted">Stadium capacity</span><strong>${capacity}</strong></div>`:''}
+ ${descr?`<div class="mhead">The ground</div><div class="note">${esc(descr)}<div class="xs muted" style="margin-top:4px">Indicative boundary profile.</div></div>`:''}
+ ${facts.length?`<div class="mhead">Ground facts</div><div class="rows">${facts.map(f=>`<div class="kv"><span>${esc(f)}</span></div>`).join('')}</div>`:''}
+ </div></section>`;
 }
 function matchDayHistoryPane(fx){
  const venue=String(fx.venue||fx.home),g=game.groundRecords?.[venue+'|'+fx.comp];
  const results=game.season.fixtures.filter(f=>f.result&&f.comp===fx.comp&&((f.home===fx.home&&f.away===fx.away)||(f.home===fx.away&&f.away===fx.home))).sort((a,b)=>b.day-a.day).slice(0,5);
- const groundMatches=game.season.fixtures.filter(f=>f.result&&(f.venue||f.home)===venue&&f.comp===fx.comp);
- const rec=(label,x,suffix='')=>`<div class="kv"><span>${label}</span><b>${x?esc(String(x.v))+suffix:'Not recorded'}</b></div>`;
- const h2h=results.length?results.map(f=>`<div class="kv"><span>${esc(dateStr(f.day))} · ${esc(teamDef(f.home)?.short||f.home)} v ${esc(teamDef(f.away)?.short||f.away)}</span><b>${esc(f.result.text||'Completed')}</b></div>`).join(''):'<div class="xs muted">No completed meetings available in the current season.</div>';
+ const rec=(label,x,suffix='')=>`<div class="kv"><span>${label}</span><b>${x?esc(String(x.v))+suffix:'No data yet'}</b></div>`;
+ const h2h=results.length?results.map(f=>`<div class="kv"><span>${esc(dateStr(f.day))} · ${esc(teamDef(f.home)?.short||f.home)} v ${esc(teamDef(f.away)?.short||f.away)}</span><b>${esc(f.result.text||'Completed')}</b></div>`).join(''):'<div class="xs muted">No results yet.</div>';
  return `<section class="panel"><div class="pb"><div class="mhead">${esc(groundDisplay(venue))} · ${esc(COMPS[fx.comp].name)}</div>
- ${g?`<div class="note">${g.matches} matches recorded since ${g.since}. ${g.firstInnings?`Mean first innings ${Math.round(g.firstRuns/g.firstInnings)} runs.`:''} Earlier records may not be available.</div>
+ ${g?`<div class="md-history-summary"><strong>${g.matches}</strong><span>Matches recorded${g.since?' since '+esc(String(g.since)):''}</span>${g.firstInnings?`<span>Average first innings: <b>${Math.round(g.firstRuns/g.firstInnings)}</b></span>`:''}</div>
  ${rec('Highest team total',g.top?.totals?.[0])}${rec('Lowest completed total',g.top?.low?.[0])}
  ${rec('Highest individual score',g.top?.bat?.[0])}${rec('Best bowling figures',g.top?.bowl?.[0],g.top?.bowl?.[0]?'/'+g.top.bowl[0].r:'')}
- <div class="xs muted" style="margin-top:7px">Records achieved in this career only. ${g.careerPartial?'Career-at-ground totals are partial due to storage limits.':''}</div>`:
- `<div class="note">Ground records for this format begin after your first completed match here. No earlier records have been invented.</div>`}
- <div class="mhead">Recent meetings this season</div>${h2h}
- <div class="xs muted" style="margin-top:7px">Older head-to-head results are not retained as a complete fixture ledger. Only available completed meetings are shown.</div>
+ ${g.careerPartial?'<div class="xs muted" style="margin-top:8px">Some earlier career totals are unavailable.</div>':''}`:
+ `<div class="note">No ground records yet.${game.season?.year?' Results will appear after a match is played here.':''}</div>`}
+ <div class="mhead">Recent meetings</div>${h2h}
  </div></section>`;
 }
 function matchDayPlayersPane(fx,fmt,mine,theirs){
  const sides=[{id:myTeamIn(fx),xi:mine},{id:myTeamIn(fx)===fx.home?fx.away:fx.home,xi:theirs}];
  const international=!!COMPS[fx.comp].intl;
- const players=sides.flatMap(side=>{
+ const ground=game.groundRecords?.[String(fx.venue||fx.home)+'|'+fx.comp];
+ const formatStats=p=>international?p.stats?.intl?.[fmt]:p.stats?.season?.[fmt];
+ const groups=sides.map(side=>{
   const pool=side.xi.order.map(id=>P(id)).filter(Boolean);
-  const topBat=pool.slice().sort((a,b)=>(b.stats?.season?.[fmt]?.r||0)-(a.stats?.season?.[fmt]?.r||0)||batRating(b,fmt)-batRating(a,fmt)||String(a.id).localeCompare(String(b.id)))[0];
-  const topBowl=pool.filter(p=>['PACE','SPIN'].includes(group(p))||bowlRating(p,fmt)>58).sort((a,b)=>(b.stats?.season?.[fmt]?.w||0)-(a.stats?.season?.[fmt]?.w||0)||bowlRating(b,fmt)-bowlRating(a,fmt)||String(a.id).localeCompare(String(b.id)))[0];
-  return [topBat,topBowl&&topBowl.id!==topBat?.id?topBowl:pool.find(p=>p.id!==topBat?.id)].filter(Boolean).map(p=>({side:side.id,p}));
+  const bat=pool.slice().sort((a,b)=>(formatStats(b)?.r||0)-(formatStats(a)?.r||0)||batRating(b,fmt)-batRating(a,fmt)||String(a.id).localeCompare(String(b.id)))[0];
+  const bowl=pool.filter(p=>['PACE','SPIN'].includes(group(p))||bowlRating(p,fmt)>58)
+   .sort((a,b)=>(formatStats(b)?.w||0)-(formatStats(a)?.w||0)||bowlRating(b,fmt)-bowlRating(a,fmt)||String(a.id).localeCompare(String(b.id)))[0];
+  const picks=[{p:bat,type:'Batter'},{p:bowl&&bowl.id!==bat?.id?bowl:pool.find(p=>p.id!==bat?.id),type:'Bowler'}].filter(x=>x.p);
+  return `<div class="md-player-team"><div class="md-player-team-title">${esc(teamDef(side.id)?.name||side.id)}</div>
+  ${picks.map(({p,type})=>{
+   const stats=formatStats(p)||{},career=international?p.stats?.intl?.[fmt]:p.stats?.career?.[fmt];
+   const recent=(p.log||[]).filter(x=>x[0]===fmt&&Boolean(x[4])===international).slice(-5).reverse();
+   const batAvg=(+stats.inn||0)-(+stats.no||0)>0?((+stats.r||0)/((+stats.inn||0)-(+stats.no||0))).toFixed(1):null;
+   const bowlAvg=(+stats.w||0)>0?((+stats.rc||0)/(+stats.w||1)).toFixed(1):null;
+   const primary=type==='Batter'?`${(+stats.r||0).toLocaleString('en-AU')} runs`:`${stats.w||0} wickets`;
+   const secondary=type==='Batter'?`${stats.m||0} matches${batAvg?' · Avg '+batAvg:''}`:`${stats.m||0} matches${bowlAvg?' · Avg '+bowlAvg:''}`;
+   const recentText=recent.length?recent.map(x=>type==='Batter'?(x[1]<0?'DNB':String(x[1])):String(x[2])).join(' · '):'';
+   let fact='';
+   if(career){
+    for(const [key,step,label] of (type==='Batter'?[['r',1000,'runs'],['w',100,'wickets']]:[['w',100,'wickets'],['r',1000,'runs']])){
+     const n=+career[key]||0,next=(Math.floor(n/step)+1)*step,remain=next-n;
+     if(n>0&&remain>0&&remain<=step*.05){fact=`${remain} more ${label} to reach ${next.toLocaleString('en-AU')}.`;break;}
+    }
+   }
+   if(!fact){const at=ground?.career?.[p.id];if(at&&at.i>=3&&type==='Batter')fact=`${at.r} runs in ${at.i} innings at ${groundDisplay(fx.venue||fx.home)}.`;}
+   return `<div class="md-player-card"><div class="md-player-top"><div><strong>${esc(pname(p))}</strong><div class="xs muted">${esc(ROLES[p.role]?.short||p.role)} · ${type}</div></div><span class="md-player-rating">${overall(p,fmt)} OVR</span></div>
+    <div class="md-player-stats"><div><strong>${esc(primary)}</strong><span>${esc(secondary)}</span></div>${recentText?`<div><span>Last ${recent.length} ${type==='Batter'?'scores':'wicket hauls'}</span><strong>${esc(recentText)}</strong></div>`:''}</div>
+    ${fact?`<div class="md-player-fact">${esc(fact)}</div>`:''}</div>`;
+  }).join('')}</div>`;
  });
- return `<section class="panel"><div class="pb"><div class="mhead">Players to watch</div><div class="xs muted" style="margin-bottom:10px">Selected from the playing XIs, this season's performances and available recent match logs.</div>
- ${players.map(({side,p})=>{
-  const season=international?p.stats?.intl?.[fmt]:p.stats?.season?.[fmt],career=international?p.stats?.intl?.[fmt]:p.stats?.career?.[fmt];
-  const recent=(p.log||[]).filter(x=>x[0]===fmt&&Boolean(x[4])===international).slice(-5).reverse();
-  const form=recent.length?recent.map(x=>`${x[1]<0?'DNB':x[1]+' runs'} / ${x[2]} wickets`).join(' · '):'No recent match log in this format';
-  let milestone='';if(career){for(const [key,step,label] of [['r',1000,'runs'],['w',100,'wickets']]){
-    const n=+career[key]||0,next=(Math.floor(n/step)+1)*step,remain=next-n;
-    if(n>0&&remain>0&&remain<=step*.05){milestone=`${remain} ${label} to ${next} career ${label}.`;break;}
-  }}
-  const g=game.groundRecords?.[(fx.venue||fx.home)+'|'+fx.comp];
-  if(!milestone&&g){const at=g.career?.[p.id];if(at&&at.i>=3&&at.i>at.o)milestone=`${at.r} runs in ${at.i} innings at this ground.`;}
-  return `<div class="md-player-card"><div class="md-player-top"><strong>${esc(pname(p))}</strong><span class="xs muted">${esc(teamDef(side)?.short||side)} · ${esc(ROLES[p.role]?.short||p.role)}</span></div>
-  <div class="xs">This season: ${season?.m||0} matches · ${season?.r||0} runs · ${season?.w||0} wickets</div><div class="xs muted">Recent: ${esc(form)}</div>${milestone?`<div class="xs" style="color:var(--accent)">${esc(milestone)}</div>`:''}</div>`;
- }).join('')}</div></section>`;
+ return `<section class="panel"><div class="pb"><div class="mhead">Players to watch</div>${groups.join('')}</div></section>`;
 }
 function renderMatchday() {
   const fx=fixtureById(game.pendingFx);if(!fx)return '';
