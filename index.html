@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.146 Build 223', title: 'Match Day Achievements & Record Retention', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.150 Build 227', title: 'Match Outcome Calibration', engine: 'C3.1G Ball-by-Ball with First-Class Match Context' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -1900,7 +1900,7 @@ function makePlayer(opts) {
   if (bowlType === 'NONE') { sk.bowl = Math.min(sk.bowl, 25); sk.acc = Math.min(sk.acc, 30); sk.vari = Math.min(sk.vari, 30); sk.death = Math.min(sk.death, 30); }
   const nm = genName(nat, opts.teamId);
   const p = {
-    id: 'p' + (game.nextPid++), first: nm[0], last: nm[1], age: opts.age, nat, teamId: opts.teamId || null,
+    id: 'p' + (game.nextPid++), generatedYear:game.year, first: nm[0], last: nm[1], age: opts.age, nat, teamId: opts.teamId || null,
     role, hand: rand() < 0.27 ? 'L' : 'R', bowlType, sk, pot: 0,
     form: randInt(42, 62), fitness: randInt(93, 100), injury: null, natDuty: null,
     caps: { FC:0, OD:0, T20:0 }, contract: null, stats: { season: blankStats3(), career: blankStats3() },
@@ -2531,6 +2531,7 @@ function createMatch(fx) {
     // New matches always delegate the plan to the head coach; old saves still load.
   });
   rollConditions(M, fx);
+  M.outcomeRules=227;
   return M;
 }
 function doToss(M) { M.toss = { winner: rand() < 0.5 ? M.home : M.away, decision: null }; return M.toss.winner; }
@@ -2710,6 +2711,14 @@ function bowlerEffective(M, inn, bowler) {
   return w;
 }
 
+// B227: a genuinely unattainable chase calls for survival, not a scripted draw.
+function fcSurvivalMode(M, inn) {
+  if(M.outcomeRules!==227||M.fmt!=='FC'||!inn.target)return false;
+  const left=Math.max(0,mMaxBalls(M)-M.balls), need=inn.target-inn.runs;
+  if(left===0||need<=0||left>600)return false;
+  const wk=Math.max(0,10-inn.wkts),req=need*6/left;
+  return req>(wk<=3?3.15:wk<=5?3.65:4.45);
+}
 function battingIntent(M, inn) {
   const F = FORMATS[M.fmt];
   let i = TACTICS.bat[tacticsFor(M, inn.bat).bat].intent;
@@ -2731,7 +2740,8 @@ function battingIntent(M, inn) {
       const wicketsInHand = Math.max(0, 10 - inn.wkts);
       const feasible = req <= (wicketsInHand <= 3 ? 3.15 : wicketsInHand <= 5 ? 3.65 : 4.45);
       const danger = (inn.wkts >= 4 ? 0.12 : 0) + (inn.wkts >= 6 ? 0.16 : 0);
-      if (!feasible && ballsLeft >= 30) i -= Math.min(0.75, 0.43 + danger + (hoursLeft <= 2 ? 0.12 : 0));
+      if (fcSurvivalMode(M,inn) && tacticsFor(M,inn.bat).bat!=='aggressive') i -= 0.85;
+      else if (!feasible && ballsLeft >= 30) i -= Math.min(0.75, 0.43 + danger + (hoursLeft <= 2 ? 0.12 : 0));
       else if (feasible && req >= 3.6) i += 0.18;
       else if (req < 2.8 && ballsLeft < 90) i += 0.1;
     }
@@ -2907,7 +2917,13 @@ function internationalWhiteBallEdge(M, inn, batter, bowler, context) {
 function ballContext(M, inn, batter, bowler, sc) {
   const base = ENGINE_EXPERIMENT_C3 ? ballContextC3(M, inn, batter, bowler, sc) : ballContextC23(M, inn, batter, bowler, sc);
   const styled = generationalBallEdge(M, inn, batter, bowler, sc, base);
-  const out=internationalWhiteBallEdge(M, inn, batter, bowler, styled);
+  let out=internationalWhiteBallEdge(M, inn, batter, bowler, styled);
+  // Only established FC batters consciously playing for time receive a modest
+  // additional survival benefit. No score floors or automatic outcomes.
+  if(fcSurvivalMode(M,inn)&&tacticsFor(M,inn.bat).bat!=='aggressive'&&sc.b>=12){
+    const settled=Math.min(1,(sc.b-12)/36);
+    out={...out,pW:Math.max(.006,out.pW*(1-.16*settled))};
+  }
   if(!groundIsNewModel(M))return out;
   const p=groundProfile(M.venue);if(!p&&!M.dayNight)return out;
   const adjusted={...out,weights:out.weights.slice()};
@@ -3275,7 +3291,12 @@ function nextInnings(M) {
     if (n === 1) return startInnings(M, last.bowl, last.bat, { target: last.runs + 1 });
     return finishMatch(M);
   }
-  if (M.timeUp) return finishMatch(M);
+  if (M.timeUp || M.balls >= mMaxBalls(M)) {
+    if(n===3&&last.allOut&&teamRuns(M,last.bowl)>teamRuns(M,last.bat)){
+      M.inningsWin={winner:last.bowl,margin:teamRuns(M,last.bowl)-teamRuns(M,last.bat)};
+    }
+    return finishMatch(M);
+  }
   if (n === 1) return startInnings(M, last.bowl, last.bat, {});
   if (n === 2) {
     const lead = M.innings[0].runs - last.runs;
@@ -3344,7 +3365,8 @@ function playerOfMatch(M) {
 }
 
 // Quick sim a whole match (used for AI fixtures and the user's quick sims).
-function playMatchFast(M) { let guard = 0; while (!M.done && guard++ < 10000) simBall(M); return M; }
+const diagnosticFastTiming={count:0,totalMs:0,maxMs:0,guardLimit:0};
+function playMatchFast(M) { const start=performance.now(); let guard = 0; while (!M.done && guard++ < 10000) simBall(M); const elapsed=performance.now()-start; diagnosticFastTiming.count++;diagnosticFastTiming.totalMs+=elapsed;diagnosticFastTiming.maxMs=Math.max(diagnosticFastTiming.maxMs,elapsed);if(!M.done)diagnosticFastTiming.guardLimit++;return M; }
 
 // ---- Commentary + scorecard text ----
 function dismissText(out) {
@@ -4007,7 +4029,7 @@ function staffOffseason() {
   Object.values(game.staff).filter(s => !s.teamId && s.age >= 75).forEach(s => delete game.staff[s.id]);
   TEAM_DEFS.forEach(t => { if (t.id === U()) return; STAFF_ORDER.filter(r=>r!=='contract').forEach(r => { if (!staffIn(t.id, r)) { const c = staffMarket().filter(s => s.role === r).sort((a, b) => b.rating - a.rating)[randInt(0, 1)]; if (c) { c.teamId = t.id; c.years = randInt(1, 3); } else makeStaff(r, 58 + STAFF_SHIFT, t.id); } }); });
   ensureNationCoach();
-  Object.keys(NATION_STRENGTH).forEach(n => { ensureIntlSquad(n); normaliseIntlSquad(n); });
+  Object.keys(NATION_STRENGTH).forEach(n => ensureIntlSquad(n)); // B225: refill without re-rating existing international players.
   refreshStaffMarket();
 }
 function resignStaff(id) { const e = (game.offseason.expiringStaff || []).find(x => x.id === id); if (!e) return; const s = game.staff[id]; if (!s) { e.status = 'released'; return; } s.salary = e.ask; s.years = s.age >= 74 ? 1 : 2; e.status = 'signed'; }
@@ -4084,7 +4106,7 @@ function coachBrief(M, teamId) {
   if (fmt === 'FC' && batF < 0.96) bat -= read(0.2);
   const pickB = v => v > 0.3 ? 'aggressive' : v < -0.3 ? 'defensive' : 'balanced';
   const pickF = v => v > 0.3 ? 'attacking' : v < -0.3 ? 'defensive' : 'balanced';
-  return { bat: pickB(bat), field: pickF(fld), bowl };
+  return { bat: inn&&inn.bat===teamId&&fcSurvivalMode(M,inn)?'defensive':pickB(bat), field: pickF(fld), bowl };
 }
 // Refreshes the plan for both sides unless the GM has overridden it for this innings.
 function coachUpdate(M, why) {
@@ -4163,8 +4185,14 @@ function ensureIntlSquad(nat) {
     const role = r === 'SPIN2' ? 'LEG' : r;
     if ((counts[role] || 0) > 0) { counts[role]--; return; }
     if (Object.values(game.players).filter(p => p.teamId === tid && !p.retired).length >= 16) return;
-    const p = makePlayer({ role: r, q: base + randn() * 3 + (rand() < 0.12 ? 6 : 0), age: clamp(Math.round(27 + randn() * 3.5), 20, 36), nat, teamId: tid });
-    p.contract = null; seedCareer(p);
+    // Preserve initial world generation; subsequent vacancies admit younger players.
+    const debut=!!game.season;
+    const age=debut?clamp(Math.round(22+randn()*2.1),18,27):clamp(Math.round(27+randn()*3.5),20,36);
+    const q=base+randn()*3+(rand()<0.12?6:0)-(debut?Math.max(0,24-age)*0.75:0);
+    const p = makePlayer({ role: r, q, age, nat, teamId: tid });
+    p.contract = null;
+    if(!debut)seedCareer(p);
+    else {p.intlIntake=true;if(game.phase!=='season')p.generatedYear=game.year+1;}
   });
   if (!sq.length) normaliseIntlSquad(nat);
 }
@@ -6963,7 +6991,7 @@ function compactScorecard(M) {
   return {
     condText: condSummary(M), overs: M.overs || null, crowd: M.crowd || null, crowdDays: M.crowdDays || null, crowdBasis: M.crowdBasis || null,
     comp: M.comp, fmt: M.fmt, home: M.home, away: M.away, venue: M.venue, dayNight:!!M.dayNight, stage: M.stage, toss: M.toss, result: M.result, potm: M.potm, xi: M.xi, milestones: (M.milestones || []).slice(),
-    innings: M.innings.map(i => ({ maxOvers: M.overs || null, bat: i.bat, bowl: i.bowl, runs: i.runs, wkts: i.wkts, balls: i.balls, ext: i.ext, declared: i.declared, allOut: i.allOut, followOn: i.followOn, target: i.target,
+    innings: M.innings.map(i => ({ closed:!!i.closed, maxOvers: M.overs || null, bat: i.bat, bowl: i.bowl, runs: i.runs, wkts: i.wkts, balls: i.balls, ext: i.ext, declared: i.declared, allOut: i.allOut, followOn: i.followOn, target: i.target,
       card: i.card.map(c => ({ id: c.id, r: c.r, b: c.b, f4: c.f4, f6: c.f6, out: c.out, in: c.in, shots: c.shots })),
       bw: Object.keys(i.bw).map(id => Object.assign({ id }, i.bw[id])), fow: i.fow, overRuns: i.overRuns }))
   };
@@ -7691,7 +7719,7 @@ function computeIntlSeasonAwards() {
 function payroll(teamId) { return squadOf(teamId).reduce((a, p) => a + (p.contract ? p.contract.salary : 0), 0) + (teamId === U() ? game.deadMoney : 0); }
 function capSpace(teamId) { return SALARY_CAP - payroll(teamId); }
 function overseasCount(teamId) { return squadOf(teamId).filter(p => p.nat !== 'AUS').length; }
-function freeAgents() { return Object.values(game.players).filter(p => !p.retired && !p.teamId && !p.prospect && !p.academy); }
+function freeAgents() { return Object.values(game.players).filter(p => !p.retired && !p.teamId && !p.prospect && !p.academy && retirementStatus(p)!=='announced'); }
 
 function groupNeeds(teamId, removeIds, addIds) {
   removeIds = removeIds || []; addIds = addIds || [];
@@ -7882,6 +7910,7 @@ function contractDecision(p, salary, years) {
 }
 function signFreeAgent(id, salary, years) {
   const p = P(id);
+  if(!p||p.retired||retirementStatus(p)==='announced')return {ok:false,reason:'Player is not available for a new contract.'};
   if (squadOf(U()).length >= SQUAD_MAX) return { ok: false, reason: `Squad is full (${SQUAD_MAX}). Release someone first.` };
   if (salary > capSpace(U())) return { ok: false, reason: 'Not enough cap space.' };
   if (p.nat !== 'AUS' && overseasCount(U()) >= OVERSEAS_MAX) return { ok: false, reason: `You already have ${OVERSEAS_MAX} overseas players.` };
@@ -7930,6 +7959,27 @@ function affordableMarketCounts() {
   });
   return result;
 }
+// B226: specialist coverage is a priority, not a forced roster quota.
+// Use existing free agents only; never cancel an unexpired contract to repair depth.
+function aiRoleRepair(teamId) {
+  if(teamId===U())return 0;
+  const targets={...START_ROLE_TARGETS,BAT:4};
+  let added=0;
+  for(let pass=0;pass<SQUAD_MAX;pass++){
+    const sq=squadOf(teamId), counts=startingComposition(teamId);
+    if(sq.length>=SQUAD_MAX)break;
+    const reserve=Math.max(0,SQUAD_MIN-sq.length-1)*MIN_SALARY;
+    const room=capSpace(teamId)-reserve;
+    const candidates=freeAgents().filter(p=>counts[startRole(p)]<targets[startRole(p)] &&
+      askingSalary(p)<=room && (p.nat==='AUS'||overseasCount(teamId)<OVERSEAS_MAX));
+    // Prefer filling the largest relative shortage, then affordable useful depth.
+    const score=p=>{const r=startRole(p);return (targets[r]-counts[r])/targets[r]*50+tradeValue(p)+(p.age<=26?5:0)-askingSalary(p)/15000;};
+    candidates.sort((a,b)=>score(b)-score(a)||askingSalary(a)-askingSalary(b)||String(a.id).localeCompare(String(b.id)));
+    const p=candidates[0];if(!p)break;
+    p.teamId=teamId;p.contract={salary:askingSalary(p),years:randInt(1,p.age>=33?2:3)};added++;
+  }
+  return added;
+}
 function aiFreeAgency() {
   TEAM_DEFS.forEach(t => {
     if (t.id === U()) return;
@@ -7941,10 +7991,13 @@ function aiFreeAgency() {
     // A club may carry 20–23 players; prioritise position shortages and
     // meaningful upgrades rather than filling every available slot blindly.
     const target = 20 + (t.id.charCodeAt(0) + (t.id.charCodeAt(t.id.length-1)||0) + game.year) % 4;
+    // B226: fill actual specialist vacancies before discretionary depth.
+    aiRoleRepair(t.id);
+    sq = squadOf(t.id);
     let guard = 0;
     while (sq.length < target && guard++ < 24) {
       const need = groupNeeds(t.id);
-      const candidates = freeAgents().filter(p => askingSalary(p) <= capSpace(t.id) &&
+      const candidates = freeAgents().filter(p => askingSalary(p) + Math.max(0,SQUAD_MIN-sq.length-1)*MIN_SALARY <= capSpace(t.id) &&
         (p.nat === 'AUS' || overseasCount(t.id) < OVERSEAS_MAX))
         .map(p => {
           const incumbents=sq.filter(x=>group(x)===group(p));
@@ -7960,7 +8013,7 @@ function aiFreeAgency() {
       // Beyond a core squad of 20, require a useful player or an acute need.
       if (sq.length >= 20 && cand.value < 17 && need[group(cand.p)] < 0.5) break;
       cand.p.teamId = t.id;
-      cand.p.contract = {salary:askingSalary(cand.p),years:randInt(1,3)};
+      cand.p.contract = {salary:askingSalary(cand.p),years:randInt(1,cand.p.age>=33?2:3)};
       sq = squadOf(t.id);
     }
   });
@@ -8052,7 +8105,7 @@ function downloadEliteRatingAudit() {
     limitations:'Historical per-season snapshots begin only when Build 168 first records them. Active player totals exclude retired players and unsigned draft/academy prospects. No historic ratings are reconstructed.'};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`legacy-cricket-rating-audit-${game.year}-B179.json`;
+  a.download=`legacy-cricket-rating-audit-${game.year}-B${BUILD.version.match(/Build (\d+)/)?.[1]||"unknown"}.json`;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   flash('Elite rating audit exported. No player ratings were changed.');
 }
@@ -8072,10 +8125,10 @@ const CALIBRATION_COMPS = ['SHIELD','ODC','T20C','TEST','ODI','T20I','WC','CWC']
 function competitionCalibrationSnapshot() {
   if (!game || !game.season) return null;
   const result = { year:game.year, season:game.season.label, competitions:{},
-    clubs:[], champions:{}, source:'Completed fixtures in this season; no historical reconstruction.' };
+    clubs:[], champions:{}, source:'Completed fixtures in this season; no historical reconstruction.', classification:'B227: ODI World Cup (CWC) separated from ODI; older snapshots retain original classification.' };
   const fixtures=game.season.fixtures||[];
   for(const id of CALIBRATION_COMPS){
-    const all=fixtures.filter(f=>f.comp===id), done=all.filter(f=>!!f.result);
+    const all=fixtures.filter(f=>id==='CWC'?f.event==='ODIWC':id==='ODI'?f.comp===id&&f.event!=='ODIWC':f.comp===id), done=all.filter(f=>!!f.result);
     const win=done.filter(f=>!!f.result.winner), draws=done.filter(f=>f.result.draw&&!f.result.winner),
       ties=done.filter(f=>f.result.tie&&!f.result.winner), noResults=done.filter(f=>f.result.noResult);
     result.competitions[id]={scheduled:all.length,completed:done.length,decided:win.length,
@@ -8382,13 +8435,13 @@ function calibrationMatchSeason(y){
   if(!game)return null;
   if(!Array.isArray(game.calibrationMatchHistory))game.calibrationMatchHistory=[];
   let r=game.calibrationMatchHistory.find(x=>x.year===y);
-  if(!r){r={year:y,season:game.season?.label||`${y}–${String(y+1).slice(-2)}`,sinceBuild:186,coverage:'partial if Build 186 was installed during this season',matches:0,formats:{},competitions:{},seen:[]};game.calibrationMatchHistory.push(r);game.calibrationMatchHistory.sort((a,b)=>a.year-b.year);game.calibrationMatchHistory=game.calibrationMatchHistory.slice(-30);}
+  if(!r){r={year:y,season:game.season?.label||`${y}–${String(y+1).slice(-2)}`,sinceBuild:224,coverage:'partial if Build 186 was installed during this season',matches:0,formats:{},competitions:{},seen:[]};game.calibrationMatchHistory.push(r);game.calibrationMatchHistory.sort((a,b)=>a.year-b.year);game.calibrationMatchHistory=game.calibrationMatchHistory.slice(-30);}
   return r;
 }
-function calibrationObserveInnings(bucket,inn){
+function calibrationObserveInnings(bucket,inn,match){
   if(!inn||!Number.isFinite(inn.runs))return;
   const runs=Math.max(0,inn.runs), wickets=Math.max(0,inn.wkts||0), balls=Math.max(0,inn.balls||0);
-  const done=!!inn.closed||!!inn.allOut||wickets>=10;
+  const done=diagnosticInningsComplete(match,inn);
   bucket.innings++;
   if(done){
     bucket.completed++;bucket.runs+=runs;bucket.balls+=balls;bucket.wickets+=wickets;
@@ -8413,8 +8466,19 @@ function recordPersistentCalibrationMatch(M){
   if(!Array.isArray(r.seen))r.seen=[];
   if(r.seen.includes(id))return;
   r.seen.push(id);r.matches++;
+  if(M.fmt==='FC'&&M.outcomeRules===227){
+    const data=r.fcOutcome227||(r.fcOutcome227={});
+    const a=data[M.comp]||(data[M.comp]={matches:0,draws:0,ties:0,wins:0,ballsUsed:0,ballsAvailable:0,weatherOversLost:0,declarations:0,fourthInnings:0,drawBeforeFourth:0,drawFourth:0,inningsWins:0});
+    a.matches++;a.draws+=M.result?.draw?1:0;a.ties+=M.result?.tie?1:0;a.wins+=M.result?.winner?1:0;
+    a.ballsUsed+=M.balls||0;a.ballsAvailable+=mMaxBalls(M);
+    a.weatherOversLost+=(M.cond?.days||[]).reduce((sum,d)=>sum+(d.reserve?0:d.lost||0),0);
+    a.declarations+=(M.innings||[]).filter(i=>i.declared).length;
+    const fourth=M.innings?.length===4;a.fourthInnings+=fourth?1:0;
+    if(M.result?.draw){if(fourth)a.drawFourth++;else a.drawBeforeFourth++;}
+    a.inningsWins+=M.inningsWin?1:0;
+  }
   const buckets=[r.formats[M.fmt]||(r.formats[M.fmt]=calibrationBlankBucket()),r.competitions[M.comp]||(r.competitions[M.comp]=calibrationBlankBucket())];
-  for(const bucket of buckets){bucket.matches++;for(const inn of M.innings||[])calibrationObserveInnings(bucket,inn);}
+  for(const bucket of buckets){bucket.matches++;for(const inn of M.innings||[])calibrationObserveInnings(bucket,inn,M);}
 }
 function finalisePersistentCalibrationSeason(){
   const r=game?.calibrationMatchHistory?.find(x=>x.year===game.year);
@@ -8428,11 +8492,17 @@ function finalisePersistentCalibrationSeason(){
 }
 function persistentCalibrationSummary(){
   const history=Array.isArray(game?.calibrationMatchHistory)?game.calibrationMatchHistory:[];
-  return history.map(r=>({year:r.year,season:r.season,matches:r.matches,eligibleMatches:r.eligibleMatches??null,unplayedFixtures:r.unplayedFixtures??null,coverage:r.coverage,
+  return history.map(r=>({year:r.year,season:r.season,matches:r.matches,eligibleMatches:r.eligibleMatches??null,unplayedFixtures:r.unplayedFixtures??null,coverage:r.coverage,fcOutcome227:r.fcOutcome227||null,
     formats:Object.fromEntries(Object.entries(r.formats||{}).map(([k,b])=>[k,{matches:b.matches,innings:b.innings,completed:b.completed,averageRuns:b.completed?+(b.runs/b.completed).toFixed(1):null,averageWickets:b.completed?+(b.wickets/b.completed).toFixed(2):null,allOut:b.allOut,allOutBelow50:b.under50,allOutBelow100:b.under100,innings500Plus:b.over500,innings700Plus:b.over700,highest:b.peak,lowest:b.low,runBands:b.inningsBands,battingPositionSummary:(b.positions||[]).map((v,i)=>({position:i+1,...v}))}])),competitions:Object.fromEntries(Object.entries(r.competitions||{}).map(([k,b])=>[k,{matches:b.matches,completedInnings:b.completed,averageRuns:b.completed?+(b.runs/b.completed).toFixed(1):null,allOutBelow50:b.under50,innings700Plus:b.over700}]))}));
 }
 // B179: observed extremes derived solely from actual saved scorecards. This is a
 // diagnostic, not a new career ledger, so it does not enlarge iPhone save files.
+function diagnosticInningsComplete(card,inn){
+  if(inn.closed||inn.allOut||inn.wkts>=10||inn.declared)return true;
+  if(inn.target>0&&inn.runs>=inn.target)return true;
+  const overs=inn.maxOvers||card.overs||FORMATS[card.fmt]?.overs;
+  return card.fmt!=='FC'&&overs>0&&inn.balls>=overs*6;
+}
 function observedScoringBalance(){
   const rows={FC:[],OD:[],T20:[]};
   const cards=Object.values(game?.scorecards||{});
@@ -8442,7 +8512,7 @@ function observedScoringBalance(){
       if(!inn || !Number.isFinite(inn.runs) || !Number.isFinite(inn.wkts))continue;
       // Incomplete innings are visible but excluded from all-out statistics.
       rows[card.fmt].push({runs:inn.runs,wickets:inn.wkts,balls:inn.balls||0,
-        allOut:inn.wkts===10,completed:!!inn.closed || inn.wkts===10,
+        allOut:inn.wkts===10||!!inn.allOut,completed:diagnosticInningsComplete(card,inn),
         competition:card.comp||'',team:inn.bat||''});
     }
   }
@@ -8471,7 +8541,7 @@ function calibrationAuditPanel(){
   const historyRows=persistent.slice(-10).reverse().map(h=>{const f=h.formats.FC||{},o=h.formats.OD||{},t=h.formats.T20||{};return `<div class="kv"><span>${esc(h.season)} · ${h.matches} matches · ${esc(h.coverage)}</span><span>FC ${f.averageRuns??'–'} · OD ${o.averageRuns??'–'} · T20 ${t.averageRuns??'–'} avg</span></div>`;}).join('');
   const summary=CALIBRATION_COMPS.map(id=>{
     const r=a.competitions[id];if(!r||!r.scheduled)return '';
-    return `<div class="kv"><span>${esc(COMPS[id]?.name||id)} · ${r.completed}/${r.scheduled} completed</span><span>${r.draws} draws · ${r.noResults} NR</span></div>`;
+    return `<div class="kv"><span>${esc(id==='CWC'?'ODI World Cup':COMPS[id]?.name||id)} · ${r.completed}/${r.scheduled} completed</span><span>${r.draws} draws · ${r.noResults} NR</span></div>`;
   }).join('');
   const rosters=a.clubs.map(t=>`<div class="kv"><span>${esc(t.name)} · ${t.size} players · ${t.veterans34Plus} aged 34+</span><span>${t.shortages.length?'<span class="warn-t">'+esc(t.shortages.join(', '))+'</span>':'Role cover OK'}</span></div>`).join('');
   const history=(Array.isArray(game.calibrationHistory)?game.calibrationHistory:[]).slice(-10).reverse();
@@ -8479,8 +8549,8 @@ function calibrationAuditPanel(){
     const test=h.competitions?.TEST, shield=h.competitions?.SHIELD;
     return `<div class="kv"><span>${esc(h.season||String(h.year))}</span><span>Tests ${test?.draws??0}/${test?.completed??0} drawn · Shield ${shield?.draws??0}/${shield?.completed??0} drawn</span></div>`;
   }).join('');
-  return panel('Competition and AI calibration · Build 186',
-    `<div class="pb"><p class="s muted" style="margin-top:0">Read-only evidence from completed fixtures and current squads. Historical snapshots are recorded at season review, beginning with this build. Match rules remain unchanged from Build 176 and existing player ratings are never rewritten.</p>
+  return panel('Competition and AI calibration',
+    `<div class="pb"><p class="s muted" style="margin-top:0">Read-only evidence from completed fixtures and current squads. Historical snapshots are recorded at season review, beginning with this build. Build 227 records first-class outcome context for newly started matches. Existing player ratings are never rewritten.</p>
     <button class="btn pri block" onclick="downloadCalibrationAudit()">Export calibration report (.json)</button></div>
     <div class="mhead">Career match scoring · persistent since Build 186</div>
     ${historyRows||'<div class="pb s muted">Collection begins with newly completed matches after this update. Existing completed seasons cannot be reconstructed.</div>'}
@@ -8495,18 +8565,52 @@ function calibrationAuditPanel(){
 }
 function downloadCalibrationAudit(){
   if(!game)return;
-  const report={report:'Legacy Cricket Competition and AI Calibration',reportVersion:2,build:BUILD,
+  const report={report:'Legacy Cricket Competition and AI Calibration',reportVersion:4,build:BUILD,
     exportedAt:new Date().toISOString(),current:competitionCalibrationSnapshot(),
     history:Array.isArray(game.calibrationHistory)?game.calibrationHistory:[],
     leagueHistory:(game.history||[]).map(x=>({year:x.year,champions:x.champions})),
     matchEngine:matchEngineDiagnosticReport(),observedScoring:observedScoringBalance(),persistentMatchCalibration:persistentCalibrationSummary(),
-    venueCalibration:groundCalibrationReport(),groundRecordSummary:Object.values(game.groundRecords||{}).map(g=>({venue:g.venue,comp:g.comp,matches:g.matches,since:g.since})),
+    saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),venueCalibration:groundCalibrationReport(),groundRecordSummary:Object.values(game.groundRecords||{}).map(g=>({venue:g.venue,comp:g.comp,matches:g.matches,since:g.since})),
     limitations:'New match aggregates persist from Build 186 onward. Pre-update matches are not retroactively reconstructed. Retained scorecard diagnostics are a separate limited sample. Partial seasons are marked.'};
   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`legacy-cricket-calibration-${game.year}-B190.json`;
+  a.download=`legacy-cricket-calibration-${game.year}-B${BUILD.version.match(/Build (\d+)/)?.[1]||"unknown"}.json`;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   flash('Calibration report exported. No gameplay settings changed.');
+}
+// B224: read-only health measurements; no scorecards or delivery history added.
+function diagnosticSaveHealth(){
+ if(!game)return null;
+ const encoder=new TextEncoder(), bytes=x=>encoder.encode(x).length;
+ const replacer=function(k,v){return k==='_names'||(k==='_h'&&this===game)?undefined:isStatLine(v)?packStats(v):v;};
+ const body=JSON.stringify(game,replacer),rest=body.slice(1);
+ const payload=SAVE_HEADER_TAG+JSON.stringify(buildSaveHeader(game,rest.length))+','+rest;
+ const subsystems=Object.entries(game).filter(([k])=>k!=='_names'&&k!=='_h').map(([key,value])=>({key,bytes:bytes(JSON.stringify({[key]:value},replacer))})).sort((a,b)=>b.bytes-a.bytes);
+ const grounds={buckets:0,activeRows:0,retiredRows:0,retiredFields:0,topRows:0,retiredCategoryOverLimit:0,retiredOutsideTopTen:0};
+ for(const g of Object.values(game.groundRecords||{})){
+  grounds.buckets++;const entries=Object.entries(g.career||{});const retired=id=>!P(id)||P(id).retired;
+  for(const [id,row] of entries){if(retired(id)){grounds.retiredRows++;grounds.retiredFields+=GROUND_CAREER_FIELDS.filter(f=>(row[f]||0)>0).length;}else grounds.activeRows++;}
+  for(const field of GROUND_CAREER_FIELDS){const ranked=entries.filter(([,v])=>(v[field]||0)>0).sort((a,b)=>b[1][field]-a[1][field]||a[0].localeCompare(b[0]));const n=ranked.filter(([id])=>retired(id)).length;if(n>10)grounds.retiredCategoryOverLimit++;grounds.retiredOutsideTopTen+=ranked.slice(10).filter(([id])=>retired(id)).length;}
+  grounds.topRows+=Object.values(g.top||{}).reduce((n,v)=>n+(Array.isArray(v)?v.length:0),0);
+ }
+ const timing=diagnosticFastTiming;
+ return {estimatedSaveBytes:bytes(payload),subsystems,subsystemNote:'Packed JSON section sizes include their own braces; not additive to exact save size. Browser storage overhead excluded.',retainedScorecards:Object.keys(game.scorecards||{}).length,grounds,fastSimulation:{scope:'Fast matches in current page session, excludes live play and rendering',count:timing.count,averageMs:timing.count?+(timing.totalMs/timing.count).toFixed(2):null,maxMs:timing.count?+timing.maxMs.toFixed(2):null,guardLimit:timing.guardLimit}};
+}
+function diagnosticLifecycle(){
+ const pools={}, retiredByYear={},generatedByYear={};
+ for(const p of Object.values(game.players||{})){
+  const scope=p.teamId?.startsWith('X_')?'international':p.teamId?'domestic':'freeAgents';
+  if(p.retired){if(p.retiredYear!=null){const k=p.retiredYear;const r=retiredByYear[k]||(retiredByYear[k]={total:0,ages:{},international:0});r.total++;r.ages[p.age]=(r.ages[p.age]||0)+1;if(p.retiredTeam?.startsWith('X_'))r.international++;}continue;}
+  if(p.prospect||p.academy)continue;
+  const r=pools[scope]||(pools[scope]={total:0,under25:0,age33Plus:0,age38Plus:0,announced:0,ageSum:0});r.total++;r.under25+=p.age<25;r.age33Plus+=p.age>=33;r.age38Plus+=p.age>=38;r.announced+=p.retirement?.status==='announced';r.ageSum+=p.age||0;
+  if(p.generatedYear!=null){const k=p.generatedYear;const a=generatedByYear[k]||(generatedByYear[k]={domestic:0,international:0,freeAgents:0});a[scope]++;}
+ }
+ for(const r of Object.values(pools)){r.averageAge=+(r.ageSum/r.total).toFixed(1);delete r.ageSum;}
+ return {pools,retiredByYear,generatedByYear,internationalIntakeActive:Object.values(game.players).filter(p=>!p.retired&&p.intlIntake).length,unsignedRetirementAnnouncements:Object.values(game.players).filter(p=>!p.retired&&p.retirement?.reason==='unsigned'&&p.retirement?.status==='announced').length,coverage:'Retirements from retained player profiles; generation counts are surviving active players by current pool, tagged from Build 224. Not total historical births.'};
+}
+function diagnosticHealthPanel(){
+ const h=diagnosticSaveHealth(),l=diagnosticLifecycle();
+ return panel('Save health',`<div class="rows"><div class="kv"><span>Estimated packed save</span><b>${(h.estimatedSaveBytes/1000000).toFixed(2)} MB</b></div><div class="kv"><span>Retained scorecards</span><b>${h.retainedScorecards}</b></div><div class="kv"><span>Active ground entries</span><b>${h.grounds.activeRows}</b></div><div class="kv"><span>Retired ground entries</span><b>${h.grounds.retiredRows}</b></div><div class="kv"><span>Retired entries outside top ten</span><b>${h.grounds.retiredOutsideTopTen}</b></div><div class="kv"><span>Average fast match (session)</span><b>${h.fastSimulation.averageMs==null?'—':h.fastSimulation.averageMs+' ms'}</b></div>${h.subsystems.slice(0,8).map(x=>`<div class="kv"><span>${esc(x.key)}</span><b>${(x.bytes/1024).toFixed(1)} KB</b></div>`).join('')}</div><div class="pb xs muted">Included in the career diagnostic export. No additional match records are stored.</div>`,{flush:true})+panel('Player lifecycle',`<div class="rows">${Object.entries(l.pools).map(([k,v])=>`<div class="kv"><span>${esc(k)} · ${v.total} players</span><span>Avg age ${v.averageAge} · 38+ ${v.age38Plus}</span></div>`).join('')}</div>`,{flush:true});
 }
 function careerDiagnosticReport() {
   if(!game) return null;
@@ -8516,7 +8620,7 @@ function careerDiagnosticReport() {
     sq.forEach(p=>{let g=group(p);if(Object.hasOwn(roles,g)) roles[g]++;});
     return {id:t.id,name:teamName(t.id),user:t.id===U(),squad:sq.length,minRequired:SQUAD_MIN,maxAllowed:SQUAD_MAX,cap:SALARY_CAP,payroll:payroll(t.id),capSpace:capSpace(t.id),overseas:overseasCount(t.id),roles,underMinimum:sq.length<SQUAD_MIN,overCap:payroll(t.id)>SALARY_CAP,players:sq.map(p=>({id:p.id,name:pname(p),role:p.role,age:p.age,bat:p.bat,bowl:p.bowl,contract:p.contract,injury:p.injury||null}))};
   });
-  return {report:'Legacy Cricket Career Diagnostic',reportVersion:1,build:BUILD,exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
+  return {report:'Legacy Cricket Career Diagnostic',reportVersion:2,build:BUILD,saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
 }
 // B090: Read-only C3.1 diagnostic. Only retained complete scorecards are
 // included; this is a sample, not an invented all-world fixture history.
@@ -8538,12 +8642,12 @@ function matchEngineDiagnosticReport(){
         const row=positions[card.fmt][index];if(!row)return;
         const p=P(id), n=Number(c.r)||0, balls=Number(c.b)||0, dismissed=!!c.out;
         row.innings++;row.appearances++;row.runs+=n;row.balls+=balls;row.outs+=dismissed?1:0;
-        row.under20+=n<20?1:0;row.fifties+=n>=50?1:0;row.hundreds+=n>=100?1:0;
+        row.under20+=n<20?1:0;row.fifties+=n>=50&&n<100?1:0;row.hundreds+=n>=100?1:0;
         row.first10BallsDismissals+=dismissed&&balls<=10?1:0;row.first20BallsDismissals+=dismissed&&balls<=20?1:0;
         const key=String(id)+'|'+card.fmt;
         let pr=playerMap.get(key);
         if(!pr){pr={playerId:id,name:shortName(id),age:p?.age??null,role:p?.role??null,style:p?.style??null,team:p?.teamId??null,format:card.fmt,overall:p?overall(p,card.fmt):null,battingRating:p?batRating(p,card.fmt):null,innings:0,runs:0,outs:0,balls:0,under20:0,fifties:0,hundreds:0,positions:{}};playerMap.set(key,pr);}
-        pr.innings++;pr.runs+=n;pr.outs+=dismissed?1:0;pr.balls+=balls;pr.under20+=n<20?1:0;pr.fifties+=n>=50?1:0;pr.hundreds+=n>=100?1:0;pr.positions[index+1]=(pr.positions[index+1]||0)+1;
+        pr.innings++;pr.runs+=n;pr.outs+=dismissed?1:0;pr.balls+=balls;pr.under20+=n<20?1:0;pr.fifties+=n>=50&&n<100?1:0;pr.hundreds+=n>=100?1:0;pr.positions[index+1]=(pr.positions[index+1]||0)+1;
         summary.batters.push({position:index+1,playerId:id,name:shortName(id),runs:n,balls,dismissed,role:p?.role??null,style:p?.style??null});
       });
       rec.innings.push(summary);
@@ -8555,14 +8659,14 @@ function matchEngineDiagnosticReport(){
     const summarise=(a,b)=>{const range=rows.slice(a-1,b);const runs=range.reduce((n,r)=>n+r.runs,0);return {positions:`${a}-${b}`,runs,runSharePercent:total?+(100*runs/total).toFixed(1):null};};
     return [fmt,{scorecardInnings:matches.filter(x=>x.format===fmt).reduce((n,x)=>n+x.innings.length,0),totalBatterRuns:total,runShares:[summarise(1,4),summarise(5,9),summarise(10,11)],positions:rows.map(r=>({...r,battingAverage:r.outs?+(r.runs/r.outs).toFixed(2):null,below20Percent:r.innings?+(100*r.under20/r.innings).toFixed(1):null}))}];
   }));
-  return {report:'Legacy Cricket Match Engine Diagnostic',reportVersion:2,build:BUILD,exportedAt:new Date().toISOString(),career:{season:game.season?.label,year:game.year,team:U(),rosterMode:game.meta?.rosterMode},sample:{retainedScorecards:cards.length,analysedMatches:matches.length,limitation:'Only saved scorecards are included. Background matches without scorecards and scorecards cleared on season rollover cannot be reconstructed. Ratings are current at export, not necessarily ratings at match time.'},byFormat,players:[...playerMap.values()].sort((a,b)=>b.innings-a.innings),matches};
+  return {report:'Legacy Cricket Match Engine Diagnostic',reportVersion:3,build:BUILD,exportedAt:new Date().toISOString(),career:{season:game.season?.label,year:game.year,team:U(),rosterMode:game.meta?.rosterMode},sample:{retainedScorecards:cards.length,analysedMatches:matches.length,limitation:'Only saved scorecards are included. Background matches without scorecards and scorecards cleared on season rollover cannot be reconstructed. Ratings are current at export, not necessarily ratings at match time.'},byFormat,players:[...playerMap.values()].sort((a,b)=>b.innings-a.innings),matches};
 }
 function downloadMatchEngineDiagnostic(){
   if(!game)return;
   const data=matchEngineDiagnosticReport();
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`legacy-cricket-engine-diagnostic-${game.year}-B093.json`;
+  a.download=`legacy-cricket-engine-diagnostic-${game.year}-B${BUILD.version.match(/Build (\d+)/)?.[1]||"unknown"}.json`;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   flash('Match engine diagnostic exported. Share this JSON for analysis.');
 }
@@ -8571,7 +8675,7 @@ function downloadCareerDiagnostic(){
   const data=careerDiagnosticReport();
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`legacy-cricket-diagnostic-${game.year}-B071.json`;document.body.appendChild(a);a.click();
+  a.download=`legacy-cricket-diagnostic-${game.year}-B${BUILD.version.match(/Build (\d+)/)?.[1]||"unknown"}.json`;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   flash('Career diagnostic exported. Share this JSON for analysis.');
 }
@@ -8785,21 +8889,23 @@ function developPlayer(p) {
 function retirementRoleAge(p) {
   // Fast bowlers face an earlier physical retirement curve; spin and batting
   // specialists can sustain professional careers longer.
-  return isPace(p) ? -2 : isSpin(p) ? 2 : group(p)==='WK' ? 0 : 1;
+  return group(p)==='PACE' ? -2 : group(p)==='SPIN' ? 2 : group(p)==='AR' ? (isPace(p)?-1:0) : group(p)==='WK' ? 0 : 1;
 }
 function retirementChance(p) {
   if(!p || p.retired || p.prospect) return 0;
   const effectiveAge=p.age-retirementRoleAge(p);
-  if(effectiveAge<33)return 0;
-  let chance=effectiveAge<36 ? .018+(effectiveAge-33)*.022
-    : effectiveAge<39 ? .09+(effectiveAge-36)*.065
-    : effectiveAge<43 ? .30+(effectiveAge-39)*.10
-    : .76+(effectiveAge-43)*.08;
+  if(effectiveAge<32)return 0;
+  if(p.age>=45)return 1;
+  let chance=effectiveAge<35 ? .045+(effectiveAge-32)*.035
+    : effectiveAge<38 ? .18+(effectiveAge-35)*.10
+    : effectiveAge<41 ? .48+(effectiveAge-38)*.12
+    : .88+(effectiveAge-41)*.04;
   const skill=peakOvr(p);
   if(skill>=90)chance*=.63;
   else if(skill>=83)chance*=.78;
   if(p.injury)chance*=1.25;
-  if(!p.teamId)chance*=1.18;
+  if(!p.teamId)chance*=1.45;
+  if(p.teamId?.startsWith('X_'))chance*=1.12;
   if(p.fitness!=null&&p.fitness<65)chance*=1.12;
   return clamp(chance,0,.98);
 }
@@ -8810,6 +8916,31 @@ function retirementStatus(p){
 }
 function retirementContractBlock(p){
   return retirementStatus(p)==='announced' ? `${pname(p)} has announced retirement at the end of this season and will not sign another contract.` : '';
+}
+// B225: market exits are prospective and preserve all existing player profiles.
+function reviewUnsignedLifecycle(){
+  const pool=freeAgents();
+  const counts=domesticMarketCounts(), affordable=affordableMarketCounts();
+  const target=96; // soft target, not a hard cap on available talent
+  let remaining=pool.filter(p=>retirementStatus(p)!=='announced').length;
+  for(const p of pool){
+    if(p.unsignedAssessedYear===game.year)continue;
+    p.unsignedSeasons=p.unsignedAssessedYear===game.year-1?(p.unsignedSeasons||0)+1:1;
+    p.unsignedAssessedYear=game.year;
+  }
+  // Recruitment counts already exclude announced players.
+  const candidates=pool.filter(p=>retirementStatus(p)!=='announced'&&p.unsignedSeasons>=2&&p.age>=30&&peakOvr(p)<82)
+    .sort((a,b)=>b.age-a.age||peakOvr(a)-peakOvr(b));
+  let exits=0;
+  for(const p of candidates){
+    if(remaining<=target||exits>=24)break;
+    const g=marketRole(p), cheap=askingSalary(p)<=MIN_SALARY*1.75;
+    if(p.nat==='AUS'&&(counts[g]<=FA_MARKET_FLOOR[g]+2||(cheap&&affordable[g]<=Math.ceil(FA_MARKET_FLOOR[g]/2)+1)))continue;
+    p.retirement={status:'announced',assessedYear:game.year,announcedYear:game.year,reason:'unsigned'};
+    if(p.nat==='AUS'){counts[g]--;if(cheap)affordable[g]--;}
+    remaining--;exits++;
+  }
+  if(exits)addNews('League','Unsigned veterans announce retirement',`${exits} long-term unsigned players will retire at season end.`);
 }
 function assessRetirementIntentions(){
   if(!game||!game.players)return;
@@ -8822,8 +8953,8 @@ function assessRetirementIntentions(){
     const prob=retirementChance(p);
     let next='active';
     const roll=rand();
-    if(roll<prob*.66)next='announced';
-    else if(roll<Math.min(.99,prob*1.65))next='considering';
+    if(roll<prob)next='announced';
+    else if(roll<Math.min(.99,prob*1.35))next='considering';
     p.retirement={status:next,assessedYear:game.year,announcedYear:next==='announced'?game.year:null};
     if(next==='announced'){
       if(p.teamId===U() || (peakOvr(p)>=92 && p.nat!=='AUS')) addNews('Retirement',`${pname(p)} announces retirement`,`${pname(p)} will retire at the end of the ${game.year}–${String((game.year+1)%100).padStart(2,'0')} season. No further contract extensions will be accepted.`);
@@ -8987,13 +9118,16 @@ function processContracts() {
     if (p.contract.years > 0) return;
     if (p.teamId === U()) { const per = ensurePersona(p); expiring.push({ id: p.id, ask: Math.round(askingSalary(p) * (p.morale < 50 ? 1.15 : 1) * (per === 'loyal' ? 0.9 : per === 'ambitious' ? 1.1 : 1) / 5000) * 5000, years: p.age >= 32 ? 1 : 2, status: 'pending' }); return; }
     const ask = askingSalary(p);
-    const neededRole = groupNeeds(p.teamId)[group(p)] || 0;
-    const replacement = squadOf(p.teamId).filter(x=>x.id!==p.id && group(x)===group(p) && x.age<=31).length;
+    const domesticAI=TEAM_DEFS.some(t=>t.id===p.teamId);
+    const role=startRole(p), target=role==='BAT'?4:START_ROLE_TARGETS[role];
+    const thin=domesticAI && startingComposition(p.teamId)[role]<=target;
+    const neededRole = thin?1:(groupNeeds(p.teamId)[group(p)] || 0);
+    const replacement = squadOf(p.teamId).filter(x=>x.id!==p.id && (domesticAI?startRole(x)===role:group(x)===group(p)) && x.age<=31).length;
     const valuableVeteran = p.age >= 34 && peakOvr(p)>=85 && (neededRole>0.2 || replacement<2);
     const keep = !retirementContractBlock(p) && playerValueScore(p) > (valuableVeteran ? 0.06 : 0.12) &&
-      p.age <= (valuableVeteran ? 38 : 34) && rand() < (valuableVeteran ? .86 : .78) &&
+      p.age <= (valuableVeteran ? 38 : 34) && rand() < (valuableVeteran ? .86 : thin ? .94 : .78) &&
       payroll(p.teamId) - p.contract.salary + ask <= SALARY_CAP;
-    if (keep) p.contract = { salary: ask, years: randInt(1, 3) };
+    if (keep) p.contract = { salary: ask, years: randInt(1, domesticAI && p.age>=33 ? 2 : 3) };
     else { p.teamId = null; p.contract = null; }
   });
   game.offseason.expiring = expiring;
@@ -9065,7 +9199,7 @@ function makeDraftPick(teamId, id) {
 function aiDraftChoice(teamId) {
   if (squadOf(teamId).length >= SQUAD_MAX || capSpace(teamId) < ROOKIE_SALARY) return null;
   const need = groupNeeds(teamId);
-  const c = draftPool().map(p => ({ p, s: p.pot * 0.65 + peakOvr(p) * 0.35 + need[group(p)] * 8 + rand() * 3 })).sort((a, b) => b.s - a.s)[0];
+  const c = draftPool().map(p => ({ p, s: p.pot * 0.65 + peakOvr(p) * 0.35 + need[group(p)] * 8 + Math.min(18,recruitmentRolePriority(teamId,p)*0.45) + rand() * 3 })).sort((a, b) => b.s - a.s)[0];
   return c ? c.p.id : null;
 }
 function runDraftUntilUser(autoUser) {
@@ -9078,8 +9212,9 @@ function runDraftUntilUser(autoUser) {
   // Leftover prospects: the best few become free agents, the rest go back to club cricket.
   (game.offseason.academy || []).forEach(id => { const p = P(id); if (p && !p.teamId) delete game.players[id]; });
   game.offseason.academy = [];
+  const leftoverLimit=freeAgents().length>=120?1:4;
   draftPool().sort((a, b) => b.pot - a.pot).forEach((p, i) => {
-    if (i < 4) p.prospect = false; else delete game.players[p.id];
+    if (i < leftoverLimit) p.prospect = false; else delete game.players[p.id];
   });
   return true;
 }
@@ -9099,7 +9234,9 @@ function startNewSeason() {
   game.phase = 'season'; game.offseason = null;
   _seasonSnapshotDue = game.meta.slot || 1;
   addNews('League', `${game.season.label} season begins`, 'New fixtures are out and the board has set fresh objectives.');
+  for(const p of Object.values(game.players)){if(p.teamId){delete p.unsignedSeasons;delete p.unsignedAssessedYear;}}
   assessRetirementIntentions();
+  reviewUnsignedLifecycle();
   recordEliteRatingSnapshot();
 }
 
@@ -11658,7 +11795,7 @@ function renderDiagnostics(){
   const e=matchEngineDiagnosticReport();
   const gaps=d.teams.filter(t=>t.underMinimum||t.overCap);
   const rows=d.teams.map(t=>`<div class="kv"><span>${esc(t.name)} · ${t.squad} players · WK ${t.roles.WK} · PACE ${t.roles.PACE} · SPIN ${t.roles.SPIN}</span><span>${money(t.capSpace)} cap ${t.underMinimum||t.overCap?'<b class="loss">CHECK</b>':''}</span></div>`).join('');
-  return `${calibrationAuditPanel()}${eliteRatingAuditPanel()}${panel('Match engine diagnostics',`<p class="s muted">Export retained batting scorecards by position (1–11), early dismissals, run shares and individual player performance. This report is read-only. Earlier seasons and background fixtures without scorecards cannot be reconstructed.</p><div class="pb"><button class="btn pri" onclick="downloadMatchEngineDiagnostic()">Export match engine report (.json)</button></div><p class="xs muted">${e.sample.analysedMatches} retained matches available · ${e.sample.retainedScorecards} stored scorecards. Share it for analysis. Career backup files are in Saves.</p>`,{flush:true})}${panel('Career diagnostic',`<p class="s muted">Export a read-only JSON snapshot of this career for engine and long-term recruitment analysis. It includes player ratings, club composition, contracts, cap positions, free agents and league history. It does not change the save.</p><div class="pb"><button class="btn pri" onclick="downloadCareerDiagnostic()">Export diagnostic report (.json)</button></div><p class="s">${gaps.length?gaps.length+' clubs require attention':'All domestic clubs meet the numerical squad and salary checks.'}</p>`,{flush:true})}${panel('Domestic free agents by role',`<div class="rows">${Object.entries(d.market.domesticAvailableByRole).map(([g,n])=>`<div class="kv"><span>${g}</span><b>${n}</b></div>`).join('')}</div>`,{flush:true})}${panel('Domestic squad health',`<div class="rows">${rows}</div>`,{flush:true})}`;
+  return `${diagnosticHealthPanel()}${calibrationAuditPanel()}${eliteRatingAuditPanel()}${panel('Match engine diagnostics',`<p class="s muted">Export retained batting scorecards by position (1–11), early dismissals, run shares and individual player performance. This report is read-only. Earlier seasons and background fixtures without scorecards cannot be reconstructed.</p><div class="pb"><button class="btn pri" onclick="downloadMatchEngineDiagnostic()">Export match engine report (.json)</button></div><p class="xs muted">${e.sample.analysedMatches} retained matches available · ${e.sample.retainedScorecards} stored scorecards. Share it for analysis. Career backup files are in Saves.</p>`,{flush:true})}${panel('Career diagnostic',`<p class="s muted">Export a read-only JSON snapshot of this career for engine and long-term recruitment analysis. It includes player ratings, club composition, contracts, cap positions, free agents and league history. It does not change the save.</p><div class="pb"><button class="btn pri" onclick="downloadCareerDiagnostic()">Export diagnostic report (.json)</button></div><p class="s">${gaps.length?gaps.length+' clubs require attention':'All domestic clubs meet the numerical squad and salary checks.'}</p>`,{flush:true})}${panel('Domestic free agents by role',`<div class="rows">${Object.entries(d.market.domesticAvailableByRole).map(([g,n])=>`<div class="kv"><span>${g}</span><b>${n}</b></div>`).join('')}</div>`,{flush:true})}${panel('Domestic squad health',`<div class="rows">${rows}</div>`,{flush:true})}`;
 }
 function renderFA() {
   // Upgrade an existing save already parked at the 2026-27 (or later) market.
