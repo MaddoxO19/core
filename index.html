@@ -1337,6 +1337,19 @@ body.live-mode .actbar{display:none}
 .away-detail b{color:var(--text);font-weight:700}
 .away-detail .btn{width:100%;min-height:40px;margin-top:3px}
 @media(max-width:390px){.away-summary{padding:10px}.away-matchup{gap:5px;padding-inline:10px}.away-matchup .away-side{font-size:12.5px}.away-card-top,.away-outcome{padding-left:10px;padding-right:10px}}
+
+/* Build 191: compact mobile-first match day tabs and scalable venue SVG. */
+.md-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 0 12px;padding:4px;overflow:visible}
+.md-tabs button{flex:initial;min-width:0;min-height:44px;padding:8px 3px;font-size:12px;white-space:nowrap}
+.md-tab-body{min-width:0}.md-tab-body>.panel{min-width:0}
+.md-stadium-wrap{background:#142a3d;border-radius:12px;overflow:hidden;margin-bottom:12px}
+.md-stadium{display:block;width:100%;height:auto;max-height:230px}
+.md-stadium-caption{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:10px 12px;color:#edf4f7;flex-wrap:wrap}
+.md-stadium-caption span{font-size:12px;color:#b8cddd}
+.md-ground-pane .kv{align-items:flex-start;gap:12px}.md-ground-pane .kv span{min-width:0}
+.md-player-card{padding:12px 0;border-bottom:1px solid var(--line2);display:flex;flex-direction:column;gap:6px}
+.md-player-card:last-child{border-bottom:0}.md-player-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+@media(max-width:390px){.md-tabs button{font-size:11.5px}.md-stadium-caption{display:block}.md-stadium-caption span{display:block;margin-top:2px}}
 </style>
 </head>
 <body>
@@ -1395,7 +1408,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.113 Build 190', title: 'Venue Identity, Ground Records and Calibration', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.114 Build 191', title: 'Tabbed Match Day and Stadium Experience', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -9624,7 +9637,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) Store.reopen(true); 
 // centred dialogs on PC). Every page render returns an HTML string.
 const ui = { page:'home', squadTab:'list', listFmt:'T20', squadSort:'ovr', squadGroup:'ALL', xiFmt:'T20', tacFmt:'T20',
   fxMine:true, fxComp:'ALL', leagueTab:'ladders', ladComp:'SHIELD', leadFmt:'T20', leadStat:'runs', officeTab:'board',
-  tradePartner:null, tradeGive:[], tradeGet:[], tradeView:'inbox', search:'', searchTeam:'ALL', faSort:'value', faGroup:'ALL', liveTab:'comm', liveInn:null, matchReview:false, homeComp:null, homeMode:null };
+  tradePartner:null, tradeGive:[], tradeGet:[], tradeView:'inbox', search:'', searchTeam:'ALL', faSort:'value', faGroup:'ALL', liveTab:'comm', liveInn:null, matchReview:false, matchDayTab:'match', matchDayFixture:null, homeComp:null, homeMode:null };
 
 function $(id) { return document.getElementById(id); }
 function go(page) { const ar = $('modalRoot'); if (ar && ar.querySelector('.sheet[data-key="attention"]')) closeModal(); ui.page = page; render(); window.scrollTo(0, 0); if(page === 'matchday') showFixtureClashPrompt(); }
@@ -11609,31 +11622,119 @@ function showFixtureClashPrompt() {
     {foot:'<button class="btn ghost block" onclick="closeModal()">Decide later</button>'});
 }
 function isNationalFixture(fx) { return !!fx && (fx.home === 'AUS' || fx.away === 'AUS' || fx.stage === 'intl' || fx.comp === 'TEST' || fx.comp === 'ODI' || fx.comp === 'T20I'); }
+// Build 191: a read-only tabbed match-day presentation. All pitch and sky data
+// comes from the existing fixture forecast; no new RNG calls are made by tabs.
+function setMatchDayTab(tab){
+ if(!['match','ground','history','players'].includes(tab))return;
+ ui.matchDayTab=tab;render();
+}
+const MATCHDAY_GROUND_FACTS={
+ 'GND_AUS_6':['Manuka Oval hosts international limited-overs cricket and floodlit matches.'],
+ 'GND_AUS_2':['Adelaide Oval uses drop-in pitches, introduced in 2013.','Adelaide Oval hosts day/night Test cricket.'],
+ 'SA':['Adelaide Oval uses drop-in pitches, introduced in 2013.','Adelaide Oval hosts day/night Test cricket.'],
+ 'GND_AUS_8':['Junction Oval was redeveloped as a dedicated cricket venue and opened in 2018.'],
+ 'GND_AUS_4':['Perth Stadium uses drop-in pitches.'],
+ 'WA':['Perth Stadium uses drop-in pitches.'],
+ 'GND_AUS_5':['Bellerive Oval has hosted Tests, ODIs and T20 internationals.'],
+ 'TAS':['Bellerive Oval has hosted Tests, ODIs and T20 internationals.']
+};
+function matchDayGroundSvg(fx, pre){
+ const v=String(fx.venue||fx.home), p=groundProfile(v)||{};
+ const night=!!fx.dayNight, sky=pre.cond.days?.[0]?.sky||'sunny';
+ const dark=night, overcast=['rain','showers','overcast'].includes(sky);
+ const top=dark?'#112139':overcast?'#647b8d':'#6aafcb',bottom=dark?'#b16e55':overcast?'#bac8ca':'#d7e7da';
+ const name=groundDisplay(v);
+ const long=p.straight==='long', short=p.straight==='short';
+ const rx=long?112:short?140:128,ry=p.square==='short'?43:52;
+ const lights=night||['GND_AUS_6','SA','GND_AUS_2','VIC','GND_AUS_0','GND_AUS_4','WA','GND_AUS_5','TAS'].includes(v);
+ const pavilion=['GND_AUS_6','GND_AUS_8','GND_AUS_5','TAS','GND_ENG_0'].includes(v);
+ const topSeats=pavilion?'#445c70':'#344c69';
+ // Keep SVG IDs unique per preview, including modal or rerender scenarios.
+ const grad='md-sky',field='md-field';
+ return `<svg class="md-stadium" viewBox="0 0 340 185" role="img" aria-label="Stylised illustration of ${esc(name)} ${night?'under floodlights':'during the day'}">
+ <defs><linearGradient id="${grad}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient><clipPath id="${field}"><ellipse cx="170" cy="132" rx="${rx}" ry="${ry}"/></clipPath></defs>
+ <rect width="340" height="185" fill="url(#${grad})"/><path d="M0 84L45 73L80 80L124 70L170 75L218 68L265 77L310 72L340 76V138H0Z" fill="${dark?'#192538':'#547486'}" opacity=".7"/>
+ <ellipse cx="170" cy="130" rx="166" ry="76" fill="#172d41"/><ellipse cx="170" cy="133" rx="154" ry="66" fill="${topSeats}"/>
+ <ellipse cx="170" cy="132" rx="143" ry="59" fill="#5a7789"/>
+ ${pavilion?'<path d="M24 111L60 75L108 72L121 104Z" fill="#273f53"/><path d="M219 104L233 72L281 75L316 111Z" fill="#273f53"/>':'<path d="M17 114Q170 37 322 114L308 119Q170 61 32 119Z" fill="#7896a5" opacity=".7"/>'}
+ <ellipse cx="170" cy="132" rx="${rx}" ry="${ry}" fill="#2d7544" stroke="#dce5d5" stroke-width="1.5"/>
+ <g clip-path="url(#${field})">${Array.from({length:9},(_,i)=>`<rect x="${31+i*34}" y="65" width="17" height="124" fill="#458e53" opacity=".48"/>`).join('')}</g>
+ <ellipse cx="170" cy="133" rx="49" ry="17" fill="none" stroke="#dce5d5" opacity=".45" stroke-dasharray="3 4"/>
+ <path d="M165 114H175L177 153H163Z" fill="#d0bb86"/><path d="M164 120H176M164 147H176" stroke="#f3efe2" stroke-width="1.3"/>
+ ${lights?'<path d="M35 101V29M305 101V29" stroke="#8da2ae" stroke-width="3"/><rect x="26" y="25" width="18" height="8" rx="1" fill="#fff0bb"/><rect x="296" y="25" width="18" height="8" rx="1" fill="#fff0bb"/>':''}
+ ${night?'<circle cx="35" cy="29" r="21" fill="#ffedb7" opacity=".10"/><circle cx="305" cy="29" r="21" fill="#ffedb7" opacity=".10"/>':''}
+ </svg>`;
+}
+function matchDayGroundPane(fx,pre){
+ const venue=String(fx.venue||fx.home), id=groundProfile(venue),name=groundDisplay(venue);
+ const facts=MATCHDAY_GROUND_FACTS[venue]||[];
+ const descr=id?`${id.straight==='long'?'Longer straight boundaries':id.straight==='short'?'Shorter straight boundaries':'Standard straight boundary profile'}; ${id.square==='short'?'shorter square boundaries':id.square==='long'?'longer square boundaries':'standard square boundary profile'}.`:'No specific boundary profile is available.';
+ const bowl=fx.dayNight?(fx.comp==='TEST'?'Pink ball':'Under lights'):'Day match';
+ return `<section class="panel md-ground-pane"><div class="pb"><div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(name)}</strong><span>${esc(bowl)} · ${esc(SKIES[pre.cond.days[0].sky].label)}</span></div></div>
+ <div class="mhead">Ground identity</div><div class="note">${esc(descr)} <span class="muted">This is an indicative game profile, not a measured boundary distance.</span></div>
+ ${facts.length?`<div class="mhead">Researched ground facts</div>${facts.map(f=>`<div class="kv"><span>${esc(f)}</span></div>`).join('')}`:''}
+ <div class="mhead">Today's conditions</div><div class="kv"><span>Pitch</span><b>${esc(PITCHES[pre.cond.pitch].label)}</b></div><div class="kv"><span>Sky</span><b>${esc(SKIES[pre.cond.days[0].sky].label)}</b></div><div class="kv"><span>Match</span><b>${esc(bowl)}</b></div>
+ <div class="xs muted" style="margin-top:10px">The illustration is a stylised representation of the ground. Match conditions come from the current fixture forecast.</div></div></section>`;
+}
+function matchDayHistoryPane(fx){
+ const venue=String(fx.venue||fx.home),g=game.groundRecords?.[venue+'|'+fx.comp];
+ const results=game.season.fixtures.filter(f=>f.result&&f.comp===fx.comp&&((f.home===fx.home&&f.away===fx.away)||(f.home===fx.away&&f.away===fx.home))).sort((a,b)=>b.day-a.day).slice(0,5);
+ const groundMatches=game.season.fixtures.filter(f=>f.result&&(f.venue||f.home)===venue&&f.comp===fx.comp);
+ const rec=(label,x,suffix='')=>`<div class="kv"><span>${label}</span><b>${x?esc(String(x.v))+suffix:'Not recorded'}</b></div>`;
+ const h2h=results.length?results.map(f=>`<div class="kv"><span>${esc(dateStr(f.day))} · ${esc(teamDef(f.home)?.short||f.home)} v ${esc(teamDef(f.away)?.short||f.away)}</span><b>${esc(f.result.text||'Completed')}</b></div>`).join(''):'<div class="xs muted">No completed meetings available in the current season.</div>';
+ return `<section class="panel"><div class="pb"><div class="mhead">${esc(groundDisplay(venue))} · ${esc(COMPS[fx.comp].name)}</div>
+ ${g?`<div class="note">${g.matches} matches recorded since ${g.since}. ${g.firstInnings?`Mean first innings ${Math.round(g.firstRuns/g.firstInnings)} runs.`:''} Earlier records may not be available.</div>
+ ${rec('Highest team total',g.top?.totals?.[0])}${rec('Lowest completed total',g.top?.low?.[0])}
+ ${rec('Highest individual score',g.top?.bat?.[0])}${rec('Best bowling figures',g.top?.bowl?.[0],g.top?.bowl?.[0]?'/'+g.top.bowl[0].r:'')}
+ <div class="xs muted" style="margin-top:7px">Records achieved in this career only. ${g.careerPartial?'Career-at-ground totals are partial due to storage limits.':''}</div>`:
+ `<div class="note">Ground records for this format begin after your first completed match here. No earlier records have been invented.</div>`}
+ <div class="mhead">Recent meetings this season</div>${h2h}
+ <div class="xs muted" style="margin-top:7px">Older head-to-head results are not retained as a complete fixture ledger. Only available completed meetings are shown.</div>
+ </div></section>`;
+}
+function matchDayPlayersPane(fx,fmt,mine,theirs){
+ const sides=[{id:myTeamIn(fx),xi:mine},{id:myTeamIn(fx)===fx.home?fx.away:fx.home,xi:theirs}];
+ const international=!!COMPS[fx.comp].intl;
+ const players=sides.flatMap(side=>{
+  const pool=side.xi.order.map(id=>P(id)).filter(Boolean);
+  const topBat=pool.slice().sort((a,b)=>(b.stats?.season?.[fmt]?.r||0)-(a.stats?.season?.[fmt]?.r||0)||batRating(b,fmt)-batRating(a,fmt)||String(a.id).localeCompare(String(b.id)))[0];
+  const topBowl=pool.filter(p=>['PACE','SPIN'].includes(group(p))||bowlRating(p,fmt)>58).sort((a,b)=>(b.stats?.season?.[fmt]?.w||0)-(a.stats?.season?.[fmt]?.w||0)||bowlRating(b,fmt)-bowlRating(a,fmt)||String(a.id).localeCompare(String(b.id)))[0];
+  return [topBat,topBowl&&topBowl.id!==topBat?.id?topBowl:pool.find(p=>p.id!==topBat?.id)].filter(Boolean).map(p=>({side:side.id,p}));
+ });
+ return `<section class="panel"><div class="pb"><div class="mhead">Players to watch</div><div class="xs muted" style="margin-bottom:10px">Selected from the playing XIs, this season's performances and available recent match logs.</div>
+ ${players.map(({side,p})=>{
+  const season=international?p.stats?.intl?.[fmt]:p.stats?.season?.[fmt],career=international?p.stats?.intl?.[fmt]:p.stats?.career?.[fmt];
+  const recent=(p.log||[]).filter(x=>x[0]===fmt&&Boolean(x[4])===international).slice(-5).reverse();
+  const form=recent.length?recent.map(x=>`${x[1]<0?'DNB':x[1]+' runs'} / ${x[2]} wickets`).join(' · '):'No recent match log in this format';
+  let milestone='';if(career){for(const [key,step,label] of [['r',1000,'runs'],['w',100,'wickets']]){
+    const n=+career[key]||0,next=(Math.floor(n/step)+1)*step,remain=next-n;
+    if(n>0&&remain>0&&remain<=step*.05){milestone=`${remain} ${label} to ${next} career ${label}.`;break;}
+  }}
+  const g=game.groundRecords?.[(fx.venue||fx.home)+'|'+fx.comp];
+  if(!milestone&&g){const at=g.career?.[p.id];if(at&&at.i>=3&&at.i>at.o)milestone=`${at.r} runs in ${at.i} innings at this ground.`;}
+  return `<div class="md-player-card"><div class="md-player-top"><strong>${esc(pname(p))}</strong><span class="xs muted">${esc(teamDef(side)?.short||side)} · ${esc(ROLES[p.role]?.short||p.role)}</span></div>
+  <div class="xs">This season: ${season?.m||0} matches · ${season?.r||0} runs · ${season?.w||0} wickets</div><div class="xs muted">Recent: ${esc(form)}</div>${milestone?`<div class="xs" style="color:var(--accent)">${esc(milestone)}</div>`:''}</div>`;
+ }).join('')}</div></section>`;
+}
 function renderMatchday() {
-  const fx = fixtureById(game.pendingFx), fmt = COMPS[fx.comp].fmt;
-  const me = myTeamIn(fx), opp = me === fx.home ? fx.away : fx.home, v = teamDef(fx.venue || fx.home);
-  const mine = selectXI(me, fmt), theirs = selectXI(opp, fmt);
-  const pre = previewConditions(fx), pt = PITCHES[pre.cond.pitch];
-  const xi = s => `<table class="tbl clean"><tbody>${s.order.map((id, i) => { const p = P(id); return `<tr class="tap" onclick="showPlayer('${id}')"><td class="l"><span class="dim xs" style="display:inline-block;width:16px">${i + 1}</span>${natTag(p)} ${esc(pshort(p))} ${cricketRoleIcon(p)}${id === s.captain ? ' <span class="dim xs">(c)</span>' : ''}${id === s.keeper ? ' <span class="dim xs">wk</span>' : ''}</td><td class="dim xs hide-m">${ROLES[p.role].short}</td><td>${overall(p, fmt)}</td></tr>`; }).join('')}</tbody></table>`;
-  const avgO = s => Math.round(mean(s.order.map(id => overall(P(id), fmt))));
-  const scouted = game.scoutedFx[fx.id];
-  const wx = pre.cond.days.map((d, i) => chip(d.sky === 'rain' || d.sky === 'showers' ? 'warn' : d.sky === 'overcast' ? 'info' : '', `${fmt === 'FC' ? 'D' + (i + 1) + ' ' : ''}${SKIES[d.sky].label}${d.lost ? ' −' + d.lost : ''}`)).join(' ');
-  const hc = staffIn(me, 'head');
-  return `${pageTitle('Match day', `${fixtureContextLabel(fx) || COMPS[fx.comp].name} · ${fx.event === 'ODIWC' ? '' : fx.stage === 'league' ? 'Round ' + fx.round + ' · ' : fx.round + ' · '}${dateStr(fx.day)}`)}
-  <div class="grid">
-    ${panel('', `<div class="hero matchday-hero ${isNationalFixture(fx) ? 'matchday-national' : ''}"><span class="matchday-crest" onclick="showTeam('${fx.home}')">${badge(fx.home, true)}</span><div class="mid"><div class="comp">${fixtureContextLabel(fx) || matchKind(fx.comp)} · ${fmt === 'FC' ? (fx.comp === 'TEST' ? '5 days' : '4 days') : (pre.overs || FORMATS[fmt].overs) + ' overs'}</div><div class="vs matchday-name">${esc(teamDef(fx.home).nick)} v ${esc(teamDef(fx.away).nick)}</div><div class="meta">${v.ground}${fx.dayNight?' · Day/night':''}${fmt !== 'FC' ? ` · <span class="pitch-wx" style="margin:0"><svg viewBox="0 0 24 24" aria-hidden="true">${SKY_ICON[pre.cond.days[0].sky]}</svg>${SKY_SHORT[pre.cond.days[0].sky]}${pre.cond.days[0].lost ? ' · ' + pre.cond.days[0].lost + ' ov lost' : ''}</span>` : ''}</div>${fixtureNeutralLabel(fx) ? `<div class="neutral-venue">${esc(fixtureNeutralLabel(fx))}</div>` : ''}</div><span class="matchday-crest" onclick="showTeam('${fx.away}')">${badge(fx.away, true)}</span></div>
-      ${bilateralSeriesHtml(fx)}
-      ${pitchReport(pre, v, fmt, '', fx)}
-      ${fmt === 'FC' ? forecastRow(pre, fmt, fx) : ''}
-      ${(() => { const busy = isClash(fx), cl = busy ? [] : clashesWith(fx); if (!busy && !cl.length) return '';
-        const txt = busy ? `You are still at ${esc(busyLabel())}.` : `${cl.map(f => esc(fxLabel(f))).join(', ')} falls during this match.`;
-        const can = busy || askClash(fx);
-        return `<div class="clash-line"><span>${txt}${can ? '' : ' Your staff run it if this match is still going.'}</span>${can ? `<button class="link" onclick="handToStaff('${fx.id}')">Let staff run this match</button>` : ''}</div>`; })()}
-      ${mine.replaced && mine.replaced.length ? `<div class="xs" style="margin-top:8px"><span class="muted">Team news:</span> ${mine.replaced.map(([o, n]) => `${esc(o.last)} out, ${esc(n.last)} in.`).join(' ')}</div>` : ''}
-      <button class="btn block" style="margin-top:12px" onclick="analystSheet()">Analyst report</button>`)}
-    <details class="panel md-teams"><summary>Teams · ${teamDef(me).short || me} ${avgO(mine)} v ${teamDef(opp).short || opp} ${avgO(theirs)}</summary>
-      <div class="grid" style="grid-template-columns:1fr 1fr;gap:0">${panel(`${teamDef(me).short || me}`, xi(mine), { flush: true, cls: 'flat' })}${panel(`${teamDef(opp).short || opp}`, xi(theirs), { flush: true, cls: 'flat', end: scouted ? chip('good', 'Scouted') : `<button class="link" onclick="scoutOpposition('${fx.id}','${opp}')">Scout</button>` })}</div></details>
-  </div>`;
+  const fx=fixtureById(game.pendingFx);if(!fx)return '';
+  if(ui.matchDayFixture!==fx.id){ui.matchDayFixture=fx.id;ui.matchDayTab='match';}
+  const fmt=COMPS[fx.comp].fmt,me=myTeamIn(fx),opp=me===fx.home?fx.away:fx.home,v=teamDef(fx.venue||fx.home);
+  const mine=selectXI(me,fmt),theirs=selectXI(opp,fmt),pre=previewConditions(fx);
+  const xi=s=>`<table class="tbl clean"><tbody>${s.order.map((id,i)=>{const p=P(id);return `<tr class="tap" onclick="showPlayer('${id}')"><td class="l"><span class="dim xs" style="display:inline-block;width:16px">${i+1}</span>${natTag(p)} ${esc(pshort(p))} ${cricketRoleIcon(p)}${id===s.captain?' <span class="dim xs">(c)</span>':''}${id===s.keeper?' <span class="dim xs">wk</span>':''}</td><td>${overall(p,fmt)}</td></tr>`;}).join('')}</tbody></table>`;
+  const avgO=s=>Math.round(mean(s.order.map(id=>overall(P(id),fmt))));
+  const scouted=game.scoutedFx[fx.id];
+  const main=`${panel('',`<div class="hero matchday-hero ${isNationalFixture(fx)?'matchday-national':''}"><span class="matchday-crest" onclick="showTeam('${fx.home}')">${badge(fx.home,true)}</span><div class="mid"><div class="comp">${fixtureContextLabel(fx)||matchKind(fx.comp)} · ${fmt==='FC'?(fx.comp==='TEST'?'5 days':'4 days'):(pre.overs||FORMATS[fmt].overs)+' overs'}</div><div class="vs matchday-name">${esc(teamDef(fx.home).nick)} v ${esc(teamDef(fx.away).nick)}</div><div class="meta">${esc(v.ground)}${fx.dayNight?' · Day/night':''}</div>${fixtureNeutralLabel(fx)?`<div class="neutral-venue">${esc(fixtureNeutralLabel(fx))}</div>`:''}</div><span class="matchday-crest" onclick="showTeam('${fx.away}')">${badge(fx.away,true)}</span></div>
+  ${bilateralSeriesHtml(fx)}${pitchReport(pre,v,fmt,'',fx)}${fmt==='FC'?forecastRow(pre,fmt,fx):''}
+  ${(()=>{const busy=isClash(fx),cl=busy?[]:clashesWith(fx);if(!busy&&!cl.length)return '';const txt=busy?`You are still at ${esc(busyLabel())}.`:`${cl.map(f=>esc(fxLabel(f))).join(', ')} falls during this match.`;const can=busy||askClash(fx);return `<div class="clash-line"><span>${txt}${can?'':' Your staff run it if this match is still going.'}</span>${can?`<button class="link" onclick="handToStaff('${fx.id}')">Let staff run this match</button>`:''}</div>`;})()}
+  ${mine.replaced&&mine.replaced.length?`<div class="xs" style="margin-top:8px"><span class="muted">Team news:</span> ${mine.replaced.map(([o,n])=>`${esc(o.last)} out, ${esc(n.last)} in.`).join(' ')}</div>`:''}
+  <button class="btn block" style="margin-top:12px" onclick="analystSheet()">Analyst report</button>`)}
+  <details class="panel md-teams"><summary>Teams · ${teamDef(me).short||me} ${avgO(mine)} v ${teamDef(opp).short||opp} ${avgO(theirs)}</summary><div class="grid" style="grid-template-columns:1fr 1fr;gap:0">${panel(teamDef(me).short||me,xi(mine),{flush:true,cls:'flat'})}${panel(teamDef(opp).short||opp,xi(theirs),{flush:true,cls:'flat',end:scouted?chip('good','Scouted'):`<button class="link" onclick="scoutOpposition('${fx.id}','${opp}')">Scout</button>`})}</div></details>`;
+  const tab=ui.matchDayTab||'match';
+  const content=tab==='ground'?matchDayGroundPane(fx,pre):tab==='history'?matchDayHistoryPane(fx):tab==='players'?matchDayPlayersPane(fx,fmt,mine,theirs):main;
+  return `${pageTitle('Match day',`${fixtureContextLabel(fx)||COMPS[fx.comp].name} · ${fx.stage==='league'?'Round '+fx.round+' · ':''}${dateStr(fx.day)}`)}
+  <nav class="seg md-tabs" aria-label="Match day sections">${[['match','Match'],['ground','Ground'],['history','History'],['players','Players']].map(([key,title])=>`<button type="button" class="${tab===key?'on':''}" aria-current="${tab===key?'page':'false'}" onclick="setMatchDayTab('${key}')">${title}</button>`).join('')}</nav>
+  <div class="grid md-tab-body">${content}</div>`;
 }
 // ---- Pitch report and forecast ----
 // Grades run 1-10 from the combined venue and pitch factors the engine uses.
