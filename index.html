@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.145 Build 222', title: 'Expanded Ground Records', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.146 Build 223', title: 'Match Day Achievements & Record Retention', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -8188,7 +8188,7 @@ function normaliseGroundRecordHistory(){
   for(const [id,v]of Object.entries(rec.career||{})){
    if(!dst.career[id]){dst.career[id]={...v};continue;}
    const d=dst.career[id];if(!d.n&&v.n)d.n=v.n;
-   for(const field of ['r','i','o','w','br','balls','c100','c50','ducks','w5','hats'])d[field]=(d[field]||0)+(v[field]||0);
+   for(const field of ['r','i','o','w','br','balls','c100','c50','ducks','w5','hats','w10'])d[field]=(d[field]||0)+(v[field]||0);
   }
   dst.careerPartial=!!(dst.careerPartial||rec.careerPartial);
  }
@@ -8234,6 +8234,25 @@ function groundTopInsert(bucket,key,row,compare,max=5){
  // Idempotent even when a completion routine is repeated.
  if(list.some(x=>x.fx===row.fx&&x.id===row.id&&x.ix===row.ix))return;
  list.push(row);list.sort(compare);if(list.length>max)list.length=max;
+}
+// Build 223: bounded retired records, independent per category. No extra match cards.
+const GROUND_CAREER_FIELDS=['r','w','c100','c50','ducks','w5','hats','w10'];
+function pruneGroundCareer(g){
+ const entries=Object.entries(g.career||{}), keep=new Map();
+ const retired=id=>!P(id)||P(id).retired;
+ if(!entries.some(([id])=>retired(id)))return;
+ for(const field of GROUND_CAREER_FIELDS){
+  const top=entries.filter(([,v])=>(v[field]||0)>0).sort((a,b)=>b[1][field]-a[1][field]||a[0].localeCompare(b[0])).slice(0,10);
+  for(const [id,v] of top){if(!retired(id))continue;const row=keep.get(id)||{n:v.n};row[field]=v[field];keep.set(id,row);}
+ }
+ for(const [id] of entries)if(retired(id)){if(keep.has(id))g.career[id]=keep.get(id);else delete g.career[id];}
+}
+function recordMatchAchievementTotals(M,bowled){
+ const scope=COMPS[M.comp]?.intl?'i':'d',key=scope+M.fmt;
+ const add=(id,idx)=>{const p=P(id);if(!p)return;const book=p.matchAchievements||(p.matchAchievements={});const a=book[key]||(book[key]=[0,0,0]);a[idx]=(a[idx]||0)+1;};
+ for(const inn of M.innings)for(const b of inn.card||[])if(b.in&&b.out&&b.r===0)add(b.id,0);
+ if(M.fmt==='FC')for(const [id,b] of bowled)if(b.w>=10)add(id,1);
+ for(const m of M.milestones||[])if(m.type==='hat-trick'&&m.playerId)add(m.playerId,2);
 }
 function groundRecordMatch(M){
  if(!game||!M||!M.fxId||!M.result||!M.innings?.length)return;
@@ -8281,16 +8300,12 @@ function groundRecordMatch(M){
    const rec=g.career[bowlerId]||(g.career[bowlerId]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});rec.w+=w;rec.br+=r;rec.balls+=bw.balls;if(w>=5)rec.w5=(rec.w5||0)+1;
   }
  }
- if(M.fmt==='FC')for(const [bid,b] of bowled)groundTopInsert(g,'bowlingMatch',{fx:id,ix:0,year,id:bid,name:b.name,v:b.w,r:b.r},(a,b)=>b.v-a.v||a.r-b.r,3);
+ if(M.fmt==='FC')for(const [bid,b] of bowled){if(b.w>=10&&g.career[bid])g.career[bid].w10=(g.career[bid].w10||0)+1;groundTopInsert(g,'bowlingMatch',{fx:id,ix:0,year,id:bid,name:b.name,v:b.w,r:b.r},(a,b)=>b.v-a.v||a.r-b.r,3);}
  // Count hat-tricks from the match's existing milestone stream; no delivery logs retained.
  for(const m of M.milestones||[]){if(m.type!=='hat-trick'||!m.playerId)continue;const rec=g.career[m.playerId];if(rec)rec.hats=(rec.hats||0)+1;}
- // Active players retain exact counters. Retired players outside every top ten
- // cannot improve their totals, so they can safely be discarded.
- if(Object.keys(g.career).length>180){
-  const entries=Object.entries(g.career),keep=new Set();
-  for(const field of ['r','w','c100','c50','ducks','w5','hats'])entries.filter(x=>(x[1][field]||0)>0).sort((a,b)=>b[1][field]-a[1][field]||a[0].localeCompare(b[0])).slice(0,10).forEach(x=>keep.add(x[0]));
-  for(const [pid] of entries){const p=P(pid);if(!p||!p.retired||keep.has(pid))continue;delete g.career[pid];}
- }
+ // Lifetime counters are independent of the pruned venue ledger.
+ recordMatchAchievementTotals(M,bowled);
+ pruneGroundCareer(g);
  const yrs=Object.keys(game.groundCalibration).sort((a,b)=>+a-+b);for(const y of yrs.slice(0,-30))delete game.groundCalibration[y];
 }
 function groundCalibrationReport(){
@@ -8354,7 +8369,7 @@ function groundRecordsHtml(){
  const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,COMPS[c]?.name||c]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
  return `${controls}${groundRecordOverview(venue)}<div class="mhead">${esc(COMPS[comp]?.name||comp)} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}`:'No records yet for this competition.'}</div>${!g?'':`
  ${seg([['team','Team'],['bat','Batting'],['bowl','Bowling']],tab,'setGroundRecordTab')}
- ${tab==='team'?`${row('Highest innings totals',g.top.totals,label)}${row('Lowest innings totals',validatedGroundLowest(g),label)}${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}`:tab==='bat'?`${careerRows('Most runs','r')}${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most centuries','c100')}${careerRows('Most half-centuries','c50')}${careerRows('Most ducks','ducks')}${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}`:`${careerRows('Most wickets','w')}${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most five-wicket hauls','w5')}${careerRows('Most hat-tricks','hats')}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}`}`}`;
+ ${tab==='team'?`${row('Highest innings totals',g.top.totals,label)}${row('Lowest innings totals',validatedGroundLowest(g),label)}${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}`:tab==='bat'?`${careerRows('Most runs','r')}${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most centuries','c100')}${careerRows('Most half-centuries','c50')}${careerRows('Most ducks','ducks')}${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}`:`${careerRows('Most wickets','w')}${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most five-wicket hauls','w5')}${careerRows('Most hat-tricks','hats')}${g.format==='FC'?careerRows('Most ten-wicket matches','w10'):''}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}`}`}`;
 
 }
 
@@ -8838,6 +8853,7 @@ function runDevelopment() {
       if (game.captain === p.id) game.captain = null;
     }
   });
+  for(const g of Object.values(game.groundRecords||{}))pruneGroundCareer(g);
   rep.up.sort((a, b) => b[1] - a[1]); rep.down.sort((a, b) => a[1] - b[1]);
   game.offseason.dev = rep;
   const mine = rep.retired.filter(r => r.mine).map(r => pname(P(r.id)));
@@ -12542,55 +12558,28 @@ function matchDaySeriesPane(fx){
 // Ducks and ten-wicket matches use the bounded recent match logs, not invented
 // lifetime totals. Hat-tricks use only the milestones retained this season.
 // All computation is display-only and consumes no seeded RNG.
+function setMatchDayPlayerView(v){ui.matchDayPlayerView=v==='career'?'career':'ground';render();}
 function matchDayPlayersPane(fx,fmt,mine,theirs){
- const own=myTeamIn(fx);
+ const own=myTeamIn(fx),intl=!!COMPS[fx.comp].intl;
  const sides=[{id:own,xi:mine},{id:own===fx.home?fx.away:fx.home,xi:theirs}];
- const intl=!!COMPS[fx.comp].intl;
  const entries=sides.flatMap(side=>(side.xi?.order||[]).map(id=>P(id)).filter(Boolean).map(p=>({p,team:side.id})));
+ const view=ui.matchDayPlayerView==='career'?'career':'ground';
+ const venue=canonicalGroundRecordVenue(fx.venue||fx.home),g=game.groundRecords?.[venue+'|'+fx.comp];
  const career=p=>(intl?p.stats?.intl?.[fmt]:p.stats?.career?.[fmt])||{};
- const qualified=entries.filter(({p})=>(Number(career(p).m)||0)>0);
- const recent=p=>(p.log||[]).filter(x=>x[0]===fmt&&Boolean(x[4])===intl);
- const ducks=p=>recent(p).reduce((n,x)=>n+(Array.isArray(x[6])?x[6].filter(v=>String(v)==='0').length:0),0);
- const tenW=p=>fmt==='FC'?recent(p).filter(x=>Number(x[2])>=10).length:0;
- const seasonHats=new Map();
- for(const f of game.season?.fixtures||[]){
-  if(!f.result||COMPS[f.comp]?.fmt!==fmt||!!COMPS[f.comp]?.intl!==intl)continue;
-  const seen=new Set();
-  for(const m of f.result.milestones||[]){
-   if(m.type!=='hat-trick'||m.playerId==null)continue;
-   const id=String(m.playerId),key=id+':'+(m.key||m.innings||'');
-   if(seen.has(key))continue;seen.add(key);
-   seasonHats.set(id,(seasonHats.get(id)||0)+1);
-  }
- }
- const leader=(label,metric,coverage)=>{
-  const candidates=qualified.map(x=>({...x,value:Number(metric(x.p))||0})).filter(x=>x.value>0).sort((a,b)=>b.value-a.value||String(a.p.id).localeCompare(String(b.p.id)));
-  if(!candidates.length)return `<div class="md214-leader"><span>${label}</span><span class="muted xs">No verified record</span></div>`;
-  const best=candidates[0];
-  return `<div class="md214-leader"><span class="md214-leader-title">${label}</span><strong>${best.value.toLocaleString('en-AU')}</strong><span class="md214-leader-name">${esc(pname(best.p))} · ${esc(teamDef(best.team)?.short||best.team)}</span></div>`;
- };
- const fmtLabel=intl?'International career':'Domestic career';
- const rows=[
-  leader('Most fifties',p=>career(p).c50),
-  leader('Most centuries',p=>career(p).c100),
-  leader('Most five-wicket hauls',p=>career(p).w5)
- ].join('');
- const limited=[
-  leader('Ducks · recent innings',ducks),
-  ...(fmt==='FC'?[leader('Ten-wicket matches · recent',tenW)]:[]),
-  leader('Hat-tricks · this season',p=>seasonHats.get(String(p.id))||0)
- ].join('');
- return `<section class="panel"><div class="pb"><div class="mhead">Player achievements</div>
- <div class="xs muted md202-player-intro">Leading players from the two selected XIs. ${fmtLabel} totals for this format.</div>
- <div class="md214-leaders">${rows}</div>
- <div class="mhead" style="margin-top:16px">Other notable performances</div>
- <div class="xs muted md202-player-intro">Ducks and ten-wicket matches cover available recent player logs (up to 15 matches). Hat-tricks cover milestones retained this season. These are not all-time totals.</div>
- <div class="md214-leaders">${limited}</div>
- </div></section>`;
+ const metric=(p,k)=>{if(view==='ground')return g?.career?.[p.id]?.[k]||0;
+  const ix={ducks:0,w10:1,hats:2}[k];return ix===undefined?career(p)[k]||0:p.matchAchievements?.[(intl?'i':'d')+fmt]?.[ix]||0;};
+ const leader=(label,k)=>{const best=entries.map(x=>({...x,value:Number(metric(x.p,k))||0})).filter(x=>x.value>0).sort((a,b)=>b.value-a.value||String(a.p.id).localeCompare(String(b.p.id)))[0];
+  if(!best)return `<div class="md214-leader"><span>${label}</span><span class="muted xs">No record yet</span></div>`;
+  return `<div class="md214-leader"><span class="md214-leader-title">${label}</span><strong>${best.value.toLocaleString('en-AU')}</strong><span class="md214-leader-name">${esc(pname(best.p))} · ${esc(teamDef(best.team)?.short||best.team)}</span></div>`;};
+ const fields=[['Most runs','r'],['Most half-centuries','c50'],['Most centuries','c100'],['Most wickets','w'],['Most five-wicket hauls','w5'],['Most ducks','ducks'],['Most hat-tricks','hats']];
+ if(fmt==='FC')fields.push(['Most ten-wicket matches','w10']);
+ return `<section class="panel"><div class="pb"><div class="mhead">Player achievements</div>${seg([['ground','At this ground'],['career','Career']],view,'setMatchDayPlayerView')}
+ <div class="xs muted md202-player-intro">${view==='ground'?'Leading players from the selected XIs at this ground.':(intl?'International':'Domestic')+' career leaders from the selected XIs in this format.'}</div>
+ <div class="md214-leaders">${fields.map(([l,k])=>leader(l,k)).join('')}</div></div></section>`;
 }
 function renderMatchday() {
   const fx=fixtureById(game.pendingFx);if(!fx)return '';
-  if(ui.matchDayFixture!==fx.id){ui.matchDayFixture=fx.id;ui.matchDayTab='match';ui.matchDayHistoryComp=fx.comp;}
+  if(ui.matchDayFixture!==fx.id){ui.matchDayFixture=fx.id;ui.matchDayTab='match';ui.matchDayHistoryComp=fx.comp;ui.matchDayPlayerView='ground';}
   const fmt=COMPS[fx.comp].fmt,me=myTeamIn(fx),opp=me===fx.home?fx.away:fx.home,v=teamDef(fx.venue||fx.home);
   const mine=selectXI(me,fmt),theirs=selectXI(opp,fmt),pre=previewConditions(fx);
   const xi=s=>`<table class="tbl clean"><tbody>${s.order.map((id,i)=>{const p=P(id);return `<tr class="tap" onclick="showPlayer('${id}')"><td class="l"><span class="dim xs" style="display:inline-block;width:16px">${i+1}</span>${natTag(p)} ${esc(pshort(p))} ${cricketRoleIcon(p)}${id===s.captain?' <span class="dim xs">(c)</span>':''}${id===s.keeper?' <span class="dim xs">wk</span>':''}</td><td>${overall(p,fmt)}</td></tr>`;}).join('')}</tbody></table>`;
