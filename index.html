@@ -1362,6 +1362,21 @@ body.live-mode .actbar{display:none}
 .md-player-top{align-items:center}.md-player-rating{border:1px solid var(--line2);border-radius:7px;padding:5px 7px;color:var(--muted);font-size:11px;font-weight:700;white-space:nowrap}
 .md-player-stats{display:grid;gap:8px}.md-player-stats>div{display:flex;flex-wrap:wrap;gap:4px 9px;align-items:baseline;justify-content:space-between}.md-player-stats strong{font-size:13px}.md-player-stats span{font-size:12px;color:var(--muted)}
 .md-player-fact{border-top:1px solid var(--line2);padding-top:7px;font-size:12px;color:var(--accent)}
+
+/* Build 194: stacked ground and competition controls keep long stadium names legible. */
+.ground-record-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:4px 0 12px}
+.ground-record-field{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--muted);font-size:var(--fs-xs);font-weight:700}
+.ground-record-field select{width:100%;min-width:0;min-height:44px;color:var(--text);font-size:var(--fs-s)}
+.ground-record-summary{margin:0 0 12px;line-height:1.45;overflow-wrap:anywhere}
+@media(max-width:520px){.ground-record-controls{grid-template-columns:minmax(0,1fr)}.ground-record-field select{font-size:16px}}
+
+/* Build 195: identical ground overview in League and International records. */
+.ground-overview{margin:10px 0 16px}
+.ground-overview-info{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.ground-overview-info>div{min-width:0;background:var(--surface2,#14283a);border:1px solid var(--line2);border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:5px}
+.ground-overview-info span{font-size:11px}.ground-overview-info strong{font-size:13px;overflow-wrap:anywhere}
+.ground-overview-facts p{font-size:13px;line-height:1.5;margin:6px 0}
+@media(max-width:520px){.ground-overview-info{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -1420,7 +1435,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.116 Build 193', title: 'Distinctive Stadium Visual Identity', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.118 Build 195', title: 'Standard Ground Overview and Records', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -7987,16 +8002,106 @@ function recordCompetitionCalibrationSnapshot() {
 }
 
 // Build 188: ground measurements are kept by season and format, with no per-ball save objects.
+// Build 194: one record identity per physical ground, regardless of whether the
+// fixture came from a state side, an international tour or an older name-based save.
+// Fixtures and existing results are deliberately not rewritten.
+const GROUND_RECORD_ALIASES={
+ VIC:'GND_AUS_0',NSW:'GND_AUS_1',SA:'GND_AUS_2',QLD:'GND_AUS_3',WA:'GND_AUS_4',TAS:'GND_AUS_5',
+ 'melbourne cricket ground':'GND_AUS_0','sydney cricket ground':'GND_AUS_1',
+ 'adelaide oval':'GND_AUS_2','the gabba':'GND_AUS_3','gabba':'GND_AUS_3',
+ 'perth stadium':'GND_AUS_4','optus stadium':'GND_AUS_4',
+ 'bellerive oval':'GND_AUS_5','blundstone arena':'GND_AUS_5',
+ 'manuka oval':'GND_AUS_6','kardinia park':'GND_AUS_7','junction oval':'GND_AUS_8',
+ "lord's":'GND_ENG_0','lords':'GND_ENG_0','mumbai':'GND_IND_1',
+ 'johannesburg':'GND_SA_0','wellington':'GND_NZ_1','lahore':'GND_PAK_0',
+ 'colombo':'GND_SL_0','barbados':'GND_WI_0', 'sharjah':'GND_AFG_0',
+ 'dhaka':'GND_BAN_0','dublin':'GND_IRE_0','harare':'GND_ZIM_0'
+};
+function canonicalGroundRecordVenue(id){
+ const raw=String(id??'').trim();if(!raw)return raw;
+ if(GROUND_RECORD_ALIASES[raw])return GROUND_RECORD_ALIASES[raw];
+ const norm=raw.toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
+ if(GROUND_RECORD_ALIASES[norm])return GROUND_RECORD_ALIASES[norm];
+ // Registered world venue names have stable IDs. Match the complete name first;
+ // stripping a trailing city is a fallback, never a fuzzy match.
+ for(const [country,names]of Object.entries(WORLD_GROUNDS))for(let i=0;i<names.length;i++){
+  const full=names[i].toLowerCase().replace(/[’‘]/g,"'");
+  if(norm===full||norm===full.replace(/, [^,]+$/,''))return 'GND_'+country+'_'+i;
+ }
+ return raw;
+}
+function groundRecordName(id){
+ const key=canonicalGroundRecordVenue(id);
+ if(key==='GND_AUS_8')return 'Junction Oval';
+ const t=worldGroundDef(key);
+ return t?t.ground.replace(/, [^,]+$/,''):groundDisplay(key);
+}
+function mergeGroundRecordLists(target,source){
+ target.top=target.top||{};
+ for(const [field,items]of Object.entries(source.top||{})){
+  const a=target.top[field]||(target.top[field]=[]);
+  for(const item of items||[]){
+   if(!a.some(x=>x.fx===item.fx&&x.ix===item.ix&&x.id===item.id&&x.v===item.v))a.push(item);
+  }
+  const asc=field==='low'||field==='fast100';
+  a.sort((x,y)=>asc?(x.v-y.v):(y.v-x.v)||((x.r||0)-(y.r||0)));
+  a.length=Math.min(a.length,['aggregate','chases','bowlingMatch','fast100'].includes(field)?3:5);
+ }
+}
+function normaliseGroundRecordHistory(){
+ if(!game)return;
+ const old=game.groundRecords||{},merged={};let changed=false;
+ for(const [oldKey,rec]of Object.entries(old)){
+  if(!rec||typeof rec!=='object')continue;
+  const venue=canonicalGroundRecordVenue(rec.venue||oldKey.split('|')[0]);
+  const comp=rec.comp||oldKey.split('|').slice(1).join('|');
+  const key=venue+'|'+comp;
+  if(key!==oldKey)changed=true;
+  if(!merged[key]){merged[key]={...rec,venue,comp,name:groundRecordName(venue)};continue;}
+  changed=true;const dst=merged[key];
+  dst.since=Math.min(dst.since??Infinity,rec.since??Infinity);
+  for(const field of ['matches','firstRuns','firstInnings'])dst[field]=(dst[field]||0)+(rec[field]||0);
+  dst.results=dst.results||{};
+  for(const field of ['wins','draws','ties','noResults'])dst.results[field]=(dst.results[field]||0)+(rec.results?.[field]||0);
+  mergeGroundRecordLists(dst,rec);
+  dst.career=dst.career||{};
+  for(const [id,v]of Object.entries(rec.career||{})){
+   if(!dst.career[id]){dst.career[id]={...v};continue;}
+   const d=dst.career[id];if(!d.n&&v.n)d.n=v.n;
+   for(const field of ['r','i','o','w','br','balls','c100'])d[field]=(d[field]||0)+(v[field]||0);
+  }
+  dst.careerPartial=!!(dst.careerPartial||rec.careerPartial);
+ }
+ if(changed)game.groundRecords=merged;
+ const cal=game.groundCalibration||{};
+ for(const year of Object.values(cal)){
+  if(!year||typeof year!=='object')continue;
+  const normalized={};let touched=false;
+  for(const [key,rec]of Object.entries(year)){
+   if(!rec||typeof rec!=='object')continue;
+   const venue=canonicalGroundRecordVenue(rec.venue||key.split('|')[0]);
+   const fmt=rec.format||key.split('|').slice(1).join('|');const id=venue+'|'+fmt;
+   if(id!==key)touched=true;
+   if(!normalized[id]){normalized[id]={...rec,venue,name:groundRecordName(venue)};continue;}
+   touched=true;
+   const dst=normalized[id];
+   for(const field of ['matches','firstInnings','firstRuns','runs','wickets','balls','innings','fours','sixes','allOut','high500','low100','draws','ties','noResults','chaseWins','chaseAttempts','dayNight'])dst[field]=(dst[field]||0)+(rec[field]||0);
+  }
+  if(touched){for(const key of Object.keys(year))delete year[key];Object.assign(year,normalized);}
+ }
+}
 function groundSeasonBucket(venue,fmt){
+ venue=canonicalGroundRecordVenue(venue);
  if(!game.groundCalibration)game.groundCalibration={};
  const y=String(game.year),year=game.groundCalibration[y]||(game.groundCalibration[y]={});
  const k=venue+'|'+fmt;
- return year[k]||(year[k]={venue,name:groundDisplay(venue),format:fmt,year:game.year,matches:0,firstInnings:0,firstRuns:0,runs:0,wickets:0,balls:0,innings:0,fours:0,sixes:0,allOut:0,high500:0,low100:0,draws:0,ties:0,noResults:0,chaseWins:0,chaseAttempts:0,dayNight:0});
+ return year[k]||(year[k]={venue,name:groundRecordName(venue),format:fmt,year:game.year,matches:0,firstInnings:0,firstRuns:0,runs:0,wickets:0,balls:0,innings:0,fours:0,sixes:0,allOut:0,high500:0,low100:0,draws:0,ties:0,noResults:0,chaseWins:0,chaseAttempts:0,dayNight:0});
 }
 function groundRecordBucket(venue,comp){
+ venue=canonicalGroundRecordVenue(venue);normaliseGroundRecordHistory();
  if(!game.groundRecords)game.groundRecords={};
  const k=venue+'|'+comp;
- return game.groundRecords[k]||(game.groundRecords[k]={venue,name:groundDisplay(venue),comp,format:COMPS[comp]?.fmt||'FC',since:game.year,matches:0,results:{wins:0,draws:0,ties:0,noResults:0},firstRuns:0,firstInnings:0,top:{totals:[],low:[],bat:[],bowl:[],chases:[],aggregate:[],bowlingMatch:[],fast100:[]},career:{}});
+ return game.groundRecords[k]||(game.groundRecords[k]={venue,name:groundRecordName(venue),comp,format:COMPS[comp]?.fmt||'FC',since:game.year,matches:0,results:{wins:0,draws:0,ties:0,noResults:0},firstRuns:0,firstInnings:0,top:{totals:[],low:[],bat:[],bowl:[],chases:[],aggregate:[],bowlingMatch:[],fast100:[]},career:{}});
 }
 function groundTopInsert(bucket,key,row,compare,max=5){
  const list=bucket.top[key]||(bucket.top[key]=[]);
@@ -8057,29 +8162,56 @@ function groundCalibrationReport(){
   runsPerOver:b.balls?+(b.runs*6/b.balls).toFixed(2):null,sixShare:b.fours+b.sixes?+(100*b.sixes/(b.fours+b.sixes)).toFixed(1):null});
  return out.sort((a,b)=>a.year-b.year||a.name.localeCompare(b.name));
 }
+// Build 195: Standard venue overview for both League and International ground records.
+// Reuses the Match Day stadium renderer. It does not roll match conditions or change saves.
+function groundRecordOverview(venue){
+ const id=canonicalGroundRecordVenue(venue),name=groundRecordName(id);
+ const world=worldGroundDef(id),full=world?.ground||'';
+ const city=full.includes(',')?full.split(',').slice(1).join(',').trim():(id==='GND_AUS_8'?'Melbourne, Australia':'');
+ const capacity=matchDayVenueCapacity(id);
+ const profile=groundProfile(id);
+ const art=matchDayStadiumArt(id);
+ const facts=MATCHDAY_GROUND_FACTS[id]||[];
+ const boundary=profile?`${profile.straight==='long'?'Long':profile.straight==='short'?'Short':'Standard'} straight, ${profile.square==='long'?'long':profile.square==='short'?'short':'standard'} square boundaries`:'';
+ const type=art.style==='mega'?'Large stadium bowl':art.style==='heritage'?'Traditional grandstands':art.style==='modern'?'Modern stadium':art.style==='scenic'?'Scenic cricket ground':art.style==='open'?'Open cricket ground':'Compact cricket stadium';
+ const visual=matchDayGroundSvg({venue:id,home:id,dayNight:false},{cond:{days:[{sky:'sunny'}]}});
+ return `<section class="panel ground-overview"><div class="pb">
+   <div class="mhead">Ground overview</div>
+   <div class="md-stadium-wrap">${visual}<div class="md-stadium-caption"><strong>${esc(name)}</strong><span>${esc(city||type)}</span></div></div>
+   <div class="ground-overview-info">
+    <div><span class="muted">Location</span><strong>${esc(city||'Not available')}</strong></div>
+    <div><span class="muted">Capacity</span><strong>${capacity||'Not available'}</strong></div>
+    <div><span class="muted">Ground style</span><strong>${esc(type)}</strong></div>
+   </div>
+   <div class="mhead">Ground facts</div><div class="ground-overview-facts">${facts.length?facts.map(x=>`<p>${esc(x)}</p>`).join(''):'<p class="muted">No additional ground facts available.</p>'}</div>
+   ${boundary?`<div class="mhead">Boundary profile</div><div class="xs muted">${esc(boundary)}. Indicative game profile, not measured boundary lengths.</div>`:''}
+ </div></section>`;
+}
 function groundRecordsHtml(){
+ normaliseGroundRecordHistory();
  const values=Object.values(game?.groundRecords||{});
- if(!values.length)return '<div class="pb s muted">Ground records begin with matches completed after Build 189. Earlier results are not invented.</div>';
- const venues=[...new Map(values.map(x=>[x.venue,x.name])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+ 
+ const base=['GND_AUS_0','GND_AUS_1','GND_AUS_2','GND_AUS_3','GND_AUS_4','GND_AUS_5','GND_AUS_6','GND_AUS_8'];
+ const venues=[...new Set([...base,...values.map(x=>x.venue)])].map(id=>[id,groundRecordName(id)]).sort((a,b)=>a[1].localeCompare(b[1]));
  const venue=venues.some(x=>x[0]===ui.groundVenue)?ui.groundVenue:venues[0][0];
- const comps=values.filter(x=>x.venue===venue).map(x=>x.comp);
+ const comps=[...new Set(values.filter(x=>x.venue===venue).map(x=>x.comp))];
+ if(!comps.length)comps.push('SHIELD','ODC','T20C','TEST','ODI','T20I');
  const comp=comps.includes(ui.groundComp)?ui.groundComp:comps[0];
  const g=values.find(x=>x.venue===venue&&x.comp===comp);
- const row=(title,entries,render)=>`<div class="mhead">${title}</div>`+(entries?.length?entries.map((x,i)=>`<div class="kv"><span>${i+1}. ${render(x)}</span><b>${x.v.toLocaleString('en-AU')}${title==='Best bowling figures'?'/'+x.r:''}</b></div>`).join(''):'<div class="pb xs muted">Not recorded yet</div>');
- const career=Object.entries(g.career||{}).map(([id,v])=>({id,...v}));
+ const row=(title,entries,render)=>`<div class="mhead">${title}</div>`+(entries?.length?entries.map((x,i)=>`<div class="kv"><span>${i+1}. ${render(x)}</span><b>${x.v.toLocaleString('en-AU')}${title==='Best bowling figures'?'/'+x.r:''}</b></div>`).join(''):'<div class="pb xs muted">No records yet</div>');
+ const career=Object.entries(g?.career||{}).map(([id,v])=>({id,...v}));
  const cr=career.slice().sort((a,b)=>b.r-a.r).slice(0,5),cw=career.slice().sort((a,b)=>b.w-a.w).slice(0,5);
- const identity=groundProfile(venue);
  const label=(x)=>`${esc(x.name||teamName(x.team)||'Team')} · ${x.year} ${x.opp?'v '+esc(teamName(x.opp)):''}`;
- return `<div class="tool-row">${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}${sel(comps.map(c=>[c,COMPS[c]?.short||c]),comp,'ui.groundComp=this.value;render()')}</div>
- <div class="note" style="margin-top:8px">${esc(g.name)} · ${esc(COMPS[comp]?.name||comp)} · ${g.matches} matches recorded since ${g.since}. ${identity?esc(identity.note)+'. ':''}Older seasons are not reconstructed.</div>
+ const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,COMPS[c]?.name||c]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
+ return `${controls}${groundRecordOverview(venue)}<div class="mhead">${esc(COMPS[comp]?.name||comp)} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}`:'No records yet for this competition.'}</div>${!g?'':`
  ${row('Highest team totals',g.top.totals,label)}${row('Lowest all-out totals',g.top.low,label)}
  ${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year} ${x.no?'not out':''}`)}
  ${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}
  ${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}
  ${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}
- <div class="mhead">Most career runs at this ground</div>${cr.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.r)}</b></div>`).join('')||'<div class="pb xs muted">No entries</div>'}
- <div class="mhead">Most career wickets at this ground</div>${cw.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.w)}</b></div>`).join('')||'<div class="pb xs muted">No entries</div>'}
- <div class="pb xs muted">Career-at-ground accumulators may be capped in unusually large saves; affected grounds are labelled internally. Only records achieved in this career are shown.</div>`;
+ <div class="mhead">Most career runs at this ground</div>${cr.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.r)}</b></div>`).join('')||'<div class="pb xs muted">No records yet</div>'}
+ <div class="mhead">Most career wickets at this ground</div>${cw.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.w)}</b></div>`).join('')||'<div class="pb xs muted">No records yet</div>'}
+ ${g.careerPartial?'<div class="pb xs muted">Some older player totals are unavailable.</div>':''}`}`;
 }
 
 // Build 186: persistent, compact match diagnostics. Unlike scorecards this ledger
@@ -11641,6 +11773,9 @@ function setMatchDayTab(tab){
  ui.matchDayTab=tab;render();
 }
 const MATCHDAY_GROUND_FACTS={
+ 'GND_AUS_1':['The SCG has a mix of heritage and modern grandstands.'],
+ 'GND_AUS_0':['The MCG is one of Australia’s largest sporting venues.'],
+ 'GND_ENG_0':['Lord’s is home to the Marylebone Cricket Club and its historic pavilion.'],
  'GND_AUS_6':['Manuka Oval hosts international limited-overs cricket and floodlit matches.'],
  'GND_AUS_2':['Adelaide Oval uses drop-in pitches, introduced in 2013.','Adelaide Oval hosts day/night Test cricket.'],
  'SA':['Adelaide Oval uses drop-in pitches, introduced in 2013.','Adelaide Oval hosts day/night Test cricket.'],
@@ -11654,6 +11789,9 @@ const MATCHDAY_GROUND_FACTS={
 // ICC, Austadiums and published venue information; not used by simulation.
 const MATCHDAY_VENUE_CAPACITY={
  GND_AUS_0:100024,VIC:100024,
+ GND_AUS_1:48000,NSW:48000,
+ GND_AUS_4:60000,WA:60000,
+ GND_ENG_0:31144,
  GND_AUS_2:53500,SA:53500,
  GND_AUS_3:42000,QLD:42000,
  GND_AUS_5:19500,TAS:19500,
