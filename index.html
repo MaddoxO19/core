@@ -1435,7 +1435,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.118 Build 195', title: 'Standard Ground Overview and Records', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.120 Build 197', title: 'Verified Venue Assignment for Every Fixture', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2066,6 +2066,8 @@ function buildSeason(year) {
   addGlobalTournamentFixtures(year, fixtures);
   fixtures.sort((a, b) => a.day - b.day);
   assignVenueSeason190(fixtures,year);
+  const groundCheck=assignPhysicalGrounds(fixtures);
+  if(groundCheck.unresolved.length)throw new Error('Unassigned grounds in season: '+groundCheck.unresolved.join(', '));
   return { year, label: year + '–' + String(year + 1).slice(2), fixtures, standings, windows, worldTours, venueRulesBuild:190, champions: {}, userWins: 0, userLosses: 0 };
 }
 function seasonEndDay() { return Math.max(...game.season.fixtures.map(f => f.day)) + 4; }
@@ -2471,6 +2473,7 @@ function tacticsFor(M, teamId) {
   return (M.brief[teamId] = coachBrief(M, teamId));
 }
 function createMatch(fx) {
+  assertPhysicalGroundForMatch(fx); // B197: every newly started match has a named ground.
   // Fixtures introduced after the season is built inherit its venue rules.
   // Legacy careers without this season marker are not silently changed.
   if(game?.season?.venueRulesBuild===190 && fx.venueModel==null){fx.venueModel=190;fx.dayNight=dayNightForFixture(fx);}
@@ -3515,6 +3518,7 @@ function rollSky(day, v) {
 function oversPerDayFor(comp) { return comp === 'TEST' ? 90 : FORMATS.FC.oversPerDay; }
 function dayOpd(M) { return (M.cond && M.cond.opd) || FORMATS.FC.oversPerDay; }
 function previewConditions(fx) {
+  assertPhysicalGroundForMatch(fx); // B197: resolve the ground before rolling conditions.
   if(game?.season?.venueRulesBuild===190 && fx.venueModel==null){fx.venueModel=190;fx.dayNight=dayNightForFixture(fx);}
   // Upgrade a forecast rolled before v0.7.2 (no opd) for a match not yet started.
   if (fx.pre && fx.pre.cond && COMPS[fx.comp].fmt === 'FC' && !fx.pre.cond.opd && !fx.result) {
@@ -3804,6 +3808,7 @@ function migrateGame(g) {
   if (g.season && g.season.fixtures && g.season.fixtures.some(f=>f.comp==='WC')) repairWorldCupSchedule(g);
   if (g.season && g.season.fixtures && g.season.fixtures.some(f=>f.event==='ODIWC')) repairODIWorldCupSchedule(g);
   upgradeTournamentGrounds(g); // B152: pending fixtures only; never modify played results.
+  assignPhysicalGrounds(g.season?.fixtures,true,g.day,g.live?.fxId); // B197: repair pending fixture venue codes only.
   reconcileWorldCupDuty(g); // B133: restore national call-ups released too early by older builds.
   game = prev;
   g.plans = g.plans || {};
@@ -4078,7 +4083,7 @@ function intlDef(id) {
   if (!id) return null;
   const nat = id === 'AUS' ? 'AUS' : id.startsWith('X_') ? id.slice(2) : null;
   if (!nat || !NATIONS[nat]) return null;
-  const v = INTL_VENUES[nat] || { ground: 'International', pace: 1, spin: 1, bat: 1 };
+  const v = INTL_VENUES[nat] || { ground: WORLD_GROUNDS[nat]?.[0]||NATIONS[nat], pace: 1, spin: 1, bat: 1 };
   return { id, short: nat, name: NATIONS[nat], nick: NATIONS[nat], ground: v.ground, color: INTL_COLORS[nat] || '#888', pace: v.pace, spin: v.spin, bat: v.bat, pitch: '', intl: true };
 }
 function teamNat(teamId) { return teamId && teamId.startsWith('X_') ? teamId.slice(2) : 'AUS'; }
@@ -4479,7 +4484,15 @@ const WORLD_GROUNDS = {
   BAN: ['Sher-e-Bangla National Cricket Stadium, Mirpur','Zahur Ahmed Chowdhury Stadium, Chattogram','Sylhet International Cricket Stadium, Sylhet','Khan Shaheb Osman Ali Stadium, Fatullah'],
   IRE: ['Malahide Cricket Club Ground, Dublin','Stormont, Belfast','Bready Cricket Club Ground, Magheramason'],
   ZIM: ['Harare Sports Club, Harare','Queens Sports Club, Bulawayo'],
-  AFG: ['Sharjah Cricket Stadium, Sharjah','Sheikh Zayed Cricket Stadium, Abu Dhabi','Greater Noida Sports Complex, Greater Noida']
+  AFG: ['Sharjah Cricket Stadium, Sharjah','Sheikh Zayed Cricket Stadium, Abu Dhabi','Greater Noida Sports Complex, Greater Noida'],
+  SCO: ['The Grange Club, Edinburgh'],
+  NED: ['VRA Cricket Ground, Amstelveen'],
+  NEP: ['Tribhuvan University International Cricket Ground, Kirtipur'],
+  USA: ['Grand Prairie Stadium, Texas'],
+  CAN: ['Maple Leaf Cricket Club Ground, King City'],
+  NAM: ['Wanderers Cricket Ground, Windhoek'],
+  OMA: ['Al Amerat Cricket Ground, Al Amerat'],
+  UAE: ['Dubai International Cricket Stadium, Dubai']
 };
 function worldGroundDef(id) {
   const m = /^GND_([A-Z]+)_(\d+)$/.exec(id||'');
@@ -4512,6 +4525,50 @@ function fixtureGround(f,year) {
   const stage=f.stage||'';
   const index=Number(String(f.id||'').match(/(\d+)$/)?.[1]||0);
   return tournamentGround(event,year,stage,index);
+}
+// Build 197: fixtures must carry a named physical stadium ID before match start.
+// This does not consume the seeded match RNG and never changes an already played game.
+function fixtureVenueId(f){
+ if(!f)return null;
+ const current=String(f.venue||'').trim();
+ if(worldGroundDef(current))return current;
+ const named=canonicalGroundRecordVenue(current);
+ if(worldGroundDef(named))return named;
+ // A legacy national home code is a competition scheduling choice, not a venue.
+ const home=String(f.home||'');
+ const nat=home==='AUS'?'AUS':home.startsWith('X_')?home.slice(2):null;
+ if(nat&&WORLD_GROUNDS[nat]?.length){
+  // Older international fixtures use the first established host ground. Preserve
+  // deterministic scheduling without altering their outcomes or RNG state.
+  return `GND_${nat}_0`;
+ }
+ if(['VIC','NSW','SA','QLD','WA','TAS'].includes(home))return canonicalGroundRecordVenue(home);
+ // The World Test Championship final is scheduled in England.
+ if(f.stage==='wtcfinal')return 'GND_ENG_0';
+ // Domestic knockout placeholders receive a provisional real ground. Once the
+ // finalists are known the match is assigned to the higher seed's home ground.
+ if(COMP_ORDER.includes(f.comp)&&f.stage!=='league')return 'GND_AUS_0';
+ // For neutral tournament games without resolved teams, use the tournament host.
+ const event=f.event||(f.comp==='WC'?'T20WC':null);
+ if(['ODIWC','T20WC','CT'].includes(event))return fixtureGround(f,Number(String(f.id||'').slice(0,4))||2026);
+ return null;
+}
+function assignPhysicalGrounds(fixtures,onlyPending=false,day=-Infinity,liveId=null){
+ let assigned=0,unresolved=[];
+ for(const f of fixtures||[]){
+  if(onlyPending&&(f.result||f.id===liveId||f.day<day))continue;
+  const target=fixtureVenueId(f);
+  if(!target){unresolved.push(String(f.id));continue;}
+  if(f.venue!==target){f.venue=target;assigned++;}
+ }
+ return {assigned,unresolved};
+}
+function assertPhysicalGroundForMatch(f){
+ if(!f||f.result)return true;
+ const id=fixtureVenueId(f);
+ if(!id||!worldGroundDef(id))throw new Error(`No physical ground for match ${f.id}`);
+ if(f.venue!==id)f.venue=id;
+ return true;
 }
 // Preserve existing results, in-progress matches and historical scorecards.
 // Pending tournament fixtures from older builds receive the full ground allocation.
@@ -4552,7 +4609,7 @@ const GROUND_IDENTITIES = {
  GND_NZ_0:{lean:'standard',wear:1,straight:'short',square:'standard',note:'Eden Park: short straight boundary (indicative)'}
 };
 function groundProfile(id){return GROUND_IDENTITIES[id]||null;}
-function groundDisplay(id){return teamDef(id)?.ground||String(id||'Unknown ground');}
+function groundDisplay(id){const v=String(id||'');if(/^X_[A-Z]+$/.test(v)&&typeof LEGACY_INTL_HOME_GROUNDS!=='undefined'){const known=LEGACY_INTL_HOME_GROUNDS[v.slice(2)];if(known)return worldGroundDef(known)?.ground||String(v);return `${NATIONS[v.slice(2)]||v.slice(2)} home ground`;}return teamDef(id)?.ground||String(id||'Unknown ground');}
 function groundIsNewModel(M){return !!(M?.venueModel===190);}
 function dayNightForFixture(f){
  if(!f||!f.home||!f.away)return false;
@@ -7105,6 +7162,11 @@ function updateFinals(comp) {
     fin.home = lad[0]; fin.away = lad[1];
     addNews(COMPS[comp].short, `${COMPS[comp].name} final set`, `${teamName(lad[0])} host ${teamName(lad[1])}. A draw or tie hands the title to the home side.`);
   }
+  // B197: knockout matches have named home grounds once participants are confirmed.
+  for(const f of fxs.filter(f=>f.stage!=='league'&&f.home&&!f.result)) {
+    const chosen=canonicalGroundRecordVenue(f.home);
+    if(worldGroundDef(chosen))f.venue=chosen;
+  }
   if (fin.result && !game.season.champions[comp]) {
     const w = fin.result.winner;
     game.season.champions[comp] = w;
@@ -8017,8 +8079,21 @@ const GROUND_RECORD_ALIASES={
  'colombo':'GND_SL_0','barbados':'GND_WI_0', 'sharjah':'GND_AFG_0',
  'dhaka':'GND_BAN_0','dublin':'GND_IRE_0','harare':'GND_ZIM_0'
 };
+// Build 196: older bilateral fixtures used a national code as their ground.
+// INTL_VENUES specifies one historical home location for these fixtures. Resolve
+// only those known codes; do not invent a physical ground for other locations.
+const LEGACY_INTL_HOME_GROUNDS={
+ IND:'GND_IND_1',ENG:'GND_ENG_0',SA:'GND_SA_0',NZ:'GND_NZ_1',
+ PAK:'GND_PAK_0',SL:'GND_SL_0',WI:'GND_WI_0',AFG:'GND_AFG_0',
+ BAN:'GND_BAN_0',IRE:'GND_IRE_0',ZIM:'GND_ZIM_0'
+};
 function canonicalGroundRecordVenue(id){
  const raw=String(id??'').trim();if(!raw)return raw;
+ const national=/^X_([A-Z]+)$/.exec(raw);
+ if(national&&WORLD_GROUNDS[national[1]]?.length)
+  return LEGACY_INTL_HOME_GROUNDS[national[1]]||`GND_${national[1]}_0`;
+ if(raw==='AUS')return 'GND_AUS_0';
+ if(/^X_[A-Z]+$/.test(raw)&&LEGACY_INTL_HOME_GROUNDS[raw.slice(2)])return LEGACY_INTL_HOME_GROUNDS[raw.slice(2)];
  if(GROUND_RECORD_ALIASES[raw])return GROUND_RECORD_ALIASES[raw];
  const norm=raw.toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
  if(GROUND_RECORD_ALIASES[norm])return GROUND_RECORD_ALIASES[norm];
@@ -8033,8 +8108,9 @@ function canonicalGroundRecordVenue(id){
 function groundRecordName(id){
  const key=canonicalGroundRecordVenue(id);
  if(key==='GND_AUS_8')return 'Junction Oval';
+ if(key.toLowerCase()==='international')return 'Historical match (ground not recorded)';
  const t=worldGroundDef(key);
- return t?t.ground.replace(/, [^,]+$/,''):groundDisplay(key);
+ return t?t.ground.replace(/, [^,]+$/,''):(/^X_[A-Z]+$/.test(key)?`${NATIONS[key.slice(2)]||key.slice(2)} (venue unspecified)`:groundDisplay(key));
 }
 function mergeGroundRecordLists(target,source){
  target.top=target.top||{};
@@ -8071,6 +8147,12 @@ function normaliseGroundRecordHistory(){
    for(const field of ['r','i','o','w','br','balls','c100'])d[field]=(d[field]||0)+(v[field]||0);
   }
   dst.careerPartial=!!(dst.careerPartial||rec.careerPartial);
+ }
+ // Remove previously saved low-total entries that cannot be verified as all out.
+ for(const rec of Object.values(merged)){
+  if(!rec.top?.low)continue;
+  const verified=validatedGroundLowest(rec);
+  if(verified.length!==rec.top.low.length){rec.top.low=verified;changed=true;}
  }
  if(changed)game.groundRecords=merged;
  const cal=game.groundCalibration||{};
@@ -8130,8 +8212,12 @@ function groundRecordMatch(M){
   if(rn>=500)c.high500++;
   const base={fx:id,ix,year,team:inn.bat,opp:inn.bowl};
   groundTopInsert(g,'totals',{...base,v:rn,w:wk},(a,b)=>b.v-a.v);
-  if(wk>=10&&!M.overs)groundTopInsert(g,'low',{...base,v:rn},(a,b)=>a.v-b.v);
-  else if(wk>=10&&M.overs>=FORMATS[M.fmt].overs&&!M.cond?.days?.[0]?.lost)groundTopInsert(g,'low',{...base,v:rn},(a,b)=>a.v-b.v);
+  // Lowest totals mean all ten wickets lost, with full scheduled overs available
+  // in limited-overs matches. No declared or weather-shortened innings qualify.
+  const fullOvers=!(M.overs>0)||M.overs>=FORMATS[M.fmt].overs;
+  const weatherReduced=M.fmt!=='FC'&&!!M.cond?.days?.some(d=>Number(d.lost)>0);
+  if(wk===10&&(M.fmt==='FC'||(fullOvers&&!weatherReduced&&!M.result?.noResult)))
+   groundTopInsert(g,'low',{...base,v:rn,w:10},(a,b)=>a.v-b.v);
   if(inn.target&&M.result.winner===inn.bat&&inn.runs>=inn.target){c.chaseWins++;groundTopInsert(g,'chases',{...base,v:rn,target:inn.target},(a,b)=>b.v-a.v,3);}
   if(inn.target&&M.fmt!=='FC')c.chaseAttempts++;
   for(const b of inn.card||[]){if(!b?.in)continue;
@@ -8162,29 +8248,40 @@ function groundCalibrationReport(){
   runsPerOver:b.balls?+(b.runs*6/b.balls).toFixed(2):null,sixShare:b.fours+b.sixes?+(100*b.sixes/(b.fours+b.sixes)).toFixed(1):null});
  return out.sort((a,b)=>a.year-b.year||a.name.localeCompare(b.name));
 }
-// Build 195: Standard venue overview for both League and International ground records.
-// Reuses the Match Day stadium renderer. It does not roll match conditions or change saves.
-function groundRecordOverview(venue){
- const id=canonicalGroundRecordVenue(venue),name=groundRecordName(id);
- const world=worldGroundDef(id),full=world?.ground||'';
- const city=full.includes(',')?full.split(',').slice(1).join(',').trim():(id==='GND_AUS_8'?'Melbourne, Australia':'');
- const capacity=matchDayVenueCapacity(id);
- const profile=groundProfile(id);
- const art=matchDayStadiumArt(id);
+// Build 196: Match Day and the record book read the same ground facts,
+// capacity and identity. No simulation conditions are computed here.
+function groundSharedInfo(venue){
+ const id=canonicalGroundRecordVenue(venue),world=worldGroundDef(id),name=groundRecordName(id);
+ const full=world?.ground||'',city=full.includes(',')?full.split(',').slice(1).join(',').trim():(id==='GND_AUS_8'?'Melbourne, Australia':'');
+ const art=matchDayStadiumArt(id),profile=groundProfile(id),capacity=matchDayVenueCapacity(id);
  const facts=MATCHDAY_GROUND_FACTS[id]||[];
  const boundary=profile?`${profile.straight==='long'?'Long':profile.straight==='short'?'Short':'Standard'} straight, ${profile.square==='long'?'long':profile.square==='short'?'short':'standard'} square boundaries`:'';
  const type=art.style==='mega'?'Large stadium bowl':art.style==='heritage'?'Traditional grandstands':art.style==='modern'?'Modern stadium':art.style==='scenic'?'Scenic cricket ground':art.style==='open'?'Open cricket ground':'Compact cricket stadium';
- const visual=matchDayGroundSvg({venue:id,home:id,dayNight:false},{cond:{days:[{sky:'sunny'}]}});
+ return {id,name,city,art,profile,capacity,facts,boundary,type};
+}
+function groundSharedFactsHtml(data){
+ return `${data.facts.length?`<div class="mhead">Ground facts</div><div class="ground-overview-facts">${data.facts.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:''}
+ ${data.boundary?`<div class="mhead">Boundary profile</div><div class="xs muted">${esc(data.boundary)}. Indicative ground profile.</div>`:''}`;
+}
+function validatedGroundLowest(g){
+ // Older builds could display unverified low-score rows. Only a full
+ // 10-wicket dismissal qualifies; declared and incomplete innings do not.
+ return (g?.top?.low||[]).filter(x=>Number(x.w)===10&&Number.isFinite(Number(x.v))&&Number(x.v)>=0).sort((a,b)=>a.v-b.v).slice(0,5);
+}
+// Build 195: Standard venue overview for both League and International ground records.
+// Reuses the Match Day stadium renderer. It does not roll match conditions or change saves.
+function groundRecordOverview(venue){
+ const d=groundSharedInfo(venue);
+ const visual=matchDayGroundSvg({venue:d.id,home:d.id,dayNight:false},{cond:{days:[{sky:'sunny'}]}});
  return `<section class="panel ground-overview"><div class="pb">
    <div class="mhead">Ground overview</div>
-   <div class="md-stadium-wrap">${visual}<div class="md-stadium-caption"><strong>${esc(name)}</strong><span>${esc(city||type)}</span></div></div>
+   <div class="md-stadium-wrap">${visual}<div class="md-stadium-caption"><strong>${esc(d.name)}</strong><span>${esc(d.city||d.type)}</span></div></div>
    <div class="ground-overview-info">
-    <div><span class="muted">Location</span><strong>${esc(city||'Not available')}</strong></div>
-    <div><span class="muted">Capacity</span><strong>${capacity||'Not available'}</strong></div>
-    <div><span class="muted">Ground style</span><strong>${esc(type)}</strong></div>
+    <div><span class="muted">Location</span><strong>${esc(d.city||'Not available')}</strong></div>
+    <div><span class="muted">Capacity</span><strong>${d.capacity||'Not available'}</strong></div>
+    <div><span class="muted">Ground style</span><strong>${esc(d.type)}</strong></div>
    </div>
-   <div class="mhead">Ground facts</div><div class="ground-overview-facts">${facts.length?facts.map(x=>`<p>${esc(x)}</p>`).join(''):'<p class="muted">No additional ground facts available.</p>'}</div>
-   ${boundary?`<div class="mhead">Boundary profile</div><div class="xs muted">${esc(boundary)}. Indicative game profile, not measured boundary lengths.</div>`:''}
+   ${groundSharedFactsHtml(d)}
  </div></section>`;
 }
 function groundRecordsHtml(){
@@ -8192,7 +8289,7 @@ function groundRecordsHtml(){
  const values=Object.values(game?.groundRecords||{});
  
  const base=['GND_AUS_0','GND_AUS_1','GND_AUS_2','GND_AUS_3','GND_AUS_4','GND_AUS_5','GND_AUS_6','GND_AUS_8'];
- const venues=[...new Set([...base,...values.map(x=>x.venue)])].map(id=>[id,groundRecordName(id)]).sort((a,b)=>a[1].localeCompare(b[1]));
+ const venues=[...new Set([...base,...values.map(x=>canonicalGroundRecordVenue(x.venue))])].filter(id=>!!id&&!!worldGroundDef(id)).map(id=>[id,groundRecordName(id)]).sort((a,b)=>a[1].localeCompare(b[1]));
  const venue=venues.some(x=>x[0]===ui.groundVenue)?ui.groundVenue:venues[0][0];
  const comps=[...new Set(values.filter(x=>x.venue===venue).map(x=>x.comp))];
  if(!comps.length)comps.push('SHIELD','ODC','T20C','TEST','ODI','T20I');
@@ -8204,7 +8301,7 @@ function groundRecordsHtml(){
  const label=(x)=>`${esc(x.name||teamName(x.team)||'Team')} · ${x.year} ${x.opp?'v '+esc(teamName(x.opp)):''}`;
  const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,COMPS[c]?.name||c]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
  return `${controls}${groundRecordOverview(venue)}<div class="mhead">${esc(COMPS[comp]?.name||comp)} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}`:'No records yet for this competition.'}</div>${!g?'':`
- ${row('Highest team totals',g.top.totals,label)}${row('Lowest all-out totals',g.top.low,label)}
+ ${row('Highest team totals',g.top.totals,label)}${row('Lowest all-out totals',validatedGroundLowest(g),label)}
  ${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year} ${x.no?'not out':''}`)}
  ${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}
  ${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}
@@ -11841,7 +11938,7 @@ function matchDayStadiumArt(venue){
  return {style,feature:'',roof:c[0],seats:c[1],accent:c[2],lights:style==='open'?'tower':'roof',shape:style==='compact'?'compact':'oval'};
 }
 function matchDayGroundSvg(fx,pre){
- const venue=String(fx.venue||fx.home),art=matchDayStadiumArt(venue),name=groundDisplay(venue);
+ const venue=canonicalGroundRecordVenue(fx.venue||fx.home),art=matchDayStadiumArt(venue),name=groundRecordName(venue);
  const night=!!fx.dayNight, sky=pre.cond.days?.[0]?.sky||'sunny',wet=['rain','showers'].includes(sky),cloud=['cloudy','overcast','rain','showers'].includes(sky);
  const top=night?'#172543':cloud?'#718e9c':'#65a6c5',horizon=night?'#b57872':cloud?'#c3ced0':'#dce6dd';
  const ground=art.shape==='long'?{x:170,rx:124,ry:44}:art.shape==='compact'?{x:170,rx:133,ry:46}:art.shape==='wide'?{x:170,rx:141,ry:52}:{x:170,rx:133,ry:49};
@@ -11884,26 +11981,27 @@ function matchDayGroundSvg(fx,pre){
  </svg>`;
 }
 function matchDayGroundPane(fx,pre){
- const venue=String(fx.venue||fx.home),profile=groundProfile(venue),name=groundDisplay(venue);
- const facts=MATCHDAY_GROUND_FACTS[venue]||[];
- const capacity=matchDayVenueCapacity(venue);
- const descr=profile?`${profile.straight==='long'?'Long straight boundaries':profile.straight==='short'?'Short straight boundaries':'Standard straight boundaries'} · ${profile.square==='short'?'short square boundaries':profile.square==='long'?'long square boundaries':'standard square boundaries'}`:'';
+ const d=groundSharedInfo(fx.venue||fx.home);
  const session=fx.dayNight?(fx.comp==='TEST'?'Pink-ball match':'Day/night match'):'Day match';
  return `<section class="panel md-ground-pane"><div class="pb">
- <div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(name)}</strong><span>${esc(session)}</span></div></div>
- ${capacity?`<div class="md-capacity"><span class="muted">Stadium capacity</span><strong>${capacity}</strong></div>`:''}
- ${descr?`<div class="mhead">The ground</div><div class="note">${esc(descr)}<div class="xs muted" style="margin-top:4px">Indicative boundary profile.</div></div>`:''}
- ${facts.length?`<div class="mhead">Ground facts</div><div class="rows">${facts.map(f=>`<div class="kv"><span>${esc(f)}</span></div>`).join('')}</div>`:''}
+ <div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(d.name)}</strong><span>${esc(session)}</span></div></div>
+ <div class="ground-overview-info">
+  <div><span class="muted">Location</span><strong>${esc(d.city||'Not available')}</strong></div>
+  <div><span class="muted">Capacity</span><strong>${d.capacity||'Not available'}</strong></div>
+  <div><span class="muted">Ground style</span><strong>${esc(d.type)}</strong></div>
+ </div>
+ ${groundSharedFactsHtml(d)}
  </div></section>`;
 }
 function matchDayHistoryPane(fx){
- const venue=String(fx.venue||fx.home),g=game.groundRecords?.[venue+'|'+fx.comp];
+ normaliseGroundRecordHistory();
+ const venue=canonicalGroundRecordVenue(fx.venue||fx.home),g=game.groundRecords?.[venue+'|'+fx.comp];
  const results=game.season.fixtures.filter(f=>f.result&&f.comp===fx.comp&&((f.home===fx.home&&f.away===fx.away)||(f.home===fx.away&&f.away===fx.home))).sort((a,b)=>b.day-a.day).slice(0,5);
  const rec=(label,x,suffix='')=>`<div class="kv"><span>${label}</span><b>${x?esc(String(x.v))+suffix:'No data yet'}</b></div>`;
  const h2h=results.length?results.map(f=>`<div class="kv"><span>${esc(dateStr(f.day))} · ${esc(teamDef(f.home)?.short||f.home)} v ${esc(teamDef(f.away)?.short||f.away)}</span><b>${esc(f.result.text||'Completed')}</b></div>`).join(''):'<div class="xs muted">No results yet.</div>';
  return `<section class="panel"><div class="pb"><div class="mhead">${esc(groundDisplay(venue))} · ${esc(COMPS[fx.comp].name)}</div>
  ${g?`<div class="md-history-summary"><strong>${g.matches}</strong><span>Matches recorded${g.since?' since '+esc(String(g.since)):''}</span>${g.firstInnings?`<span>Average first innings: <b>${Math.round(g.firstRuns/g.firstInnings)}</b></span>`:''}</div>
- ${rec('Highest team total',g.top?.totals?.[0])}${rec('Lowest completed total',g.top?.low?.[0])}
+ ${rec('Highest team total',g.top?.totals?.[0])}${rec('Lowest all-out total',validatedGroundLowest(g)[0])}
  ${rec('Highest individual score',g.top?.bat?.[0])}${rec('Best bowling figures',g.top?.bowl?.[0],g.top?.bowl?.[0]?'/'+g.top.bowl[0].r:'')}
  ${g.careerPartial?'<div class="xs muted" style="margin-top:8px">Some earlier career totals are unavailable.</div>':''}`:
  `<div class="note">No ground records yet.${game.season?.year?' Results will appear after a match is played here.':''}</div>`}
