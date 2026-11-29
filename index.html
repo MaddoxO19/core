@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.141 Build 218', title: 'Compact Ground Assets', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.142 Build 219', title: 'Career Opponent Statistics', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -6345,6 +6345,7 @@ function recordMatch(M) {
 // Rolling log of each player's last 15 matches: [fmt, runs, wickets, opponent, intl].
 function logMatchForPlayers(M) {
   if (M.abandoned) return;
+  recordPlayerOpponentStats(M);
   const intl = COMPS[M.comp].intl ? 1 : 0;
   [M.home, M.away].forEach(t => {
     const opp = M.home === t ? M.away : M.home;
@@ -8337,7 +8338,7 @@ function groundRecordsHtml(){
  const label=(x)=>`${esc(x.name||teamName(x.team)||'Team')} · ${x.year} ${x.opp?'v '+esc(teamName(x.opp)):''}`;
  const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,COMPS[c]?.name||c]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
  return `${controls}${groundRecordOverview(venue)}<div class="mhead">${esc(COMPS[comp]?.name||comp)} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}`:'No records yet for this competition.'}</div>${!g?'':`
- ${row('Highest team totals',g.top.totals,label)}${row('Lowest all-out totals',validatedGroundLowest(g),label)}
+ ${row('Highest innings totals',g.top.totals,label)}${row('Lowest all-out innings totals',validatedGroundLowest(g),label)}
  ${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year} ${x.no?'not out':''}`)}
  ${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}
  ${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}
@@ -11730,7 +11731,7 @@ function showPlayer(id, tab) {
     const value = askingSalary(p), salary = p.contract ? p.contract.salary : null;
     body = `<div class="panel"><div class="rows"><div class="kv"><span>Nationality</span><span>${nationTag(p.nat)} ${esc(NATIONS[p.nat] || p.nat)}</span></div><div class="kv"><span>Club</span><span>${esc(p.teamId ? teamName(p.teamId) : 'Free agent')}</span></div><div class="kv"><span>Personality</span><span>${PERSONAS[ensurePersona(p)].label}</span></div><div class="kv"><span>Current deal</span><span>${salary == null ? 'Not contracted' : money(salary) + ' × ' + p.contract.years + ' yr'}</span></div><div class="kv"><span>Estimated market salary</span><span>${money(value)}</span></div>${salary != null ? `<div class="kv"><span>Annual contract value to club</span><span class="${value > salary ? 'win' : ''}">${value > salary ? money(value - salary) + ' below market' : value < salary ? money(salary - value) + ' above market' : 'Market rate'}</span></div>` : ''}<div class="kv"><span>Contract expectations</span><span>${contractConcern(p) ? 'Concerns raised' : 'No active grievance'}</span></div></div></div>`;
   } else if (tab === 'hist') {
-    body = `${careerChart(p)}${p.seriesHonours?.length ? `<div class="panel" style="margin-bottom:9px"><div class="ph"><h3>International Player of the Series</h3></div><div class="rows">${p.seriesHonours.map(h=>`<div class="kv"><span>${h.year} · ${esc(h.format)}</span><span>${esc(teamName(h.opponent))}</span></div>`).join('')}</div></div>` : ''}<div class="panel"><div class="rows">${p.hist.slice().reverse().map(h => `<div class="kv"><span>${h.year}–${String(h.year + 1).slice(2)} ${tdot(h.team)}</span><span class="xs">FC ${h.FC.r}r ${h.FC.w}w · OD ${h.OD.r}r ${h.OD.w}w · T20 ${h.T20.r}r ${h.T20.w}w</span></div>`).join('') || '<div class="empty">No completed seasons in this career yet.</div>'}
+    body = `${careerChart(p)}${p.seriesHonours?.length ? `<div class="panel" style="margin-bottom:9px"><div class="ph"><h3>International Player of the Series</h3></div><div class="rows">${p.seriesHonours.map(h=>`<div class="kv"><span>${h.year} · ${esc(h.format)}</span><span>${esc(teamName(h.opponent))}</span></div>`).join('')}</div></div>` : ''}<div class="panel"><div class="rows">
       <div class="kv"><span>International caps</span><span>Tests ${p.caps.FC} · ODIs ${p.caps.OD} · T20Is ${p.caps.T20}</span></div></div></div>`;
   } else {
     body = profileOverview(p, own);
@@ -12436,7 +12437,7 @@ function matchDayHistoryPane(fx){
  return `<section class="panel"><div class="pb"><div class="mhead">${esc(venueMeta(venue).name)} · Ground history</div>
  ${tabs}<div class="md-history-section-label">${esc(COMPS[comp].name)} records${comp===fx.comp?' · Current match':''}</div>
  ${g?`<div class="md-history-summary"><strong>${g.matches}</strong><span>Matches recorded${g.since?' since '+esc(String(g.since)):''}</span>${g.firstInnings?`<span>Average first innings: <b>${Math.round(g.firstRuns/g.firstInnings)}</b></span>`:''}</div>
- <div class="md214-records">${record('Highest team total',g.top?.totals?.[0],'team')}${record('Lowest all-out total',validatedGroundLowest(g)[0],'team')}
+ <div class="md214-records">${record('Highest innings total',g.top?.totals?.[0],'team')}${record('Lowest all-out innings total',validatedGroundLowest(g)[0],'team')}
  ${record('Highest individual score',g.top?.bat?.[0],'bat')}${record('Best bowling figures',g.top?.bowl?.[0],'bowl')}</div>
  ${g.careerPartial?'<div class="xs muted" style="margin-top:8px">Some earlier career totals are unavailable.</div>':''}`:
  `<div class="note">No ${esc(COMPS[comp].short||COMPS[comp].name)} ground records yet.</div>`}
@@ -14067,25 +14068,40 @@ function formChart(p) {
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:128px">${grid}${bars}${avgLine}</svg>
     <div class="xs dim">S Shield · O One-Day · T T20${log.some(x => x[4]) ? ' · <span style="color:#f4c542">gold</span> for Australia' : ''}${!bowler && log.some(x => x[2]) ? ' · <span style="color:#fb7185">●</span> wickets' : ''} · tap a bar</div></div></div>`;
 }
-function careerChart(p) {
-  const h = p.hist.slice(-10);
-  if (h.length < 1) return '';
-  const runs = h.map(x => x.FC.r + x.OD.r + x.T20.r), wk = h.map(x => x.FC.w + x.OD.w + x.T20.w);
-  const bowler = isBowlerProfile(p);
-  const series = bowler ? wk : runs, unit = bowler ? 'wickets' : 'runs';
-  const W = 320, H = 112, L = 30, top = 8, base = H - 18, bw = (W - L) / Math.max(h.length, 5);
-  const max = Math.max(bowler ? 20 : 500, ...series);
-  const y = v => base - v / max * (base - top);
-  const guides = (bowler ? [20, 40, 60] : [500, 1000, 1500]).filter(g => g <= max * 1.05);
-  const avg = series.reduce((a, b) => a + b, 0) / series.length;
-  const grid = guides.map(g => `<line x1="${L}" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="#2a465c"/><text x="${L - 4}" y="${y(g) + 3}" font-size="8" fill="#6f8aa0" text-anchor="end">${g >= 1000 ? g / 1000 + 'k' : g}</text>`).join('');
-  const bars = h.map((x, i) => { const v = series[i], xx = L + i * bw + 4, other = bowler ? runs[i] : wk[i];
-    return `<g class="tap" onclick="flash('${x.year}–${String(x.year + 1).slice(2)}: ${runs[i]} runs, ${wk[i]} wickets')"><rect x="${xx}" y="${y(v)}" width="${bw - 8}" height="${Math.max(2, base - y(v))}" rx="2" fill="${bowler ? '#fb7185' : '#7dd3fc'}"/>
-      <text x="${xx + (bw - 8) / 2}" y="${H - 5}" font-size="8.5" fill="#8ea7b8" text-anchor="middle">${String(x.year).slice(2)}</text></g>`; }).join('');
-  const at = `avg ${Math.round(avg)} ${unit}`, ay = Math.max(top + 9, y(avg) - 4);
-  const avgLine = `<line x1="${L}" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="#f4c542" stroke-width="1.2" stroke-dasharray="4 3"/><rect x="${W - at.length * 5 - 6}" y="${ay - 8}" width="${at.length * 5 + 6}" height="11" rx="3" fill="#0d1b26" fill-opacity="0.9"/><text x="${W - 3}" y="${ay}" font-size="8.5" fill="#f4c542" text-anchor="end">${at}</text>`;
-  return `<div class="panel" style="margin-bottom:10px"><div class="ph"><h3>Season by season</h3><div class="end xs dim">${unit} per season, all formats</div></div><div class="pb"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:120px">${grid}${bars}${avgLine}</svg><div class="xs dim">Tap a season for runs and wickets.</div></div></div>`;
+// Build 219: compact lifetime opponent aggregates; no per-match archive or RNG use.
+function recordPlayerOpponentStats(M) {
+  const scope = COMPS[M.comp].intl ? 'i' : 'd';
+  const f = FMT_LIST.indexOf(M.fmt) * 2;
+  if (f < 0) return;
+  const add = (id, opp, offset, value) => {
+    if (!value) return;
+    const p = P(id); if (!p) return;
+    const book = p.oppCareer || (p.oppCareer = {});
+    const key = scope + ':' + (scope === 'i' ? teamNat(opp) : opp);
+    const a = book[key] || (book[key] = [0,0,0,0,0,0]);
+    a[f+offset] += value;
+  };
+  for (const inn of M.innings) {
+    for (const c of inn.card) if (c.in) add(c.id, inn.bowl, 0, c.r);
+    for (const [id,b] of Object.entries(inn.bw)) add(id, inn.bat, 1, b.w);
+  }
 }
+function careerOpponentPanel(p, intl) {
+  const scope = intl ? 'i' : 'd';
+  const field = intl ? 'careerOppIntlFmt' : 'careerOppDomFmt';
+  const fmt = ui[field] || 'ALL';
+  const formats = intl ? [['ALL','All'],['FC','Test'],['OD','ODI'],['T20','T20I']] : [['ALL','All'],['FC','Shield'],['OD','One-Day'],['T20','T20']];
+  const indices = fmt === 'ALL' ? [0,2,4] : [FMT_LIST.indexOf(fmt)*2];
+  const totals = indices.reduce((a,i)=>{const v=(intl?p.stats.intl:p.stats.career)?.[FMT_LIST[i/2]]; a[0]+=v?.r||0; a[1]+=v?.w||0; return a;},[0,0]);
+  const rows = Object.entries(p.oppCareer || {}).filter(([k])=>k.startsWith(scope+':')).map(([k,v])=>({name:intl?(NATIONS[k.slice(2)]||k.slice(2)):teamName(k.slice(2)),r:indices.reduce((a,i)=>a+(v[i]||0),0),w:indices.reduce((a,i)=>a+(v[i+1]||0),0)})).filter(x=>x.r||x.w);
+  rows.sort((a,b)=>isBowlerProfile(p)?b.w-a.w||b.r-a.r:b.r-a.r||b.w-a.w);
+  const known = rows.reduce((a,x)=>[a[0]+x.r,a[1]+x.w],[0,0]);
+  const unknown = [Math.max(0,totals[0]-known[0]),Math.max(0,totals[1]-known[1])];
+  const num = n=>n.toLocaleString('en-AU');
+  const line=(name,r,w)=>`<tr><td>${esc(name)}</td><td>${num(r)}</td><td>${num(w)}</td></tr>`;
+  return `<div class="panel" style="margin-bottom:10px"><div class="ph"><h3>${intl?'International':'Domestic'} career by opponent</h3></div><div class="pb">${seg(formats,fmt,`(t=>{ui.${field}=t;showPlayer('${p.id}','hist')})`)}<table class="tbl clean" style="margin-top:8px"><thead><tr><th>Opponent</th><th>Runs</th><th>Wickets</th></tr></thead><tbody>${rows.map(x=>line(x.name,x.r,x.w)).join('')}${unknown.some(Boolean)?line('Earlier / unattributed',...unknown):''}${line('Career total',...totals)}</tbody></table>${unknown.some(Boolean)?'<div class="xs muted" style="margin-top:8px">Earlier career figures have no complete opponent breakdown. New matches are recorded automatically.</div>':''}${!rows.length&&!unknown.some(Boolean)?'<div class="xs muted" style="margin-top:8px">No runs or wickets recorded in this selection.</div>':''}</div></div>`;
+}
+function careerChart(p) { return careerOpponentPanel(p,false)+careerOpponentPanel(p,true); }
 function homeExtras() {
   const up = game.season.fixtures.filter(f => !f.result && f.home && (isUserTeam(f.home) || isUserTeam(f.away))).slice(1, 4);
   const sq = squadOf(U());
