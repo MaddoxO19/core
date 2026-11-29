@@ -1395,7 +1395,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.110 Build 187', title: 'Uninterrupted Sim to Result', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.113 Build 190', title: 'Venue Identity, Ground Records and Calibration', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2025,7 +2025,8 @@ function buildSeason(year) {
   addAssociateQualificationFixtures(year, fixtures);
   addGlobalTournamentFixtures(year, fixtures);
   fixtures.sort((a, b) => a.day - b.day);
-  return { year, label: year + '–' + String(year + 1).slice(2), fixtures, standings, windows, worldTours, champions: {}, userWins: 0, userLosses: 0 };
+  assignVenueSeason190(fixtures,year);
+  return { year, label: year + '–' + String(year + 1).slice(2), fixtures, standings, windows, worldTours, venueRulesBuild:190, champions: {}, userWins: 0, userLosses: 0 };
 }
 function seasonEndDay() { return Math.max(...game.season.fixtures.map(f => f.day)) + 4; }
 
@@ -2430,8 +2431,11 @@ function tacticsFor(M, teamId) {
   return (M.brief[teamId] = coachBrief(M, teamId));
 }
 function createMatch(fx) {
+  // Fixtures introduced after the season is built inherit its venue rules.
+  // Legacy careers without this season marker are not silently changed.
+  if(game?.season?.venueRulesBuild===190 && fx.venueModel==null){fx.venueModel=190;fx.dayNight=dayNightForFixture(fx);}
   const fmt = COMPS[fx.comp].fmt;
-  const M = { fxId: fx.id, comp: fx.comp, fmt, stage: fx.stage, home: fx.home, away: fx.away, venue: fx.venue || fx.home, brief: {},
+  const M = { fxId: fx.id, comp: fx.comp, fmt, stage: fx.stage, home: fx.home, away: fx.away, venue: fx.venue || fx.home, venueModel:fx.venueModel||0, dayNight:!!fx.dayNight, brief: {},
     xi: {}, keeper: {}, captain: {}, fieldAvg: {}, bowlRank: {}, innings: [], balls: 0, toss: null,
     done: false, result: null, potm: null, log: [], live: false, timeUp: false, inningsWin: null, notes: [] };
   [fx.home, fx.away].forEach(t => {
@@ -2823,7 +2827,14 @@ function internationalWhiteBallEdge(M, inn, batter, bowler, context) {
 function ballContext(M, inn, batter, bowler, sc) {
   const base = ENGINE_EXPERIMENT_C3 ? ballContextC3(M, inn, batter, bowler, sc) : ballContextC23(M, inn, batter, bowler, sc);
   const styled = generationalBallEdge(M, inn, batter, bowler, sc, base);
-  return internationalWhiteBallEdge(M, inn, batter, bowler, styled);
+  const out=internationalWhiteBallEdge(M, inn, batter, bowler, styled);
+  if(!groundIsNewModel(M))return out;
+  const p=groundProfile(M.venue);if(!p&&!M.dayNight)return out;
+  const adjusted={...out,weights:out.weights.slice()};
+  if(p){const sixShift=p.straight==='short'?1.045:p.straight==='long'?.974:1;const squareShift=p.square==='short'?1.026:1;const multiplier=sixShift*squareShift;adjusted.weights[5]*=multiplier;adjusted.weights[4]*=1-(multiplier-1)*1.35;}
+  if(M.dayNight&&M.fmt!=='FC'&&M.innings.length===2&&isSpin(bowler)&&/^(GND_(IND_1|IND_2|SL_0|BAN_0|WI_2)|X_(SL|BAN|WI))$/.test(M.venue))adjusted.pW=clamp(adjusted.pW*.985,.007,.095);
+  if(M.dayNight&&M.comp==='TEST'&&isPace(bowler)&&inn.overNo<20&&Math.floor(M.balls/6)%90>=55)adjusted.pW=clamp(adjusted.pW*1.035,.007,.042);
+  return adjusted;
 }
 const RUN_VALUES = [0, 1, 2, 3, 4, 6];
 function sampleRuns(w) {
@@ -3445,7 +3456,8 @@ function scoutingHtml(p) {
 
 // ---- Weather + pitch ----
 function rollPitch(fmt, v) {
-  const w = { standard:5, green:2 + (v.pace - 1) * 45, flat:2 + (v.bat - 1) * 45, dry:2 + (v.spin - 1) * 45, cracked: fmt === 'FC' ? 0.6 + (v.spin - 1) * 20 : 0 };
+  const profile = v?groundProfile(v.id):null;
+  const w = profile ? {standard:5,green:profile.lean==='green'?3.1:1.8,flat:profile.lean==='flat'?3.1:2,dry:profile.lean==='dry'?3:1.9,cracked:fmt==='FC'?(profile.lean==='dry'?0.95:0.55):0} : { standard:5, green:2 + (v.pace - 1) * 45, flat:2 + (v.bat - 1) * 45, dry:2 + (v.spin - 1) * 45, cracked: fmt === 'FC' ? 0.6 + (v.spin - 1) * 20 : 0 };
   return weightedPick(Object.keys(w), k => Math.max(0.2, w[k]));
 }
 function rollSky(day, v) {
@@ -3463,6 +3475,7 @@ function rollSky(day, v) {
 function oversPerDayFor(comp) { return comp === 'TEST' ? 90 : FORMATS.FC.oversPerDay; }
 function dayOpd(M) { return (M.cond && M.cond.opd) || FORMATS.FC.oversPerDay; }
 function previewConditions(fx) {
+  if(game?.season?.venueRulesBuild===190 && fx.venueModel==null){fx.venueModel=190;fx.dayNight=dayNightForFixture(fx);}
   // Upgrade a forecast rolled before v0.7.2 (no opd) for a match not yet started.
   if (fx.pre && fx.pre.cond && COMPS[fx.comp].fmt === 'FC' && !fx.pre.cond.opd && !fx.result) {
     const opd = oversPerDayFor(fx.comp), c = fx.pre.cond;
@@ -3470,7 +3483,7 @@ function previewConditions(fx) {
     fx.pre.maxBalls = c.days.reduce((a, d) => a + (opd - d.lost), 0) * 6;
   }
   if (!fx.pre) {
-    const T = { fmt: COMPS[fx.comp].fmt, venue: fx.venue || fx.home, notes: [], comp: fx.comp };
+    const T = { fmt: COMPS[fx.comp].fmt, venue: fx.venue || fx.home, venueModel:fx.venueModel||0, dayNight:!!fx.dayNight, notes: [], comp: fx.comp };
     rollConditions(T, fx);
     fx.pre = { cond: T.cond, overs: T.overs || null, maxBalls: T.maxBalls || null, abandoned: !!T.abandoned, notes: T.notes };
   }
@@ -3484,7 +3497,8 @@ function rollConditions(M, fx) {
     return;
   }
   const v = teamDef(M.venue), F = FORMATS[M.fmt];
-  const c = { pitch: rollPitch(M.fmt, v), days: [] };
+  const c = { pitch: rollPitch(M.fmt, groundIsNewModel(M)?v:{...v,id:'legacy-'+v.id}), days: [] };
+  if(groundIsNewModel(M)&&M.dayNight)M.notes.push(M.comp==='TEST'?'Day/night Test under lights with a pink ball.':'Day/night fixture under lights.');
   if (M.fmt === 'FC') {
     const nd = M.comp === 'TEST' ? 5 : 4, opd = oversPerDayFor(M.comp);
     c.opd = opd;
@@ -3620,8 +3634,12 @@ function pitchDayGrades(pitch, venue, dayIndex, fmt) {
 // Combined venue x pitch x sky factor for 'pace', 'spin' or 'bat'.
 function condFactor(M, k) {
   const v = teamDef(M.venue);
-  if (!M.cond) return v[k];
-  return v[k] * PITCHES[M.cond.pitch][k] * pitchDayFactor(M.cond.pitch, k, matchDayIndex(M), M.fmt) * (SKIES[M.cond.days[matchDayIndex(M)].sky][k] || 1);
+  const base=groundIsNewModel(M)&&groundProfile(M.venue)?1:v[k]; // replace, never stack, old venue multipliers
+  if (!M.cond) return base;
+  const profile=groundIsNewModel(M)?groundProfile(M.venue):null;
+  const wear=profile&&M.fmt==='FC'&&matchDayIndex(M)>=2?(profile.wear||1):1;
+  const day=matchDayIndex(M);
+  return base * PITCHES[M.cond.pitch][k] * pitchDayFactor(M.cond.pitch, k,day,M.fmt) * (SKIES[M.cond.days[day].sky][k] || 1) * (k==='spin'?wear:k==='bat'?1/wear:1);
 }
 function mOvers(M) { return M.overs || FORMATS[M.fmt].overs; }
 function mQuota(M) { return M.overs ? Math.max(1, Math.ceil(M.overs / 5)) : FORMATS[M.fmt].quota; }
@@ -4474,6 +4492,54 @@ const INTL_VENUES = {
   BAN: { ground:'Dhaka', pace:0.94, spin:1.13, bat:0.98 }, IRE: { ground:'Dublin', pace:1.11, spin:0.93, bat:0.97 },
   ZIM: { ground:'Harare', pace:1.00, spin:1.05, bat:0.99 }
 };
+
+// Builds 188–190: stable individual venue identity. Profiles below are design leans,
+// not claims of precise rope dimensions. No generated-name fallback receives invented effects.
+const GROUND_IDENTITIES = {
+ NSW:{lean:'dry',wear:1.08,straight:'standard',square:'standard',note:'SCG: late-turning surfaces are possible'},
+ QLD:{lean:'green',wear:1,straight:'standard',square:'standard',note:'Gabba: pace and carry'},
+ SA:{lean:'green',wear:.92,straight:'long',square:'short',note:'Adelaide: modern drop-in; long straight and shorter square boundaries'},
+ TAS:{lean:'green',wear:1.04,straight:'long',square:'standard',note:'Bellerive: seam conditions, long straight boundary (indicative)'},
+ VIC:{lean:'standard',wear:.96,straight:'standard',square:'standard',note:'MCG: balanced drop-in surface'},
+ WA:{lean:'green',wear:1,straight:'standard',square:'standard',note:'Perth: lively pace and bounce'},
+ GND_AUS_6:{lean:'standard',wear:1,straight:'long',square:'short',note:'Manuka Oval: longer straight, shorter square (indicative)'},
+ GND_AUS_2:{lean:'green',wear:.92,straight:'long',square:'short',note:'Adelaide Oval'},
+ GND_AUS_0:{lean:'standard',wear:.96,straight:'standard',square:'standard',note:'MCG'},
+ GND_AUS_1:{lean:'dry',wear:1.08,straight:'standard',square:'standard',note:'SCG'},
+ GND_AUS_3:{lean:'green',wear:1,straight:'standard',square:'standard',note:'Gabba'},
+ GND_AUS_4:{lean:'green',wear:1,straight:'standard',square:'standard',note:'Perth Stadium'},
+ GND_AUS_5:{lean:'green',wear:1.04,straight:'long',square:'standard',note:'Bellerive'},
+ GND_NZ_0:{lean:'standard',wear:1,straight:'short',square:'standard',note:'Eden Park: short straight boundary (indicative)'}
+};
+function groundProfile(id){return GROUND_IDENTITIES[id]||null;}
+function groundDisplay(id){return teamDef(id)?.ground||String(id||'Unknown ground');}
+function groundIsNewModel(M){return !!(M?.venueModel===190);}
+function dayNightForFixture(f){
+ if(!f||!f.home||!f.away)return false;
+ if(f.comp==='TEST')return f.venue==='GND_AUS_2' && (f.day%3===0); // occasional pink-ball Adelaide Test
+ if(!['ODI','T20I','ODC','T20C','WC'].includes(f.comp))return false;
+ if(f.venue==='GND_AUS_6')return true;
+ return (String(f.id).split('').reduce((v,c)=>v+c.charCodeAt(0),0)+f.day)%5<(f.comp==='T20C'||f.comp==='T20I'?3:2);
+}
+function assignVenueSeason190(fixtures,year){
+ const domestic={VIC:'GND_AUS_0',NSW:'GND_AUS_1',SA:'GND_AUS_2',QLD:'GND_AUS_3',WA:'GND_AUS_4',TAS:'GND_AUS_5'};
+ for(const f of fixtures){
+   if(f.result)continue;
+   // Australian white-ball series visit Canberra; preserve major grounds for most fixtures.
+   if((f.comp==='ODI'||f.comp==='T20I')&&f.home==='AUS'&&f.stage==='intl' && (/ 2$/.test(String(f.round))))f.venue='GND_AUS_6';
+   // Secondary domestic venues: occasional One-Day fixtures in Canberra and Junction Oval.
+   if(f.comp==='ODC'&&f.stage==='league'&&f.home==='NSW'&&f.day%4===0)f.venue='GND_AUS_6';
+   if(f.comp==='SHIELD'&&f.stage==='league'&&f.home==='VIC'&&Number(f.round)>=6&&Number(f.round)%2===0)f.venue='GND_AUS_8';
+   if(f.comp==='ODC'&&f.stage==='league'&&f.home==='VIC'&&Number(f.round)%3===0)f.venue='GND_AUS_8';
+   // Preserve the existing six state grounds as domestic home venue IDs otherwise.
+   if(!f.venue&&domestic[f.home])f.venue=domestic[f.home];
+   f.venueModel=190;
+   f.dayNight=dayNightForFixture(f);
+ }
+}
+// New domestic and tournament venues that are not eligible for indiscriminate Test rotation.
+WORLD_GROUNDS.AUS.push('Junction Oval, Melbourne');
+
 function isWorldCupYear(year) { return year % 2 === 1; }
 // FTP-style rotating international tours. Dates are simulation windows, NOT an imported
 // official fixture-by-fixture ICC FTP. All twelve Full Members participate, including
@@ -6760,7 +6826,7 @@ function fixtureById(id) { return game.season.fixtures.find(f => f.id === id); }
 function compactScorecard(M) {
   return {
     condText: condSummary(M), overs: M.overs || null, crowd: M.crowd || null, crowdDays: M.crowdDays || null, crowdBasis: M.crowdBasis || null,
-    comp: M.comp, fmt: M.fmt, home: M.home, away: M.away, venue: M.venue, stage: M.stage, toss: M.toss, result: M.result, potm: M.potm, xi: M.xi, milestones: (M.milestones || []).slice(),
+    comp: M.comp, fmt: M.fmt, home: M.home, away: M.away, venue: M.venue, dayNight:!!M.dayNight, stage: M.stage, toss: M.toss, result: M.result, potm: M.potm, xi: M.xi, milestones: (M.milestones || []).slice(),
     innings: M.innings.map(i => ({ maxOvers: M.overs || null, bat: i.bat, bowl: i.bowl, runs: i.runs, wkts: i.wkts, balls: i.balls, ext: i.ext, declared: i.declared, allOut: i.allOut, followOn: i.followOn, target: i.target,
       card: i.card.map(c => ({ id: c.id, r: c.r, b: c.b, f4: c.f4, f6: c.f6, out: c.out, in: c.in, shots: c.shots })),
       bw: Object.keys(i.bw).map(id => Object.assign({ id }, i.bw[id])), fow: i.fow, overRuns: i.overRuns }))
@@ -6849,6 +6915,7 @@ function applyIntlMatch(M) {
   fx.result.inns = M.innings.map(i => ({ bat: i.bat, bowl: i.bowl, runs: i.runs, balls: i.allOut ? mOvers(M) * 6 : i.balls }));
   if(M.superOvers?.length){fx.result.superOvers=M.superOvers;fx.result.tie=true;}
   recordPersistentCalibrationMatch(M);
+  groundRecordMatch(M);
   ledgerAddInternational(fx,M);
   if (M.home === 'AUS' || M.away === 'AUS' || /^(wc(semi|final)|global(semi|final))/.test(fx.stage)) game.scorecards[fx.id] = compactScorecard(M);
   if (!fx.result.noResult) {
@@ -6941,6 +7008,7 @@ function applyMatch(M) {
   }
   fx.result = { winner: res.winner, draw: !!res.draw && !res.advanced, tie: !!res.tie, noResult: !!res.noResult && !res.advanced, text: res.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
   recordPersistentCalibrationMatch(M);
+  groundRecordMatch(M);
   gateTakings(M);
   if (M.home === U() || M.away === U() || fx.stage !== 'league') game.scorecards[fx.id] = compactScorecard(M);
   if (M.home === U() || M.away === U()) squadOf(U()).forEach(p => { p.rest = false; });
@@ -7892,6 +7960,103 @@ function recordCompetitionCalibrationSnapshot() {
   if(index>=0)list[index]=rec; else list.push(rec);
   game.calibrationHistory=list.slice(-30);
 }
+
+// Build 188: ground measurements are kept by season and format, with no per-ball save objects.
+function groundSeasonBucket(venue,fmt){
+ if(!game.groundCalibration)game.groundCalibration={};
+ const y=String(game.year),year=game.groundCalibration[y]||(game.groundCalibration[y]={});
+ const k=venue+'|'+fmt;
+ return year[k]||(year[k]={venue,name:groundDisplay(venue),format:fmt,year:game.year,matches:0,firstInnings:0,firstRuns:0,runs:0,wickets:0,balls:0,innings:0,fours:0,sixes:0,allOut:0,high500:0,low100:0,draws:0,ties:0,noResults:0,chaseWins:0,chaseAttempts:0,dayNight:0});
+}
+function groundRecordBucket(venue,comp){
+ if(!game.groundRecords)game.groundRecords={};
+ const k=venue+'|'+comp;
+ return game.groundRecords[k]||(game.groundRecords[k]={venue,name:groundDisplay(venue),comp,format:COMPS[comp]?.fmt||'FC',since:game.year,matches:0,results:{wins:0,draws:0,ties:0,noResults:0},firstRuns:0,firstInnings:0,top:{totals:[],low:[],bat:[],bowl:[],chases:[],aggregate:[],bowlingMatch:[],fast100:[]},career:{}});
+}
+function groundTopInsert(bucket,key,row,compare,max=5){
+ const list=bucket.top[key]||(bucket.top[key]=[]);
+ // Idempotent even when a completion routine is repeated.
+ if(list.some(x=>x.fx===row.fx&&x.id===row.id&&x.ix===row.ix))return;
+ list.push(row);list.sort(compare);if(list.length>max)list.length=max;
+}
+function groundRecordMatch(M){
+ if(!game||!M||!M.fxId||!M.result||!M.innings?.length)return;
+ const year=game.year, id=String(M.fxId),venue=String(M.venue||M.home),comp=M.comp;
+ if(!game.groundSeen||game.groundSeen.year!==year)game.groundSeen={year,ids:[]};
+ if(game.groundSeen.ids.includes(id))return;
+ game.groundSeen.ids.push(id);
+ const g=groundRecordBucket(venue,comp),c=groundSeasonBucket(venue,M.fmt);
+ g.matches++;c.matches++;if(M.dayNight)c.dayNight++;
+ if(M.result.draw){g.results.draws++;c.draws++;}else if(M.result.tie){g.results.ties++;c.ties++;}else if(M.result.noResult){g.results.noResults++;c.noResults++;}else if(M.result.winner)g.results.wins++;
+ const total=M.innings.reduce((v,i)=>v+(i.runs||0),0);
+ groundTopInsert(g,'aggregate',{v:total,fx:id,ix:0,year,home:M.home,away:M.away},(a,b)=>b.v-a.v,3);
+ const bowled=new Map();
+ for(let ix=0;ix<M.innings.length;ix++){
+  const inn=M.innings[ix];if(!inn)continue;
+  const rn=+inn.runs||0,wk=+inn.wkts||0,balls=+inn.balls||0;
+  c.innings++;c.runs+=rn;c.wickets+=wk;c.balls+=balls;
+  if(ix===0){c.firstRuns+=rn;c.firstInnings++;g.firstRuns+=rn;g.firstInnings++;}
+  if(wk>=10){c.allOut++;if(rn<100)c.low100++;}
+  if(rn>=500)c.high500++;
+  const base={fx:id,ix,year,team:inn.bat,opp:inn.bowl};
+  groundTopInsert(g,'totals',{...base,v:rn,w:wk},(a,b)=>b.v-a.v);
+  if(wk>=10&&!M.overs)groundTopInsert(g,'low',{...base,v:rn},(a,b)=>a.v-b.v);
+  else if(wk>=10&&M.overs>=FORMATS[M.fmt].overs&&!M.cond?.days?.[0]?.lost)groundTopInsert(g,'low',{...base,v:rn},(a,b)=>a.v-b.v);
+  if(inn.target&&M.result.winner===inn.bat&&inn.runs>=inn.target){c.chaseWins++;groundTopInsert(g,'chases',{...base,v:rn,target:inn.target},(a,b)=>b.v-a.v,3);}
+  if(inn.target&&M.fmt!=='FC')c.chaseAttempts++;
+  for(const b of inn.card||[]){if(!b?.in)continue;
+   const r=+b.r||0; c.fours+=+b.f4||0;c.sixes+=+b.f6||0;
+   const nm=P(b.id)?pname(P(b.id)):String(b.id);
+   groundTopInsert(g,'bat',{...base,id:b.id,name:nm,v:r,balls:b.b||0,no:!b.out},(a,b)=>b.v-a.v);
+   if(b.b100&&b.b100>=1)groundTopInsert(g,'fast100',{...base,id:b.id,name:nm,v:b.b100},(a,b)=>a.v-b.v,3);
+   // Compact per-venue career accumulators are exact, including low-volume appearances.
+   const rec=g.career[b.id]||(g.career[b.id]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});
+   rec.r+=r;rec.i++;rec.o+=b.out?1:0;rec.c100+=r>=100?1:0;
+  }
+  for(const [bowlerId,bw] of Object.entries(inn.bw||{})){
+   const w=+bw.w||0,r=+bw.r||0;if(!bw.balls)continue;
+   const nm=P(bowlerId)?pname(P(bowlerId)):String(bowlerId);
+   groundTopInsert(g,'bowl',{...base,id:bowlerId,name:nm,v:w,r},(a,b)=>b.v-a.v||a.r-b.r);
+   const old=bowled.get(bowlerId)||{w:0,r:0,name:nm};old.w+=w;old.r+=r;bowled.set(bowlerId,old);
+   const rec=g.career[bowlerId]||(g.career[bowlerId]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});rec.w+=w;rec.br+=r;rec.balls+=bw.balls;
+  }
+ }
+ if(M.fmt==='FC')for(const [bid,b] of bowled)groundTopInsert(g,'bowlingMatch',{fx:id,ix:0,year,id:bid,name:b.name,v:b.w,r:b.r},(a,b)=>b.v-a.v||a.r-b.r,3);
+ // Constrain historical growth: rollups are exact, do not retain full scorecards.
+ if(Object.keys(g.career).length>180){const values=Object.entries(g.career).sort((a,b)=>(b[1].r+b[1].w*22)-(a[1].r+a[1].w*22));g.career=Object.fromEntries(values.slice(0,180));g.careerPartial=true;}
+ const yrs=Object.keys(game.groundCalibration).sort((a,b)=>+a-+b);for(const y of yrs.slice(0,-30))delete game.groundCalibration[y];
+}
+function groundCalibrationReport(){
+ const out=[];for(const [y,values]of Object.entries(game?.groundCalibration||{}))for(const b of Object.values(values))out.push({...b,
+  averageFirst:b.firstInnings?+(b.firstRuns/b.firstInnings).toFixed(1):null,runsPerWicket:b.wickets?+(b.runs/b.wickets).toFixed(1):null,
+  runsPerOver:b.balls?+(b.runs*6/b.balls).toFixed(2):null,sixShare:b.fours+b.sixes?+(100*b.sixes/(b.fours+b.sixes)).toFixed(1):null});
+ return out.sort((a,b)=>a.year-b.year||a.name.localeCompare(b.name));
+}
+function groundRecordsHtml(){
+ const values=Object.values(game?.groundRecords||{});
+ if(!values.length)return '<div class="pb s muted">Ground records begin with matches completed after Build 189. Earlier results are not invented.</div>';
+ const venues=[...new Map(values.map(x=>[x.venue,x.name])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+ const venue=venues.some(x=>x[0]===ui.groundVenue)?ui.groundVenue:venues[0][0];
+ const comps=values.filter(x=>x.venue===venue).map(x=>x.comp);
+ const comp=comps.includes(ui.groundComp)?ui.groundComp:comps[0];
+ const g=values.find(x=>x.venue===venue&&x.comp===comp);
+ const row=(title,entries,render)=>`<div class="mhead">${title}</div>`+(entries?.length?entries.map((x,i)=>`<div class="kv"><span>${i+1}. ${render(x)}</span><b>${x.v.toLocaleString('en-AU')}${title==='Best bowling figures'?'/'+x.r:''}</b></div>`).join(''):'<div class="pb xs muted">Not recorded yet</div>');
+ const career=Object.entries(g.career||{}).map(([id,v])=>({id,...v}));
+ const cr=career.slice().sort((a,b)=>b.r-a.r).slice(0,5),cw=career.slice().sort((a,b)=>b.w-a.w).slice(0,5);
+ const identity=groundProfile(venue);
+ const label=(x)=>`${esc(x.name||teamName(x.team)||'Team')} · ${x.year} ${x.opp?'v '+esc(teamName(x.opp)):''}`;
+ return `<div class="tool-row">${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}${sel(comps.map(c=>[c,COMPS[c]?.short||c]),comp,'ui.groundComp=this.value;render()')}</div>
+ <div class="note" style="margin-top:8px">${esc(g.name)} · ${esc(COMPS[comp]?.name||comp)} · ${g.matches} matches recorded since ${g.since}. ${identity?esc(identity.note)+'. ':''}Older seasons are not reconstructed.</div>
+ ${row('Highest team totals',g.top.totals,label)}${row('Lowest all-out totals',g.top.low,label)}
+ ${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year} ${x.no?'not out':''}`)}
+ ${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}
+ ${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}
+ ${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}
+ <div class="mhead">Most career runs at this ground</div>${cr.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.r)}</b></div>`).join('')||'<div class="pb xs muted">No entries</div>'}
+ <div class="mhead">Most career wickets at this ground</div>${cw.map(x=>`<div class="kv"><span>${esc(x.n)}</span><b>${countNum(x.w)}</b></div>`).join('')||'<div class="pb xs muted">No entries</div>'}
+ <div class="pb xs muted">Career-at-ground accumulators may be capped in unusually large saves; affected grounds are labelled internally. Only records achieved in this career are shown.</div>`;
+}
+
 // Build 186: persistent, compact match diagnostics. Unlike scorecards this ledger
 // survives season rollover. No earlier match data is fabricated.
 const PERSIST_CAL_FORMATS=['FC','OD','T20'];
@@ -7985,6 +8150,8 @@ function calibrationAuditPanel(){
   const a=competitionCalibrationSnapshot();if(!a)return '';
   const observed=observedScoringBalance();
   const persistent=persistentCalibrationSummary();
+  const venueStats=groundCalibrationReport();
+  const venueRows=venueStats.filter(r=>r.matches>=1).slice(-12).reverse().map(r=>`<div class="kv"><span>${esc(r.year+' '+r.name)} · ${r.format} · ${r.matches} matches</span><span>${r.runsPerWicket??'–'} runs/wkt · ${r.averageFirst??'–'} 1st inns · ${r.sixShare??'–'}% sixes</span></div>`).join('');
   const historyRows=persistent.slice(-10).reverse().map(h=>{const f=h.formats.FC||{},o=h.formats.OD||{},t=h.formats.T20||{};return `<div class="kv"><span>${esc(h.season)} · ${h.matches} matches · ${esc(h.coverage)}</span><span>FC ${f.averageRuns??'–'} · OD ${o.averageRuns??'–'} · T20 ${t.averageRuns??'–'} avg</span></div>`;}).join('');
   const summary=CALIBRATION_COMPS.map(id=>{
     const r=a.competitions[id];if(!r||!r.scheduled)return '';
@@ -8002,6 +8169,7 @@ function calibrationAuditPanel(){
     <div class="mhead">Career match scoring · persistent since Build 186</div>
     ${historyRows||'<div class="pb s muted">Collection begins with newly completed matches after this update. Existing completed seasons cannot be reconstructed.</div>'}
     <div class="pb xs muted">Average innings totals are shown by format. Partial seasons are labelled. Full batting-position aggregates and scoring bands are included in the exported report, without storing every scorecard.</div>
+    <div class="mhead">Individual grounds · persistent since Build 188</div>${venueRows||'<div class="pb xs muted">Ground data begins with matches completed after this update.</div>'}
     <div class="mhead">Recently retained scorecards · separate sample</div>
     ${Object.entries(observed.byFormat).map(([fmt,v])=>`<div class="kv"><span>${fmt} · ${v.completed} completed innings</span><span>${v.averageRuns??'–'} avg · ${v.under50AllOut} all-out &lt;50 · ${v.over700} totals 700+</span></div>`).join('')}
     <div class="mhead">Match outcomes this season</div>${summary||'<div class="pb s muted">No scheduled competition results yet.</div>'}
@@ -8016,10 +8184,11 @@ function downloadCalibrationAudit(){
     history:Array.isArray(game.calibrationHistory)?game.calibrationHistory:[],
     leagueHistory:(game.history||[]).map(x=>({year:x.year,champions:x.champions})),
     matchEngine:matchEngineDiagnosticReport(),observedScoring:observedScoringBalance(),persistentMatchCalibration:persistentCalibrationSummary(),
+    venueCalibration:groundCalibrationReport(),groundRecordSummary:Object.values(game.groundRecords||{}).map(g=>({venue:g.venue,comp:g.comp,matches:g.matches,since:g.since})),
     limitations:'New match aggregates persist from Build 186 onward. Pre-update matches are not retroactively reconstructed. Retained scorecard diagnostics are a separate limited sample. Partial seasons are marked.'};
   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=`legacy-cricket-calibration-${game.year}-B186.json`;
+  a.download=`legacy-cricket-calibration-${game.year}-B190.json`;
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   flash('Calibration report exported. No gameplay settings changed.');
 }
@@ -10656,8 +10825,8 @@ function scInn(k) { showScorecard(_scFx, k); }
 function setLeagueTab(t) { ui.leagueTab = t; render(); }
 function renderLeague() {
   const t = ui.leagueTab;
-  const body = t === 'leaders' ? renderLeaders() : t === 'fixtures' ? renderFixturesBody() : t === 'players' ? renderPlayerSearch() : t === 'records' ? renderRecords() : renderLadders();
-  return `${pageTitle('League', game.season.label)}${seg([['ladders','Ladders'],['fixtures','Fixtures'],['leaders','Leaders'],['players','Players']], t, 'setLeagueTab')}<div style="height:10px"></div>${body}`;
+  const body = t === 'grounds' ? groundRecordsHtml() : t === 'leaders' ? renderLeaders() : t === 'fixtures' ? renderFixturesBody() : t === 'players' ? renderPlayerSearch() : t === 'records' ? renderRecords() : renderLadders();
+  return `${pageTitle('League', game.season.label)}${seg([['ladders','Ladders'],['fixtures','Fixtures'],['leaders','Leaders'],['grounds','Grounds'],['players','Players']], t, 'setLeagueTab')}<div style="height:10px"></div>${body}`;
 }
 function setLadComp(c) { ui.ladComp = c; render(); }
 function renderLadders() {
@@ -10925,8 +11094,8 @@ function renderClubPage() {
 }
 function renderIntl() {
   const t = ui.intlTab || 'aus';
-  const body = t === 'wc' ? renderTournaments() : t === 'world' ? renderWorld() : renderNational();
-  return `${pageTitle('International', 'Australia and world cricket')}${seg([['aus','Australia'],['wc','Tournaments'],['world','World']], t, '(v=>{ui.intlTab=v;render();})')}<div style="height:10px"></div>${body}`;
+  const body = t === 'grounds' ? groundRecordsHtml() : t === 'wc' ? renderTournaments() : t === 'world' ? renderWorld() : renderNational();
+  return `${pageTitle('International', 'Australia and world cricket')}${seg([['aus','Australia'],['wc','Tournaments'],['world','World'],['grounds','Grounds']], t, '(v=>{ui.intlTab=v;render();})')}<div style="height:10px"></div>${body}`;
 }
 function renderLegacy() {
   const t = ui.legacyTab || 'career';
@@ -11452,7 +11621,7 @@ function renderMatchday() {
   const hc = staffIn(me, 'head');
   return `${pageTitle('Match day', `${fixtureContextLabel(fx) || COMPS[fx.comp].name} · ${fx.event === 'ODIWC' ? '' : fx.stage === 'league' ? 'Round ' + fx.round + ' · ' : fx.round + ' · '}${dateStr(fx.day)}`)}
   <div class="grid">
-    ${panel('', `<div class="hero matchday-hero ${isNationalFixture(fx) ? 'matchday-national' : ''}"><span class="matchday-crest" onclick="showTeam('${fx.home}')">${badge(fx.home, true)}</span><div class="mid"><div class="comp">${fixtureContextLabel(fx) || matchKind(fx.comp)} · ${fmt === 'FC' ? (fx.comp === 'TEST' ? '5 days' : '4 days') : (pre.overs || FORMATS[fmt].overs) + ' overs'}</div><div class="vs matchday-name">${esc(teamDef(fx.home).nick)} v ${esc(teamDef(fx.away).nick)}</div><div class="meta">${v.ground}${fmt !== 'FC' ? ` · <span class="pitch-wx" style="margin:0"><svg viewBox="0 0 24 24" aria-hidden="true">${SKY_ICON[pre.cond.days[0].sky]}</svg>${SKY_SHORT[pre.cond.days[0].sky]}${pre.cond.days[0].lost ? ' · ' + pre.cond.days[0].lost + ' ov lost' : ''}</span>` : ''}</div>${fixtureNeutralLabel(fx) ? `<div class="neutral-venue">${esc(fixtureNeutralLabel(fx))}</div>` : ''}</div><span class="matchday-crest" onclick="showTeam('${fx.away}')">${badge(fx.away, true)}</span></div>
+    ${panel('', `<div class="hero matchday-hero ${isNationalFixture(fx) ? 'matchday-national' : ''}"><span class="matchday-crest" onclick="showTeam('${fx.home}')">${badge(fx.home, true)}</span><div class="mid"><div class="comp">${fixtureContextLabel(fx) || matchKind(fx.comp)} · ${fmt === 'FC' ? (fx.comp === 'TEST' ? '5 days' : '4 days') : (pre.overs || FORMATS[fmt].overs) + ' overs'}</div><div class="vs matchday-name">${esc(teamDef(fx.home).nick)} v ${esc(teamDef(fx.away).nick)}</div><div class="meta">${v.ground}${fx.dayNight?' · Day/night':''}${fmt !== 'FC' ? ` · <span class="pitch-wx" style="margin:0"><svg viewBox="0 0 24 24" aria-hidden="true">${SKY_ICON[pre.cond.days[0].sky]}</svg>${SKY_SHORT[pre.cond.days[0].sky]}${pre.cond.days[0].lost ? ' · ' + pre.cond.days[0].lost + ' ov lost' : ''}</span>` : ''}</div>${fixtureNeutralLabel(fx) ? `<div class="neutral-venue">${esc(fixtureNeutralLabel(fx))}</div>` : ''}</div><span class="matchday-crest" onclick="showTeam('${fx.away}')">${badge(fx.away, true)}</span></div>
       ${bilateralSeriesHtml(fx)}
       ${pitchReport(pre, v, fmt, '', fx)}
       ${fmt === 'FC' ? forecastRow(pre, fmt, fx) : ''}
@@ -12862,8 +13031,9 @@ function legacyRecordNote(row, set) {
 // Legacy > Records: real all-time tables with this save's players ranked among them, or this save's own book.
 function renderLegacyRecords() {
   const mode = ui.rrMode || 'all';
-  const top = seg([['all','All-time'],['save','This save'],['miles','Milestones']], mode, '(v=>{ui.rrMode=v;render();})');
+  const top = seg([['all','All-time'],['save','This save'],['ground','Grounds'],['miles','Milestones']], mode, '(v=>{ui.rrMode=v;render();})');
   if (mode === 'save') return `${top}<div style="height:8px"></div>${renderRecords()}`;
+  if (mode === 'ground') return `${top}<div style="height:8px"></div>${groundRecordsHtml()}`;
   if (mode === 'miles') return `${top}<div style="height:8px"></div>${renderMilestones()}`;
   const set = ui.rrSet || 'TEST', aus = set !== 'SHIELD' && ui.rrScope === 'aus';
   const tabs = REAL_RECORDS[set][aus ? 'aus' : 'world'];
