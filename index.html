@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.142 Build 219', title: 'Career Opponent Statistics', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.143 Build 220', title: 'Player Awards & Honours', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -7141,6 +7141,11 @@ function applyMatch(M) {
       st[inn.bowl].ra += inn.runs; st[inn.bowl].ba += balls; st[inn.bowl].wt += inn.wkts;
     });
   }
+  ensureDomesticMatchAwards();
+  if (!M.abandoned && !M.result.noResult && M.potm && P(M.potm)) {
+    const counts = game.domesticMatchAwards[M.potm] || (game.domesticMatchAwards[M.potm] = {});
+    counts[fmt] = (counts[fmt] || 0) + 1;
+  }
   fx.result = { winner: res.winner, draw: !!res.draw && !res.advanced, tie: !!res.tie, noResult: !!res.noResult && !res.advanced, text: res.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
   recordPersistentCalibrationMatch(M);
   groundRecordMatch(M);
@@ -11711,6 +11716,44 @@ function confirmRelease(id) {
 function doRelease(id) { const r = releasePlayer(id); flash(r.ok ? 'Player released.' : r.reason); autosave(); render(); }
 
 // §23 PLAYER PROFILE ------------------------------------------------------------------
+// Build 220: awards use existing honour rolls and compact match award counters.
+function domesticMatchAwardSnapshot() {
+  const counts = {};
+  for (const f of game.season?.fixtures || []) {
+    if (!COMPS[f.comp] || COMPS[f.comp].intl || !f.result?.potm || f.result.noResult) continue;
+    const row = counts[f.result.potm] || (counts[f.result.potm] = {});
+    const fmt = COMPS[f.comp].fmt;
+    row[fmt] = (row[fmt] || 0) + 1;
+  }
+  return counts;
+}
+function ensureDomesticMatchAwards() {
+  if (!game.domesticMatchAwards) game.domesticMatchAwards = domesticMatchAwardSnapshot();
+}
+function playerAwardsPanel(p) {
+  const id = p.id, rows = [], add = (year, label, detail='') => rows.push({year,label,detail});
+  for (const h of game.history || []) {
+    const a = h.awards || {};
+    if (a.poy?.id === id) add(h.year,'Domestic player of the year');
+    if (a.young?.id === id) add(h.year,'Young domestic player of the year');
+    for (const f of FMT_LIST) if (a.best?.[f]?.id === id) add(h.year,compName(f)+' player of the year');
+  }
+  const labels = {overall:'International player of the year',young:'Young international player',bat:'International batter of the year',bowl:'International bowler of the year',FC:'Test player of the year',OD:'ODI player of the year',T20:'T20I player of the year'};
+  for (const h of game.intlSeasonHonours || []) for (const [key,label] of Object.entries(labels)) if (h.winners?.[key]?.id === id) add(h.year,label);
+  for (const h of game.worldCupReviews || []) if (h.awards?.pot?.id === id) add(h.year,'Player of the tournament',h.event==='ODIWC'?'ODI World Cup':h.event==='CT'?'Champions Trophy':'T20 World Cup');
+  rows.sort((a,b)=>b.year-a.year);
+  const series = (p.seriesHonours || []).slice().sort((a,b)=>b.year-a.year);
+  const dom = (game.domesticMatchAwards || domesticMatchAwardSnapshot())[id] || {};
+  const intl = {};
+  for (const [key,r] of Object.entries(game.nationalMatchRecords || {})) {
+    const f = key.split('_').pop(); intl[f] = (intl[f] || 0) + (r.potm?.[id] || 0);
+  }
+  const row = (label,detail,value) => `<div class="row"><div class="stack"><span class="main-t">${esc(label)}</span>${detail?`<span class="sub-t">${esc(detail)}</span>`:''}</div><b>${esc(String(value))}</b></div>`;
+  const empty = '<div class="empty">No recorded awards yet.</div>';
+  const count = x => FMT_LIST.reduce((n,f)=>n+(x[f]||0),0);
+  return `<div class="grid">${panel('Player of the match',`<div class="rows">${row('Domestic','Shield '+(dom.FC||0)+' · One-Day '+(dom.OD||0)+' · T20 '+(dom.T20||0),count(dom))}${row('International','Test '+(intl.FC||0)+' · ODI '+(intl.OD||0)+' · T20I '+(intl.T20||0),count(intl))}</div><div class="pb xs muted">Recorded awards only. Earlier domestic seasons and international matches not retained in the award records may be missing.</div>`,{flush:true})}${panel('Major individual awards',rows.length?'<div class="rows">'+rows.map(h=>row(h.label,h.detail,seasonSpan(h.year))).join('')+'</div>':empty,{flush:true})}${panel('International player of the series',series.length?'<div class="rows">'+series.map(h=>row('v '+teamName(h.opponent),h.format,h.year)).join('')+'</div>':empty,{flush:true})}</div>`;
+}
+
 function showPlayer(id, tab) {
   const p = P(id); if (!p) return;
   tab = tab || 'over';
@@ -11722,7 +11765,7 @@ function showPlayer(id, tab) {
     ${retirementStatus(p)==='announced'?'<div class="note warn" style="margin-bottom:9px">Retiring at the end of this season. Contract extensions are unavailable.</div>':retirementStatus(p)==='considering'?'<div class="xs muted" style="margin-bottom:9px">Considering retirement at season end.</div>':''}
     <div class="ratings3">${(() => { const sp = specialistOf(p); return FMT_LIST.map(f => `<div class="${sp.label && sp.best === f ? 'best' : ''}"><div class="v">${overall(p, f)}</div><div class="l">${compName(f).toUpperCase()}</div></div>`).join(''); })()}</div>
     ${(() => { const sp = specialistOf(p), st = styleOf(p); return sp.label || st ? `<div class="xs muted" style="margin-top:6px">${st ? esc(st.desc) : ''}${sp.label ? `${st ? ' ' : ''}<b class="spec ${sp.best}">${sp.label}</b>.` : ''}</div>` : ''; })()}<div style="height:10px"></div>
-    ${seg([['over','Overview'],['stats','Statistics'],['hist','Career'],['contract','Contract']], tab, `(t=>showPlayer('${id}',t))`)}<div style="height:10px"></div>`;
+    ${seg([['over','Overview'],['stats','Statistics'],['hist','Career'],['awards','Awards'],['contract','Contract']], tab, `(t=>showPlayer('${id}',t))`)}<div style="height:10px"></div>`;
   let body;
   if (tab === 'stats') {
     const t = src => `<div class="stats-scroll-note xs muted">Swipe across the table for bowling and fielding figures →</div><div class="tbl-wrap profile-stats-scroll" role="region" aria-label="Player statistics table, scroll horizontally for more columns" tabindex="0"><table class="tbl"><thead><tr><th></th><th>M</th><th>Inn</th><th>NO</th><th>Runs</th><th>Avg</th><th>SR</th><th>100/50</th><th>HS</th><th>W</th><th>Avg</th><th>Econ</th><th>BB</th><th>Ct</th></tr></thead><tbody>${FMT_LIST.map(f => { const s = src[f]; return `<tr><td>${compName(f)}</td><td>${s.m}</td><td>${s.inn}</td><td>${s.no}</td><td>${s.r}</td><td>${fmtNum(batAvgOf(s))}</td><td>${s.b ? fmtNum(srOf(s), 0) : '–'}</td><td>${s.c100}/${s.c50}</td><td>${hsStr(s)}</td><td>${s.w}</td><td>${fmtNum(bowlAvgOf(s))}</td><td>${fmtNum(econOf(s))}</td><td>${bbStr(s)}</td><td>${s.ct}${s.st ? '/' + s.st : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
@@ -11731,8 +11774,9 @@ function showPlayer(id, tab) {
     const value = askingSalary(p), salary = p.contract ? p.contract.salary : null;
     body = `<div class="panel"><div class="rows"><div class="kv"><span>Nationality</span><span>${nationTag(p.nat)} ${esc(NATIONS[p.nat] || p.nat)}</span></div><div class="kv"><span>Club</span><span>${esc(p.teamId ? teamName(p.teamId) : 'Free agent')}</span></div><div class="kv"><span>Personality</span><span>${PERSONAS[ensurePersona(p)].label}</span></div><div class="kv"><span>Current deal</span><span>${salary == null ? 'Not contracted' : money(salary) + ' × ' + p.contract.years + ' yr'}</span></div><div class="kv"><span>Estimated market salary</span><span>${money(value)}</span></div>${salary != null ? `<div class="kv"><span>Annual contract value to club</span><span class="${value > salary ? 'win' : ''}">${value > salary ? money(value - salary) + ' below market' : value < salary ? money(salary - value) + ' above market' : 'Market rate'}</span></div>` : ''}<div class="kv"><span>Contract expectations</span><span>${contractConcern(p) ? 'Concerns raised' : 'No active grievance'}</span></div></div></div>`;
   } else if (tab === 'hist') {
-    body = `${careerChart(p)}${p.seriesHonours?.length ? `<div class="panel" style="margin-bottom:9px"><div class="ph"><h3>International Player of the Series</h3></div><div class="rows">${p.seriesHonours.map(h=>`<div class="kv"><span>${h.year} · ${esc(h.format)}</span><span>${esc(teamName(h.opponent))}</span></div>`).join('')}</div></div>` : ''}<div class="panel"><div class="rows">
-      <div class="kv"><span>International caps</span><span>Tests ${p.caps.FC} · ODIs ${p.caps.OD} · T20Is ${p.caps.T20}</span></div></div></div>`;
+    body = `${careerChart(p)}<div class="panel"><div class="rows"><div class="kv"><span>International caps</span><span>Tests ${p.caps.FC} · ODIs ${p.caps.OD} · T20Is ${p.caps.T20}</span></div></div></div>`;
+  } else if (tab === 'awards') {
+    body = playerAwardsPanel(p);
   } else {
     body = profileOverview(p, own);
   }
