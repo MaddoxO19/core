@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.143 Build 220', title: 'Player Awards & Honours', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
+const BUILD = { version: 'v0.9.144 Build 221', title: 'Consolidated Player Honours', engine: 'C3.1F Ball-by-Ball with Elite Ramp and Collapse Brake' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -11741,8 +11741,15 @@ function playerAwardsPanel(p) {
   const labels = {overall:'International player of the year',young:'Young international player',bat:'International batter of the year',bowl:'International bowler of the year',FC:'Test player of the year',OD:'ODI player of the year',T20:'T20I player of the year'};
   for (const h of game.intlSeasonHonours || []) for (const [key,label] of Object.entries(labels)) if (h.winners?.[key]?.id === id) add(h.year,label);
   for (const h of game.worldCupReviews || []) if (h.awards?.pot?.id === id) add(h.year,'Player of the tournament',h.event==='ODIWC'?'ODI World Cup':h.event==='CT'?'Champions Trophy':'T20 World Cup');
-  rows.sort((a,b)=>b.year-a.year);
-  const series = (p.seriesHonours || []).slice().sort((a,b)=>b.year-a.year);
+  // Group repeat honours by award type, tournament or series opponent and format.
+  for (const h of p.seriesHonours || []) add(h.year,'International player of the series',h.format+' · v '+teamName(h.opponent));
+  const grouped = new Map();
+  for (const h of rows) {
+    const key = JSON.stringify([h.label,h.detail]);
+    const g = grouped.get(key) || {label:h.label,detail:h.detail,count:0,years:[]};
+    g.count++; g.years.push(h.year); grouped.set(key,g);
+  }
+  const honours = [...grouped.values()].sort((a,b)=>b.count-a.count||Math.max(...b.years)-Math.max(...a.years)||a.label.localeCompare(b.label));
   const dom = (game.domesticMatchAwards || domesticMatchAwardSnapshot())[id] || {};
   const intl = {};
   for (const [key,r] of Object.entries(game.nationalMatchRecords || {})) {
@@ -11751,7 +11758,7 @@ function playerAwardsPanel(p) {
   const row = (label,detail,value) => `<div class="row"><div class="stack"><span class="main-t">${esc(label)}</span>${detail?`<span class="sub-t">${esc(detail)}</span>`:''}</div><b>${esc(String(value))}</b></div>`;
   const empty = '<div class="empty">No recorded awards yet.</div>';
   const count = x => FMT_LIST.reduce((n,f)=>n+(x[f]||0),0);
-  return `<div class="grid">${panel('Player of the match',`<div class="rows">${row('Domestic','Shield '+(dom.FC||0)+' · One-Day '+(dom.OD||0)+' · T20 '+(dom.T20||0),count(dom))}${row('International','Test '+(intl.FC||0)+' · ODI '+(intl.OD||0)+' · T20I '+(intl.T20||0),count(intl))}</div><div class="pb xs muted">Recorded awards only. Earlier domestic seasons and international matches not retained in the award records may be missing.</div>`,{flush:true})}${panel('Major individual awards',rows.length?'<div class="rows">'+rows.map(h=>row(h.label,h.detail,seasonSpan(h.year))).join('')+'</div>':empty,{flush:true})}${panel('International player of the series',series.length?'<div class="rows">'+series.map(h=>row('v '+teamName(h.opponent),h.format,h.year)).join('')+'</div>':empty,{flush:true})}</div>`;
+  return `<div class="grid">${panel('Player of the match',`<div class="rows">${row('Domestic','Shield '+(dom.FC||0)+' · One-Day '+(dom.OD||0)+' · T20 '+(dom.T20||0),count(dom))}${row('International','Test '+(intl.FC||0)+' · ODI '+(intl.OD||0)+' · T20I '+(intl.T20||0),count(intl))}</div>`,{flush:true})}${panel('Individual honours',honours.length?'<div class="rows">'+honours.map(h=>row(h.label,h.detail,h.count)).join('')+'</div>':empty,{flush:true})}</div>`;
 }
 
 function showPlayer(id, tab) {
@@ -14136,14 +14143,14 @@ function careerOpponentPanel(p, intl) {
   const fmt = ui[field] || 'ALL';
   const formats = intl ? [['ALL','All'],['FC','Test'],['OD','ODI'],['T20','T20I']] : [['ALL','All'],['FC','Shield'],['OD','One-Day'],['T20','T20']];
   const indices = fmt === 'ALL' ? [0,2,4] : [FMT_LIST.indexOf(fmt)*2];
-  const totals = indices.reduce((a,i)=>{const v=(intl?p.stats.intl:p.stats.career)?.[FMT_LIST[i/2]]; a[0]+=v?.r||0; a[1]+=v?.w||0; return a;},[0,0]);
+
   const rows = Object.entries(p.oppCareer || {}).filter(([k])=>k.startsWith(scope+':')).map(([k,v])=>({name:intl?(NATIONS[k.slice(2)]||k.slice(2)):teamName(k.slice(2)),r:indices.reduce((a,i)=>a+(v[i]||0),0),w:indices.reduce((a,i)=>a+(v[i+1]||0),0)})).filter(x=>x.r||x.w);
   rows.sort((a,b)=>isBowlerProfile(p)?b.w-a.w||b.r-a.r:b.r-a.r||b.w-a.w);
   const known = rows.reduce((a,x)=>[a[0]+x.r,a[1]+x.w],[0,0]);
-  const unknown = [Math.max(0,totals[0]-known[0]),Math.max(0,totals[1]-known[1])];
+
   const num = n=>n.toLocaleString('en-AU');
   const line=(name,r,w)=>`<tr><td>${esc(name)}</td><td>${num(r)}</td><td>${num(w)}</td></tr>`;
-  return `<div class="panel" style="margin-bottom:10px"><div class="ph"><h3>${intl?'International':'Domestic'} career by opponent</h3></div><div class="pb">${seg(formats,fmt,`(t=>{ui.${field}=t;showPlayer('${p.id}','hist')})`)}<table class="tbl clean" style="margin-top:8px"><thead><tr><th>Opponent</th><th>Runs</th><th>Wickets</th></tr></thead><tbody>${rows.map(x=>line(x.name,x.r,x.w)).join('')}${unknown.some(Boolean)?line('Earlier / unattributed',...unknown):''}${line('Career total',...totals)}</tbody></table>${unknown.some(Boolean)?'<div class="xs muted" style="margin-top:8px">Earlier career figures have no complete opponent breakdown. New matches are recorded automatically.</div>':''}${!rows.length&&!unknown.some(Boolean)?'<div class="xs muted" style="margin-top:8px">No runs or wickets recorded in this selection.</div>':''}</div></div>`;
+  return `<div class="panel" style="margin-bottom:10px"><div class="ph"><h3>${intl?'International':'Domestic'} career by opponent</h3></div><div class="pb">${seg(formats,fmt,`(t=>{ui.${field}=t;showPlayer('${p.id}','hist')})`)}<table class="tbl clean" style="margin-top:8px"><thead><tr><th>Opponent</th><th>Runs</th><th>Wickets</th></tr></thead><tbody>${rows.map(x=>line(x.name,x.r,x.w)).join('')}${rows.length?line('Total',...known):''}</tbody></table>${!rows.length?'<div class="xs muted" style="margin-top:8px">No runs or wickets recorded in this selection.</div>':''}</div></div>`;
 }
 function careerChart(p) { return careerOpponentPanel(p,false)+careerOpponentPanel(p,true); }
 function homeExtras() {
