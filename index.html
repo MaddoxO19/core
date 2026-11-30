@@ -1473,7 +1473,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.156 Build 233', title: 'Global Domestic Cricket Ecosystem', engine: 'C3.1I Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.157 Build 234', title: 'Final Ground Presentation', engine: 'C3.1I Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -8601,26 +8601,15 @@ const GROUND_NEW_FACT_SOURCES={
  GND_NZ_3:'https://seddonpark.com/public/about',
  GND_WI_4:'https://www.icc-cricket.com/tournaments/t20cricketworldcup/fans/venue-guides'
 };
-function groundCareerFact(id,comp){
- const g=game?.groundRecords?.[id+'|'+comp];
- if(!g||!(g.matches>0))return '';
- const label=COMPS[comp]?.name||comp;
- const n=g.matches,top=g.top?.bat?.[0];
- const avg=g.firstInnings>0?` Average first innings: ${Math.round(g.firstRuns/g.firstInnings).toLocaleString('en-AU')} runs.`:'';
- const best=top&&Number.isFinite(Number(top.v))?` Highest individual score: ${Number(top.v).toLocaleString('en-AU')}${top.no?'*':''}${top.name?' ('+top.name+')':''}.`:'';
- return `${n.toLocaleString('en-AU')} ${label} ${n===1?'match':'matches'}.${avg}${best}`;
-}
 function groundSharedInfo(venue,comp){
  const id=canonicalGroundRecordVenue(venue),meta=venueMeta(id),profile=groundProfile(id);
  const facts=meta.facts.slice(0,2);
- const careerFact=groundCareerFact(id,comp);
  const boundary=GROUND_BOUNDARY_EVIDENCE[id]||null;
- return {id,name:meta.name,city:meta.location,art:meta.art,profile,capacity:matchDayVenueCapacity(id),facts,careerFact,boundary:boundary?.text||'',boundarySource:boundary?.source||'',boundaryEstimated:!!boundary?.estimated,type:meta.type,country:meta.country,location:meta.location};
+ return {id,name:meta.name,city:meta.location,art:meta.art,profile,capacity:matchDayVenueCapacity(id),facts,boundary:boundary?.text||'',boundarySource:boundary?.source||'',boundaryEstimated:!!boundary?.estimated,type:meta.type,country:meta.country,location:meta.location};
 }
 function groundSharedFactsHtml(data){
  const facts=data.facts.map(x=>`<p>${esc(x)}</p>`).join('');
  return `${facts?`<div class="mhead">Ground facts</div><div class="ground-overview-facts">${facts}</div>`:''}
- ${data.careerFact?`<div class="mhead">Career statistics</div><div class="ground-overview-facts"><p>${esc(data.careerFact)}</p></div>`:''}
  ${data.boundary?`<div class="mhead">Boundary profile</div><div class="ground-overview-facts"><p>${esc(data.boundary)}</p></div>`:''}
  ${data.profile?.text?`<div class="mhead">Pitch characteristics</div><div class="ground-overview-facts"><p>${esc(data.profile.text)}</p></div>`:''}`;
 }
@@ -8638,8 +8627,8 @@ function groundRecordOverview(venue,comp){
    <div class="mhead">Ground overview</div>
    <div class="md-stadium-wrap">${visual}<div class="md-stadium-caption"><strong>${esc(d.name)}</strong><span>${esc(d.city||d.type)}</span></div></div>
    <div class="ground-overview-info">
-    <div><span class="muted">Location</span><strong>${esc(d.city||'Not available')}</strong></div>
-    <div><span class="muted">Capacity</span><strong>${d.capacity||'Not available'}</strong></div>
+    ${d.city?`<div><span class="muted">Location</span><strong>${esc(d.city)}</strong></div>`:''}
+    ${d.capacity?`<div><span class="muted">Capacity</span><strong>${esc(d.capacity)}</strong></div>`:''}
     <div><span class="muted">Ground type</span><strong>${esc(d.type)}</strong></div>
    </div>
    ${groundSharedFactsHtml(d)}
@@ -12406,7 +12395,7 @@ const MATCHDAY_GROUND_FACTS={
  'GND_WI_4':['The ground was one of the Caribbean venues for the 2024 men’s T20 World Cup.'],
  'GND_AFG_1':['Sheikh Zayed Cricket Stadium is in Abu Dhabi, United Arab Emirates.'],
  'GND_USA_0':['Grand Prairie was one of three US venues at the 2024 men’s T20 World Cup.'],
- 'GND_AUS_0':['The MCG uses portable cricket pitches grown away from the arena and installed for the cricket season.'],
+ 'GND_AUS_0':['Hosted the inaugural Test match in 1877 between Australia and England.','Home of the traditional Boxing Day Test.'],
  'GND_AUS_1':['The SCG staged a semi-final of the 2022 men’s T20 World Cup.'],
  'GND_AUS_2':['Adelaide Oval uses drop-in pitches and regularly hosts day/night cricket.'],
  'GND_AUS_3':['The Gabba was one of seven Australian host grounds at the 2022 men’s T20 World Cup.'],
@@ -12528,6 +12517,7 @@ const MATCHDAY_VENUE_META={
 };
 function standardGroundType(name){
  const v=String(name||'');
+ if(/^(Melbourne|Sydney) Cricket Ground$/i.test(v))return 'Stadium';
  if(/stadium/i.test(v))return 'Stadium';
  if(/oval/i.test(v))return 'Oval';
  if(/park/i.test(v))return 'Park';
@@ -12901,8 +12891,8 @@ function matchDayGroundPane(fx,pre){
  return `<section class="panel md-ground-pane"><div class="pb">
  <div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(d.name)}</strong><span>${esc(session)}</span></div></div>
  <div class="ground-overview-info">
-  <div><span class="muted">Location</span><strong>${esc(d.city||'Not available')}</strong></div>
-  <div><span class="muted">Capacity</span><strong>${d.capacity||'Not available'}</strong></div>
+  ${d.city?`<div><span class="muted">Location</span><strong>${esc(d.city)}</strong></div>`:''}
+  ${d.capacity?`<div><span class="muted">Capacity</span><strong>${esc(d.capacity)}</strong></div>`:''}
   <div><span class="muted">Ground type</span><strong>${esc(d.type)}</strong></div>
  </div>
  ${groundSharedFactsHtml(d)}
