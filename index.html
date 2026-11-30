@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.164 Build 241', title: 'Player Rating Integrity and Presentation Fixes', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.167 Build 244', title: 'Club Financial Sustainability', engine: 'C3.1L Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2761,12 +2761,112 @@ function bowlerEffective(M, inn, bowler) {
 }
 
 // B227: a genuinely unattainable chase calls for survival, not a scripted draw.
+// B242 proposal: Test-only match-situation and surface calibration (audit final calibration pass).
+const TEST_CAL_242 = Object.freeze({
+  lifeK: 0.08,            // pitch life: Test log-odds k x surface scale x (day index - 1.5); easier days 1-2, harder from day 3
+  lifeMid: 1.5,
+  fourthInnings: 0.08,    // extra Test fourth-innings surface term x surface scale
+  chasePursue: 0.90,      // pursue the target when runs needed <= 0.90 x estimated capacity
+  chaseSave: 1.05,        // bat for time when runs needed > 1.05 x estimated capacity (or the required rate is beyond reach)
+  chaseWear: 0.75,        // fourth-innings discount on the remaining batters' expected runs
+  chaseRate: 4.0,         // runs per over a side can realistically sustain when pursuing
+  survivalHorizonBalls: 1200, // Test survival mode may begin with up to 200 overs left (was 100, shared with FC)...
+  survivalOversPerWicket: 13, // ...but only when the time left is survivable: wickets in hand x 13 overs
+  declarationPushOvers: 150,  // full third-innings push (+0.5 intent) only with <= 150 overs left
+  earlyPushIntent: 0.15,      // smaller push while more time remains
+  bigLeadLongOvers: 150, bigLeadLong: 480,   // declare on a huge lead: 480 with more than 150 overs left,
+  bigLeadVeryLongOvers: 180, bigLeadVeryLong: 540, // 540 with more than 180 overs left (otherwise 420, as Build 241)
+  followOnAlways: 350,        // enforce at 350+; at 260-349 only if the opposition innings lasted under 80 overs;
+  followOnMidLead: 260, followOnMidOvers: 80, followOnShortOvers: 55, // at 200-259 only if under 55 overs
+  thirdSaveIntent: -0.45,     // third innings: a side behind or barely ahead that cannot set a winnable target bats for time
+  thirdSaveRiskLead: 120, thirdSaveBuildOvers: 75, thirdSaveTargetLead: 200, thirdSaveRate: 3.3,
+  saveDotMul: 1.30, saveSingleMul: 0.85, saveBoundaryMul: 0.60 // scoring shape while batting for time (wicket chance unchanged)
+});
+function isTestFC(M) { return M.comp === 'TEST' && M.fmt === 'FC'; }
+// Surface scale from the game's own PITCH_WEAR curves and the ground profile wear value.
+// standard 1.0, green 0.4, flat 0.7, dry 1.2, cracked 1.4; x (1 + 10 x (ground wear - 1)); bounded 0.4-1.8.
+const TEST_SURFACE_SCALE = new WeakMap();
+function testSurfaceScale(M) {
+  if (TEST_SURFACE_SCALE.has(M)) return TEST_SURFACE_SCALE.get(M);
+  const pw = PITCH_WEAR[M.cond && M.cond.pitch] || PITCH_WEAR.standard;
+  let s = Math.max(0.4, ((1 - pw.bat[4]) + (pw.spin[4] - 1)) / 0.10);
+  const prof = groundIsNewModel(M) ? groundProfile(M.venue) : null;
+  if (prof && prof.wear) s *= 1 + 10 * (prof.wear - 1);
+  s = Math.max(0.4, Math.min(1.8, s));
+  TEST_SURFACE_SCALE.set(M, s);
+  return s;
+}
+function testSurfaceLogit(M) {
+  let x = -0.01; // Build 241 Test term, unchanged
+  if (!M.cond) return x;
+  const s = testSurfaceScale(M);
+  x += TEST_CAL_242.lifeK * s * (matchDayIndex(M) - TEST_CAL_242.lifeMid);
+  if (M.innings.length === 4) x += TEST_CAL_242.fourthInnings * s;
+  return x;
+}
+// Expected Test runs per dismissal from an FC batting rating (fitted to Build 241 simulated band averages).
+function testExpectedRuns(r) { return Math.max(5, 28.5 + 1.08 * (r - 72.5) + 0.06 * Math.max(0, r - 84) ** 2); }
+// Runs the chasing side can realistically add: remaining batters' quality and wickets, and time left.
+function testChaseCapacity(M, inn) {
+  const left = inn.card.filter(c => !c.out).map(c => testExpectedRuns(batRating(P(c.id), 'FC'))).sort((a, b) => b - a);
+  const wkCap = (left.reduce((a, b) => a + b, 0) - (left.length ? left[left.length - 1] : 0)) * TEST_CAL_242.chaseWear;
+  const oversLeft = Math.max(0, mMaxBalls(M) - M.balls) / 6;
+  return Math.min(wkCap, oversLeft * TEST_CAL_242.chaseRate);
+}
+// Fourth-innings judgement: 'pursue' | 'cautious' | 'save'. Non-Test FC keeps the Build 241 rate test.
+function testChaseView(M, inn, need, wk, req) {
+  const rateOk = req <= (wk <= 3 ? 3.15 : wk <= 5 ? 3.65 : 4.45);
+  if (!isTestFC(M)) return rateOk ? 'pursue' : 'save';
+  const cap = testChaseCapacity(M, inn);
+  if (!rateOk || need > TEST_CAL_242.chaseSave * cap) return 'save';
+  return need <= TEST_CAL_242.chasePursue * cap ? 'pursue' : 'cautious';
+}
+function testSurvivalHorizon(M, inn) {
+  return Math.min(TEST_CAL_242.survivalHorizonBalls, Math.max(0, 10 - inn.wkts) * TEST_CAL_242.survivalOversPerWicket * 6);
+}
+// Third innings (including a follow-on): bat for time when behind or barely ahead and unable to set a winnable target.
+function testThirdSave(M, inn) {
+  if (!isTestFC(M) || M.innings.length !== 3 || inn.target || M.innings[2] !== inn) return false;
+  const lead = teamRuns(M, inn.bat) - teamRuns(M, inn.bowl);
+  if (lead >= TEST_CAL_242.thirdSaveRiskLead) return false;
+  const oversLeft = (mMaxBalls(M) - M.balls) / 6;
+  return oversLeft < TEST_CAL_242.thirdSaveBuildOvers + Math.max(0, TEST_CAL_242.thirdSaveTargetLead - lead) / TEST_CAL_242.thirdSaveRate;
+}
+// Third-innings intent. Non-Test FC returns exactly the Build 241 value.
+function fcThirdInningsIntent(M, inn) {
+  if (testThirdSave(M, inn)) return tacticsFor(M, inn.bat).bat === 'aggressive' ? 0 : TEST_CAL_242.thirdSaveIntent;
+  if (inn.followOn) return 0;
+  const lead = teamRuns(M, inn.bat) - teamRuns(M, inn.bowl);
+  if (lead > 150) return (isTestFC(M) && (mMaxBalls(M) - M.balls) / 6 > TEST_CAL_242.declarationPushOvers) ? TEST_CAL_242.earlyPushIntent : 0.5;
+  return 0;
+}
+function fcSavingMatch(M, inn) { return fcSurvivalMode(M, inn) || testThirdSave(M, inn); }
+// Batting for time: more dot balls, fewer singles and boundaries. The wicket chance is not changed here.
+function testSavingScoring(M, inn, out) {
+  if (!isTestFC(M) || !fcSavingMatch(M, inn) || tacticsFor(M, inn.bat).bat === 'aggressive') return out;
+  const w = out.weights.slice();
+  w[0] *= TEST_CAL_242.saveDotMul; w[1] *= TEST_CAL_242.saveSingleMul; w[2] *= TEST_CAL_242.saveSingleMul;
+  w[4] *= TEST_CAL_242.saveBoundaryMul; w[5] *= TEST_CAL_242.saveBoundaryMul;
+  return { ...out, weights: w };
+}
+function enforceFollowOn(M, lead, last, ballsLeft) {
+  if (ballsLeft <= 600) return false;
+  if (M.comp !== 'TEST') return lead >= 200;
+  const C = TEST_CAL_242;
+  return lead >= C.followOnAlways || (lead >= C.followOnMidLead && last.balls < C.followOnMidOvers * 6) || (lead >= 200 && last.balls < C.followOnShortOvers * 6);
+}
+function bigLeadDeclaration(M, available) {
+  if (M.comp !== 'TEST') return 420;
+  const C = TEST_CAL_242;
+  return available > C.bigLeadVeryLongOvers ? C.bigLeadVeryLong : available > C.bigLeadLongOvers ? C.bigLeadLong : 420;
+}
+
 function fcSurvivalMode(M, inn) {
   if(M.outcomeRules!==227||M.fmt!=='FC'||!inn.target)return false;
   const left=Math.max(0,mMaxBalls(M)-M.balls), need=inn.target-inn.runs;
-  if(left===0||need<=0||left>600)return false;
+  if(left===0||need<=0||left>(M.comp==='TEST'?testSurvivalHorizon(M,inn):600))return false;
   const wk=Math.max(0,10-inn.wkts),req=need*6/left;
-  return req>(wk<=3?3.15:wk<=5?3.65:4.45);
+  return testChaseView(M,inn,need,wk,req)==='save';
 }
 function battingIntent(M, inn) {
   const F = FORMATS[M.fmt];
@@ -2787,16 +2887,15 @@ function battingIntent(M, inn) {
       // only; the C3.1 ball-outcome equations are unchanged.
       const hoursLeft = ballsLeft / 15; // approximate playing hours, used only as context
       const wicketsInHand = Math.max(0, 10 - inn.wkts);
-      const feasible = req <= (wicketsInHand <= 3 ? 3.15 : wicketsInHand <= 5 ? 3.65 : 4.45);
+      const feasible = testChaseView(M, inn, need, wicketsInHand, req) === 'pursue';
       const danger = (inn.wkts >= 4 ? 0.12 : 0) + (inn.wkts >= 6 ? 0.16 : 0);
       if (fcSurvivalMode(M,inn) && tacticsFor(M,inn.bat).bat!=='aggressive') i -= 0.85;
       else if (!feasible && ballsLeft >= 30) i -= Math.min(0.75, 0.43 + danger + (hoursLeft <= 2 ? 0.12 : 0));
       else if (feasible && req >= 3.6) i += 0.18;
       else if (req < 2.8 && ballsLeft < 90) i += 0.1;
     }
-  } else if (M.fmt === 'FC' && M.innings.length === 3 && !inn.followOn) {
-    const lead = teamRuns(M, inn.bat) - teamRuns(M, inn.bowl);
-    if (lead > 150) i += 0.5;
+  } else if (M.fmt === 'FC' && M.innings.length === 3) {
+    i += fcThirdInningsIntent(M, inn);
   }
   if (M.fmt !== 'FC' && ph !== 'death') { if (inn.wkts >= 7) i -= 0.35; else if (inn.wkts >= 5) i -= 0.15; }
   return clamp(i, -0.9, 1.5);
@@ -2867,7 +2966,7 @@ let ENGINE_EXPERIMENT_C3 = true;
 // -0.15 to -0.01. Measured on a seeded 3-season, 2-seed sample (about 780 Test and 700 Shield
 // innings): Test runs per wicket 36.9 -> 31.1 (2019 to 2024-25 Tests: 30.31, ESPNcricinfo), Shield
 // 32.2 -> 30.4, Test innings of 500+ 12.4% -> 7.3%. One-day and T20 values are unchanged.
-const C31_HAZARD_LOGIT_ADJ = {FC:-0.06,OD:0,T20:-0.12};
+const C31_HAZARD_LOGIT_ADJ = {FC:-0.06,OD:-0.18,T20:-0.20};
 // B229: modest exceptional-skill ramp strengths in log-odds, calibrated separately by discipline and format.
 const ELITE_RAMP = { bat: { FC:0.24, OD:0.22, T20:0.18 }, bowl: { FC:0.20, OD:0.18, T20:0.15 } };
 function ballContextC3(M, inn, batter, bowler, sc) {
@@ -2916,7 +3015,7 @@ function ballContextC3(M, inn, batter, bowler, sc) {
   // B179: Test-only 0.15 log-odds survival adjustment. In an initial 70-match
   // ball-by-ball sample, Test draws increased from 1/70 to 5/70. Shield and
   // white-ball dismissals are untouched. This is provisional, not a hard draw quota.
-  let hazard = logistic(logit(baseHazard) - 0.37 * gap + Math.log(contextMul) + initialRisk + fatigueRisk + phaseRisk + wicketRisk + longInningsRisk + collapseBrake + C31_HAZARD_LOGIT_ADJ[fmt] + (M.comp === 'TEST' ? -0.01 : 0) + eliteAdj);
+  let hazard = logistic(logit(baseHazard) - 0.37 * gap + Math.log(contextMul) + initialRisk + fatigueRisk + phaseRisk + wicketRisk + longInningsRisk + collapseBrake + C31_HAZARD_LOGIT_ADJ[fmt] + (M.comp === 'TEST' ? testSurfaceLogit(M) : 0) + eliteAdj);
   hazard = clamp(hazard, fmt === 'FC' ? 0.007 : fmt === 'OD' ? 0.010 : 0.016, fmt === 'FC' ? 0.042 : fmt === 'OD' ? 0.065 : 0.095);
   // Reweight the *conditional* scoring distribution independently from hazard:
   // remove a fraction of the extreme matchup boundary multiplier without
@@ -2968,11 +3067,11 @@ function ballContext(M, inn, batter, bowler, sc) {
   let out=internationalWhiteBallEdge(M, inn, batter, bowler, styled);
   // Only established FC batters consciously playing for time receive a modest
   // additional survival benefit. No score floors or automatic outcomes.
-  if(fcSurvivalMode(M,inn)&&tacticsFor(M,inn.bat).bat!=='aggressive'&&sc.b>=12){
+  if(fcSavingMatch(M,inn)&&tacticsFor(M,inn.bat).bat!=='aggressive'&&sc.b>=12){
     const settled=Math.min(1,(sc.b-12)/36);
     out={...out,pW:Math.max(.006,out.pW*(1-.16*settled))};
   }
-  if(!groundIsNewModel(M))return out;
+  out=testSavingScoring(M,inn,out);if(!groundIsNewModel(M))return out;
   const p=LEGACY_GROUND_IDENTITIES[M.venue];if(!p&&!M.dayNight)return out;
   const adjusted={...out,weights:out.weights.slice()};
   if(p){const sixShift=p.straight==='short'?1.045:p.straight==='long'?.974:1;const squareShift=p.square==='short'?1.026:1;const multiplier=sixShift*squareShift;adjusted.weights[5]*=multiplier;adjusted.weights[4]*=1-(multiplier-1)*1.35;}
@@ -3045,7 +3144,7 @@ function shouldDeclare(M, inn) {
     const available = oversLeft;
     // A declaration with a narrow lead and almost no time is poor captaincy.
     // Conversely, enormous leads justify leaving more time to take wickets.
-    if (lead >= 420 && available >= 25) return true;
+    if (lead >= bigLeadDeclaration(M, available) && available >= 25) return true;
     if (lead >= 300 && available <= 125 && available >= 45) return true;
     if (lead >= 235 && available <= 90 && available >= 42) return true;
     if (lead >= 180 && available <= 62 && available >= 36) return true;
@@ -3349,7 +3448,7 @@ function nextInnings(M) {
   if (n === 2) {
     const lead = M.innings[0].runs - last.runs;
     const ballsLeft = mMaxBalls(M) - M.balls;
-    if (lead >= 200 && ballsLeft > 600) return startInnings(M, last.bat, last.bowl, { followOn: true });
+    if (enforceFollowOn(M, lead, last, ballsLeft)) return startInnings(M, last.bat, last.bowl, { followOn: true });
     return startInnings(M, M.innings[0].bat, M.innings[0].bowl, {});
   }
   if (n === 3) {
@@ -6071,20 +6170,22 @@ const FACILITIES = {
   stadium:  { label:'Stadium and members', desc:'Improves matchday services, membership and spectator demand. Venue capacity does not change.', eff: l => `${l<=1?'Baseline attendance demand':'+'+Math.round((stadiumDemandMultiplier(l)-1)*100)+'% attendance demand'} · fixed venue capacity` }
 };
 const TICKET = { low:{ label:'Low prices', demand:1.15, price:0.75, fans:+1 }, standard:{ label:'Standard', demand:1, price:1, fans:0 }, premium:{ label:'Premium', demand:0.85, price:1.35, fans:-1 } };
-const FIN = { tv: 1100000, sponsorBase: 700000, upkeep: 60000, prize: { SHIELD:300000, T20C:250000, ODC:150000 }, finalBonus: 50000 };
-function blankLedger() { return { gate:0, sponsor:0, tv:0, prize:0, other:0, wages:0, staff:0, upkeep:0, upgrades:0, events:0, months:0 }; }
+const FIN = { tv: 1800000, sponsorBase: 850000, upkeep: 45000, prize: { SHIELD:400000, T20C:350000, ODC:225000 }, finalBonus: 75000 };
+function blankLedger() { return { gate:0, sponsor:0, tv:0, members:0, prize:0, other:0, wages:0, staff:0, upkeep:0, upgrades:0, events:0, months:0 }; }
 function initFinances() { return { cash: 1000000, ticket: 'standard', fans: 60, fac: { training:1, medical:1, academy:1, stadium:1 }, ledger: blankLedger(), history: [] }; }
 function facLevel(k) { return game.fin ? game.fin.fac[k] : 1; }
 function upgradeCost(k) { return facLevel(k) * 400000; }
-function income(L) { return L.gate + L.sponsor + L.tv + L.prize + L.other; }
+function income(L) { return L.gate + L.sponsor + L.tv + (L.members||0) + L.prize + L.other; }
 function spend(L) { return L.wages + L.staff + L.upkeep + L.upgrades + L.events; }
-function finBook(key, amt) { const f = game.fin; f.ledger[key] += Math.abs(amt); f.cash += (['gate','sponsor','tv','prize','other'].includes(key) ? 1 : -1) * Math.abs(amt); }
+function finBook(key, amt) { const f = game.fin; f.ledger[key] = (f.ledger[key]||0) + Math.abs(amt); f.cash += (['gate','sponsor','tv','members','prize','other'].includes(key) ? 1 : -1) * Math.abs(amt); }
 function sponsorRate() { return FIN.sponsorBase * (0.6 + game.gm.rep / 100) * (0.7 + game.fin.fans / 150); }
+function membershipRate() { return 350000 * (0.5 + game.fin.fans / 100) * (1 + 0.15 * (facLevel('stadium') - 1)); }
 function payMonth() {
   const f = game.fin; if (!f || f.ledger.months >= 6) return;
   f.ledger.months++;
   finBook('tv', FIN.tv / 6);
   finBook('sponsor', sponsorRate() / 6);
+  finBook('members', membershipRate() / 6);
   finBook('wages', payroll(U()) / 6);
   finBook('staff', staffPayroll(U()) / 6);
 }
@@ -6928,15 +7029,19 @@ function generatedStartingAge() {
   for(const [lo,hi,weight] of bins){at+=weight;if(r<at)return randInt(lo,hi);}
   return 30;
 }
+const AUTHENTIC_242 = {"AUS:sean abbott":[34,true,"PACE",null,null],"AUS:pat cummins":[33,true,"PACE",null,null],"AUS:joel davies":[22,true,"SLA",null,null],"AUS:oliver davies":[25,true,"MID",null,null],"AUS:ben dwarshuis":[32,true,"PACE",null,null],"AUS:jack edwards":[26,true,"BAR",null,null],"AUS:ryan hadley":[27,true,"SEAM",null,null],"AUS:liam hatcher":[30,true,"PACE",null,null],"AUS:josh hazlewood":[35,true,"PACE",null,null],"AUS:ryan hicks":[21,true,"WK",null,null],"AUS:bryce jackson":[26,true,"PACE",null,null],"AUS:riley kingsell":[21,true,"MID",null,null],"AUS:sam konstas":[20,true,"OPEN",null,null],"AUS:nathan lyon":[38,true,"OFF",null,null],"AUS:nic maddinson":[34,true,"MID",null,null],"AUS:jack nisbet":[23,true,"SEAM",null,null],"AUS:kurtis patterson":[33,true,"MID",null,null],"AUS:josh philippe":[29,true,"WK",null,null],"AUS:will salzmann":[22,true,"BWAR",null,null],"AUS:tanveer sangha":[24,true,"LEG",null,null],"AUS:lachlan shaw":[23,true,"WK",null,null],"AUS:steve smith":[37,true,"TOP",null,null],"AUS:mitchell starc":[36,true,"PACE",null,null],"AUS:charlie stobo":[31,true,"SEAM",null,null],"AUS:charlie anderson":[21,true,"SEAM",null,null],"AUS:jake scott":[21,true,"BWAR",null,null],"AUS:harjas singh":[21,true,null,null,null],"AUS:tom balkin":[22,true,"SEAM",null,null],"AUS:xavier bartlett":[27,true,"PACE",null,null],"AUS:hugo burdon":[24,true,"MID",null,null],"AUS:jack clayton":[27,true,"MID",null,null],"AUS:cameron gannon":[37,true,"PACE",null,null],"AUS:lachlan hearne":[25,true,"MID",null,null],"AUS:hayden kerr":[30,true,"BAR",null,null],"AUS:marnus labuschagne":[32,true,"MID",null,null],"AUS:angus lovell":[27,true,"MID",null,null],"AUS:dylan mclachlan":[27,true,null,null,null],"AUS:michael neser":[36,true,"BWAR",null,null],"AUS:jimmy peirson":[33,true,"WK",null,null],"AUS:matthew renshaw":[30,true,"OPEN",null,null],"AUS:jem ryan":[22,true,"PACE",null,null],"AUS:jack sinfield":[23,true,"OFF",null,null],"AUS:mark steketee":[32,true,"PACE",null,null],"AUS:tom straker":[21,true,"SEAM",null,null],"AUS:mitchell swepson":[32,true,"LEG",null,null],"AUS:callum vidler":[20,true,"PACE",null,null],"AUS:hugh weibgen":[21,true,"MID",null,null],"AUS:tom whitney":[23,true,"PACE",null,null],"AUS:jack wildermuth":[33,true,"BWAR",null,null],"AUS:adam zampa":[34,true,"LEG",null,null],"AUS:tom campbell":[23,false,null,null,null],"AUS:steven hogan":[19,true,null,null,null],"AUS:charlie lachmund":[23,false,null,null,null],"AUS:oli patterson":[20,true,"SEAM",null,null],"AUS:wes agar":[29,true,"PACE",null,null],"AUS:jordan buckingham":[26,true,"PACE",null,null],"AUS:alex carey":[35,true,"WK",null,null],"AUS:brendan doggett":[32,true,"PACE",null,null],"AUS:jake fraser-mcgurk":[24,true,"MID",null,null],"AUS:matthew gilkes":[27,true,"WK",null,null],"AUS:travis head":[32,true,"OPEN",null,null],"AUS:henry hunt":[29,true,"MID",null,null],"AUS:hanno jacobs":[null,false,null,null,null],"AUS:spencer johnson":[30,true,"PACE",null,null],"AUS:jake lehmann":[34,true,"MID",null,null],"AUS:ben manenti":[29,true,"OFF",null,null],"AUS:nathan mcandrew":[33,true,"PACE",null,null],"AUS:noah mcfadyen":[20,false,null,null,null],"AUS:nathan mcsweeney":[27,true,"MID",null,null],"AUS:harry nielsen":[31,true,"WK",null,null],"AUS:lloyd pope":[26,true,"LEG",null,null],"AUS:henry thornton":[29,true,"PACE",null,null],"AUS:campbell thompson":[22,true,"SEAM",null,null],"AUS:jason sangha":[27,true,"BAR",null,null],"AUS:liam scott":[25,true,"BWAR",null,null],"AUS:mackenzie harvey":[26,true,"MID",null,null],"AUS:jerrssis wadia":[24,true,"BAR",null,null],"AUS:jake weatherald":[31,true,"OPEN",null,null],"AUS:thomas brown":[null,false,null,null,null],"AUS:kane halfpenny":[null,false,null,null,null],"AUS:douwtjie hoogenboezem":[null,false,null,null,null],"AUS:hayden schiller":[null,false,null,null,null],"AUS:marcus bean":[22,true,"SEAM",null,null],"AUS:gabe bell":[31,true,"PACE",null,null],"AUS:jackson bird":[39,true,"PACE",null,null],"AUS:iain carlisle":[26,true,"PACE",null,null],"AUS:nikhil chaudhary":[30,true,"BWAR",null,null],"AUS:jake doran":[29,true,"WK",null,null],"AUS:nathan ellis":[32,true,"PACE",null,null],"AUS:brad hope":[27,true,"BAR",null,null],"AUS:caleb jewell":[29,true,"MID",null,null],"AUS:matthew kuhnemann":[30,true,"SLA",null,null],"AUS:raf macmillian":[21,true,"OFF","Raf MacMillan",null],"AUS:caelan maladay":[24,false,"SEAM",null,null],"AUS:ben mcdermott":[31,true,"WK",null,null],"AUS:riley meredith":[30,true,"PACE",null,null],"AUS:lawrence neil-smith":[27,true,"SEAM",null,null],"AUS:mitch owen":[25,true,"BAR",null,null],"AUS:will prestwidge":[24,true,"PACE",null,null],"AUS:nivethan radhakrishnan":[23,true,"BWAR",null,null],"AUS:jordan silk":[34,true,"MID",null,null],"AUS:billy stanlake":[31,true,"PACE",null,null],"AUS:tim ward":[28,true,"MID",null,null],"AUS:beau webster":[32,true,"BAR",null,null],"AUS:teague wyllie":[22,true,"MID",null,null],"AUS:kasey barton":[null,false,null,null,null],"AUS:zac curtain":[null,false,null,null,null],"AUS:aidan o'connor":[20,true,"SEAM",null,null],"AUS:nitesh samuel":[null,false,null,null,null],"AUS:william taylor":[null,false,null,null,null],"AUS:austin anlezark":[21,true,"SEAM",null,null],"AUS:liam blackford":[22,true,"MID",null,null],"AUS:scott boland":[37,true,"PACE",null,null],"AUS:dylan brasher":[25,true,"MID",null,null],"AUS:ashley chandrasinghe":[24,true,"MID",null,null],"AUS:harry dixon":[21,true,"MID",null,null],"AUS:sam elliott":[26,true,"PACE",null,null],"AUS:peter handscomb":[35,true,"MID",null,null],"AUS:sam harper":[29,true,"WK",null,null],"AUS:marcus harris":[34,true,"OPEN",null,null],"AUS:campbell kellaway":[23,true,"MID",null,null],"AUS:blake macdonald":[28,true,null,null,null],"AUS:cam mcclure":[25,true,"PACE",null,null],"AUS:david moody":[31,true,null,null,null],"AUS:todd murphy":[25,true,"OFF",null,null],"AUS:fergus o'neill":[25,true,"PACE",null,null],"AUS:oliver peake":[20,true,"MID",null,null],"AUS:mitch perry":[26,true,"PACE",null,null],"AUS:tyler pearson":[23,false,"SEAM",null,null],"AUS:tom rogers":[27,false,"TOP",null,null],"AUS:will sutherland":[26,true,"PACE",null,null],"AUS:doug warren":[25,true,"SLA",null,null],"AUS:harry hoekstra":[20,true,"SEAM",null,null],"AUS:tom paddington":[23,false,null,null,null],"AUS:aryan sharma":[18,true,null,null,null],"AUS:cameron bancroft":[33,true,"OPEN",null,null],"AUS:mahli beardman":[21,true,"PACE",null,null],"AUS:hilton cartwright":[34,true,"MID",null,null],"AUS:cooper connolly":[23,true,"BAR",null,null],"AUS:brody couch":[26,true,"PACE",null,null],"AUS:joel curtis":[26,true,"WK",null,null],"AUS:kieran elliott":[31,true,"SEAM",null,null],"AUS:sam fanning":[25,true,"MID",null,null],"AUS:jayden goodwin":[24,true,"MID",null,null],"AUS:cameron green":[27,true,"BAR",null,null],"AUS:aaron hardie":[27,true,"BAR",null,null],"AUS:liam haskett":[25,true,"PACE",null,null],"AUS:josh inglis":[31,true,"WK",null,null],"AUS:will malajczuk":[19,true,"MID",null,null],"AUS:mitch marsh":[34,true,"BAR","Mitchell Marsh",78],"AUS:mitchell marsh":[34,true,"BAR","Mitchell Marsh",78],"AUS:tom murray":[22,false,null,null,null],"AUS:lance morris":[28,true,"PACE",null,null],"AUS:joel paris":[33,true,"PACE",null,null],"AUS:jhye richardson":[30,true,"PACE",null,null],"AUS:corey rocchiccioli":[28,true,"OFF",null,null],"AUS:ashton turner":[33,true,"MID",null,null],"AUS:sam whiteman":[34,true,"MID",null,null],"AUS:simon budge":[null,false,null,null,null],"AUS:albert esterhuysen":[null,false,null,null,null],"AUS:jordan quiggin":[null,false,null,null,null],"AUS:corey wasley":[21,true,"MID",null,null],"IND:suryakumar yadav":[36,true,"MID",null,null],"IND:abhishek sharma":[26,true,"OPEN",null,null],"IND:tilak varma":[23,true,"MID",null,null],"IND:sanju samson":[31,true,"WK",null,null],"IND:shivam dube":[33,true,"BAR",null,null],"IND:ishan kishan":[28,true,"WK",null,null],"IND:hardik pandya":[32,true,"BAR",null,null],"IND:arshdeep singh":[27,true,"PACE",null,null],"IND:jasprit bumrah":[32,true,"PACE",null,null],"IND:harshit rana":[24,true,"PACE",null,null],"IND:varun chakaravarthy":[35,true,null,null,null],"IND:kuldeep yadav":[31,false,"LEG",null,null],"IND:axar patel":[32,true,"SLA",null,null],"IND:washington sundar":[26,true,"BWAR",null,null],"IND:rinku singh":[28,true,"MID",null,null],"USA:monank patel":[33,true,"WK",null,null],"USA:ehsan adil":[33,true,null,null,null],"USA:andries gous":[32,true,"WK",null,null],"USA:shehan jayasuriya":[35,true,"BAR",null,null],"USA:milind kumar":[35,true,"BAR",null,null],"USA:shayan jahangir":[31,true,"WK",null,null],"USA:saiteja mukkamala":[22,true,"MID",null,null],"USA:sanjay krishnamurthi":[23,true,"MID",null,null],"USA:harmeet singh":[34,true,"BWAR",null,null],"USA:nosthush kenjige":[35,true,"SLA",null,null],"USA:shadley van schalkwyk":[38,true,"PACE",null,null],"USA:saurabh netravalkar":[34,true,"PACE",null,null],"USA:ali khan":[35,true,"PACE",null,null],"USA:mohammad mohsin":[30,true,"LEG",null,null],"USA:shubham ranjane":[32,true,"BAR",null,null],"NAM:gerhard erasmus":[31,true,"BAR",null,null],"NAM:zane green":[29,true,"WK",null,null],"NAM:bernard scholtz":[35,true,"SLA",null,null],"NAM:ruben trumpelmann":[28,true,"PACE",null,null],"NAM:jj smit":[30,true,"BWAR",null,null],"NAM:jan frylinck":[32,true,"BWAR",null,null],"NAM:louren steenkamp":[29,true,"MID",null,null],"NAM:malan kruger":[31,true,"MID",null,null],"NAM:nicol loftie-eaton":[25,true,"BAR",null,null],"NAM:jack brassell":[21,true,"PACE",null,null],"NAM:alex volschenk":[21,true,"BAR",null,null],"NAM:jc balt":[22,true,null,null,null],"NAM:dylan leicher":[22,true,"MID",null,null],"NAM:wp myburgh":[25,true,null,null,null],"NAM:max heingo":[21,true,"PACE",null,null],"NED:scott edwards":[30,true,"WK",null,null],"NED:colin ackermann":[35,true,"MID",null,null],"NED:noah croes":[26,true,"WK",null,null],"NED:bas de leede":[26,true,"BAR",null,null],"NED:aryan dutt":[23,true,"OFF",null,null],"NED:fred klaassen":[33,true,"SEAM",null,null],"NED:kyle klein":[25,true,"SEAM",null,null],"NED:michael levitt":[23,true,"MID",null,null],"NED:zach lion-cachet":[22,true,"BAR",null,null],"NED:max o'dowd":[32,true,"OPEN",null,null],"NED:logan van beek":[36,true,"PACE",null,null],"NED:timm van der gugten":[35,true,"SEAM",null,null],"NED:roelof van der merwe":[41,true,"BWAR",null,null],"NED:paul van meekeren":[33,true,"PACE",null,null],"NED:saqib zulfiqar":[29,true,"LEG",null,null],"PAK:salman agha":[32,true,"BAR",null,null],"PAK:abrar ahmed":[27,true,"LEG",null,null],"PAK:babar azam":[31,true,"MID",null,null],"PAK:faheem ashraf":[32,true,"BWAR",null,null],"PAK:fakhar zaman":[36,true,"OPEN",null,null],"PAK:khawaja nafay":[24,true,"WK",null,null],"PAK:mohammad nawaz":[32,true,"BWAR",null,null],"PAK:salman mirza":[32,true,"PACE",null,null],"PAK:naseem shah":[23,true,"PACE",null,null],"PAK:sahibzada farhan":[30,true,"MID",null,null],"PAK:saim ayub":[24,true,"BAR",null,null],"PAK:shaheen afridi":[26,true,"PACE",null,null],"PAK:shadab khan":[27,true,"BWAR",null,null],"PAK:usman khan":[31,true,"WK",null,null],"PAK:usman tariq":[null,false,null,null,null],"SL:dasun shanaka":[35,true,"BAR",null,null],"SL:pathum nissanka":[28,true,"OPEN",null,null],"SL:kamil mishara":[25,true,null,null,null],"SL:kusal mendis":[31,true,"WK",null,null],"SL:kamindu mendis":[28,true,"BAR",null,null],"SL:kusal janith perera":[36,true,"WK",null,null],"SL:charith asalanka":[29,true,"MID",null,null],"SL:janith liyanage":[31,true,"BAR",null,null],"SL:pavan rathnayake":[24,true,"MID",null,null],"SL:dushan hemantha":[32,true,"BWAR",null,null],"SL:dunith wellalage":[23,true,"SLA",null,null],"SL:maheesh theekshana":[26,true,"OFF",null,null],"SL:dushmantha chameera":[34,true,"PACE",null,null],"SL:matheesha pathirana":[23,true,"PACE",null,null],"SL:eshan malinga":[25,true,"PACE",null,null],"ZIM:sikandar raza":[40,true,"BAR",null,null],"ZIM:brian bennett":[22,true,"OPEN",null,null],"ZIM:ryan burl":[32,true,"BAR",null,null],"ZIM:graeme cremer":[40,true,"LEG",null,null],"ZIM:ben curran":[30,true,"MID",null,null],"ZIM:bradley evans":[29,true,"PACE",null,null],"ZIM:clive madande":[26,true,"WK",null,null],"ZIM:tinotenda maposa":[23,true,"PACE",null,null],"ZIM:tadiwanashe marumani":[24,true,"WK",null,null],"ZIM:wellington masakadza":[33,true,"SLA",null,null],"ZIM:tony munyonga":[27,true,"BAR",null,null],"ZIM:tashinga musekiwa":[26,true,"MID",null,null],"ZIM:blessing muzarabani":[29,true,"PACE",null,null],"ZIM:dion myers":[24,true,"MID",null,null],"ZIM:richard ngarava":[28,true,"PACE",null,null],"IRE:mark adair":[30,true,"PACE",null,null],"IRE:ross adair":[32,true,"MID",null,null],"IRE:ben calitz":[24,true,"WK",null,null],"IRE:curtis campher":[27,true,"BAR",null,null],"IRE:gareth delany":[29,true,"BAR",null,null],"IRE:george dockrell":[34,true,"BAR",null,null],"IRE:matthew humphreys":[24,true,"SLA",null,null],"IRE:josh little":[26,true,"PACE",null,null],"IRE:barry mccarthy":[34,true,"PACE",null,null],"IRE:harry tector":[26,true,"MID",null,null],"IRE:tim tector":[23,true,"MID",null,null],"IRE:lorcan tucker":[30,true,"WK",null,null],"IRE:sam topping":[21,true,"MID",null,null],"IRE:ben white":[28,true,"LEG",null,null],"IRE:craig young":[36,true,"PACE",null,null],"OMA:jatinder singh":[37,true,"OPEN",null,null],"OMA:vinayak shukla":[32,true,null,null,null],"OMA:mohammad nadeem":[44,true,"BAR",null,null],"OMA:shakeel ahmad":[38,true,"SLA",null,null],"OMA:hammad mirza":[28,true,"WK",null,null],"OMA:wasim ali":[27,true,"BAR",null,null],"OMA:karan sonavale":[31,true,"MID",null,null],"OMA:shah faisal":[29,true,"PACE",null,null],"OMA:nadeem khan":[25,true,"BWAR",null,null],"OMA:sufyan mehmood":[34,true,"PACE",null,null],"OMA:jay odedra":[36,true,"OFF",null,null],"OMA:shafiq jan":[32,true,null,null,null],"OMA:ashish odedara":[34,true,null,null,null],"OMA:jiten ramanandi":[32,true,"PACE",null,null],"OMA:aamir kaleem":[44,true,"BAR",null,null],"ENG:harry brook":[27,true,"MID",null,null],"ENG:rehan ahmed":[22,true,"LEG",null,null],"ENG:jofra archer":[31,true,"PACE",null,null],"ENG:tom banton":[27,true,"MID",null,null],"ENG:jacob bethell":[22,true,"BAR",null,null],"ENG:jos buttler":[36,true,"WK",null,null],"ENG:sam curran":[28,true,"BAR",null,null],"ENG:liam dawson":[36,true,"SLA",null,null],"ENG:ben duckett":[31,true,"OPEN",null,null],"ENG:will jacks":[27,true,"BAR",null,null],"ENG:jamie overton":[32,true,"BWAR",null,null],"ENG:adil rashid":[38,true,"LEG",null,null],"ENG:phil salt":[30,true,"OPEN",null,null],"ENG:josh tongue":[28,true,"PACE",null,null],"ENG:luke wood":[31,true,"PACE",null,null],"WI:shai hope":[32,true,"WK",null,null],"WI:shimron hetmyer":[29,true,"MID",null,null],"WI:johnson charles":[37,true,"MID",null,null],"WI:roston chase":[34,true,"BAR",null,null],"WI:matthew forde":[24,true,"BWAR",null,null],"WI:jason holder":[34,true,"BWAR",null,null],"WI:akeal hosein":[33,true,"SLA",null,null],"WI:shamar joseph":[27,true,"PACE",null,null],"WI:brandon king":[31,true,"OPEN",null,null],"WI:gudakesh motie":[31,true,"SLA",null,null],"WI:rovman powell":[33,true,"MID",null,null],"WI:sherfane rutherford":[28,true,"MID",null,null],"WI:quentin sampson":[26,true,null,null,null],"WI:jayden seales":[25,true,"PACE",null,null],"WI:romario shepherd":[31,true,"BWAR",null,null],"NEP:rohit paudel":[24,true,"OPEN",null,null],"NEP:dipendra singh airee":[26,true,"BAR",null,null],"NEP:sandeep lamichhane":[26,true,"LEG",null,null],"NEP:kushal bhurtel":[29,true,"OPEN",null,null],"NEP:aasif sheikh":[25,false,"WK",null,null],"NEP:sundeep jora":[24,true,"MID",null,null],"NEP:aarif sheikh":[28,true,"MID",null,null],"NEP:basir ahamad":[23,true,"BWAR",null,null],"NEP:sompal kami":[30,true,"PACE",null,null],"NEP:karan kc":[34,true,"PACE",null,null],"NEP:nandan yadav":[26,true,"PACE",null,null],"NEP:gulshan jha":[20,true,"BAR",null,null],"NEP:lalit rajbanshi":[27,true,"SLA",null,null],"NEP:sher malla":[23,false,"OFF",null,null],"NEP:lokesh bam":[25,false,"WK",null,null],"SCO:richie berrington":[39,true,"MID",null,null],"SCO:tom bruce":[35,true,"MID",null,null],"SCO:matthew cross":[33,true,"WK",null,null],"SCO:bradley currie":[27,true,"PACE",null,null],"SCO:oliver davidson":[22,true,"SLA",null,null],"SCO:chris greaves":[35,true,"BWAR",null,null],"SCO:zainullah ihsan":[20,true,"SEAM",null,null],"SCO:michael jones":[28,true,"MID",null,null],"SCO:michael leask":[35,true,"BAR",null,null],"SCO:finlay mccreath":[27,true,"MID",null,null],"SCO:brandon mcmullen":[26,true,"BAR",null,null],"SCO:george munsey":[33,true,"OPEN",null,null],"SCO:jack jarvis":[23,true,"SEAM",null,null],"SCO:mark watt":[30,true,"SLA",null,null],"SCO:bradley wheal":[30,true,"PACE",null,null],"SA:aiden markram":[31,true,"MID",null,null],"SA:corbin bosch":[32,true,"BWAR",null,null],"SA:dewald brevis":[23,true,"MID",null,null],"SA:quinton de kock":[33,true,"WK",null,null],"SA:marco jansen":[26,true,"BWAR",null,null],"SA:george linde":[34,true,"SLA",null,null],"SA:keshav maharaj":[36,true,"SLA",null,null],"SA:kwena maphaka":[20,true,"PACE",null,null],"SA:david miller":[37,true,"MID",null,null],"SA:lungi ngidi":[30,true,"PACE",null,null],"SA:anrich nortje":[32,true,"PACE",null,null],"SA:kagiso rabada":[31,true,"PACE",null,null],"SA:ryan rickelton":[30,true,"WK",null,null],"SA:jason smith":[31,true,null,null,null],"SA:tristan stubbs":[26,true,"MID",null,null],"NZ:mitchell santner":[34,true,"BWAR",null,null],"NZ:finn allen":[27,true,"OPEN",null,null],"NZ:mark chapman":[32,true,"MID",null,null],"NZ:devon conway":[35,true,"OPEN",null,null],"NZ:jacob duffy":[32,true,"PACE",null,null],"NZ:lockie ferguson":[35,true,"PACE",null,null],"NZ:matt henry":[34,true,"PACE",null,null],"NZ:kyle jamieson":[31,true,"PACE",null,null],"NZ:daryl mitchell":[35,true,"BAR",null,null],"NZ:james neesham":[36,true,"BAR",null,null],"NZ:glenn phillips":[29,true,"MID",null,null],"NZ:rachin ravindra":[26,true,"BAR",null,null],"NZ:tim seifert":[31,true,"WK",null,null],"NZ:ish sodhi":[33,true,"LEG",null,null],"NZ:cole mcconchie":[34,true,"BAR",null,null],"AFG:rashid khan":[28,true,"LEG",null,null],"AFG:noor ahmad":[21,true,"LEG",null,null],"AFG:abdullah ahmadzai":[23,true,"SEAM",null,null],"AFG:sediqullah atal":[25,true,"OPEN",null,null],"AFG:fazalhaq farooqi":[26,true,"PACE",null,null],"AFG:rahmanullah gurbaz":[24,true,"WK",null,null],"AFG:mohammad ishaq rahimi":[21,true,"WK",null,null],"AFG:shahidullah kamal":[27,true,"BAR",null,null],"AFG:mohammad nabi":[41,true,"BAR",null,null],"AFG:gulbadin naib":[35,false,"BAR",null,null],"AFG:azmatullah omarzai":[26,true,"BAR",null,null],"AFG:mujeeb ur rahman":[25,true,"OFF",null,null],"AFG:darwish rasooli":[26,true,null,null,null],"AFG:ibrahim zadran":[24,true,"OPEN",null,null],"AFG:zia ur rahman sharifi":[27,true,"PACE",null,null],"CAN:dilpreet bajwa":[23,false,null,null,null],"CAN:ajayveer hundal":[21,true,null,null,null],"CAN:ansh patel":[24,true,"LEG",null,null],"CAN:dilon heyliger":[36,true,"SEAM",null,null],"CAN:harsh thaker":[28,true,"BAR",null,null],"CAN:jaskarandeep singh":[37,true,null,null,null],"CAN:kaleem sana":[32,true,"PACE",null,null],"CAN:kanwarpal tathgur":[33,true,null,null,null],"CAN:navneet dhaliwal":[37,true,null,null,null],"CAN:nicholas kirton":[28,true,"MID",null,null],"CAN:ravinderpal singh":[37,true,null,null,null],"CAN:saad bin zafar":[39,true,"SLA",null,null],"CAN:shivam sharma":[28,true,"BAR",null,null],"CAN:shreyas movva":[33,true,"WK",null,null],"CAN:yuvraj samra":[20,true,"OPEN",null,null],"UAE:muhammad waseem":[30,true,"OPEN",null,null],"UAE:alishan sharafu":[23,true,"MID",null,null],"UAE:aryansh sharma":[21,true,"WK",null,null],"UAE:dhruv parashar":[21,true,"BWAR",null,null],"UAE:haider ali":[32,true,"SLA",null,null],"UAE:harshit kaushik":[30,true,"BAR",null,null],"UAE:junaid siddique":[33,true,"PACE",null,null],"UAE:mayank kumar":[29,true,null,null,null],"UAE:muhammad arfan":[33,true,null,null,null],"UAE:muhammad farooq":[33,true,"LEG",null,null],"UAE:muhammad jawadullah":[27,true,"PACE",null,null],"UAE:muhammad zohaib":[36,false,"MID",null,null],"UAE:rohid khan":[24,true,"PACE",null,null],"UAE:sohaib khan":[28,true,"MID",null,null],"UAE:simranjeet singh":[36,true,"SLA",null,null],"AUS:tim david":[30,true,"MID",null,null],"AUS:glenn maxwell":[37,true,"BAR",null,null],"AUS:marcus stoinis":[37,true,"BAR",null,null]};
 function seedAuthenticWorld() {
   const created = new Map();
   const add = (rec, nat, tid, source) => {
-    const key = nat + ':' + rec.name.trim().toLocaleLowerCase('en');
+    const originalKey = nat + ':' + rec.name.trim().toLocaleLowerCase('en');
+    const profile = AUTHENTIC_242[originalKey];
+    const key = originalKey === 'AUS:mitch marsh' ? 'AUS:mitchell marsh' : originalKey;
     if (created.has(key)) return game.players[created.get(key)];
-    const parts = rec.name.trim().split(/\s+/);
-    const verifiedAge = realAgeFor(realSlug(rec.name), game.year);
-    const age = verifiedAge || estimatedAuthenticAge(rec.name, rec.q, rec.role);
-    const p = makePlayer({role:correctedAuthenticRole(rec), q:rec.q + RATING_SHIFT, age, nat, teamId:tid});
+    const parts = (profile?.[3] || rec.name).trim().split(/\s+/);
+    const verifiedAge = profile ? (profile[1] ? profile[0] + Math.max(0,game.year-2026) : null) : realAgeFor(realSlug(rec.name),game.year);
+    const role = profile?.[2] || correctedAuthenticRole(rec);
+    const age = verifiedAge || (profile?.[0] != null ? profile[0] + Math.max(0,game.year-2026) : estimatedAuthenticAge(rec.name,rec.q,role));
+    const p = makePlayer({role, q:(profile?.[4] ?? rec.q) + RATING_SHIFT, age, nat, teamId:tid});
     p.first = parts.slice(0,-1).join(' '); p.last = parts[parts.length - 1];
     p.realPlayerId = 'real-' + key.replace(/[^a-z0-9]+/g,'-');
     p.isRealPlayer = true; p.rosterSource = source; p.sourceDate = '2026';
@@ -6948,6 +7053,7 @@ function seedAuthenticWorld() {
     if (tid && TEAM_DEFS.some(t=>t.id===tid)) p.contract = {salary:askingSalary(p),years:2};
     else p.contract = null;
     created.set(key,p.id);
+    if(key==='AUS:mitchell marsh')created.set('AUS:mitch marsh',p.id);
     return p;
   };
   for (const t of TEAM_DEFS) {
@@ -14820,8 +14926,8 @@ function renderClub() {
   const avgCrowd = homeGames.length ? Math.round(mean(homeGames.map(x => game.scorecards[x.id].crowd)) ) : 0;
   const row = (l, v, neg) => Math.round(v) ? `<div class="kv"><span>${l}</span><span class="${neg ? 'loss' : ''}">${neg ? '−' : ''}${money(Math.round(v))}</span></div>` : '';
   return `<div class="kpis" style="grid-template-columns:repeat(4,1fr)"><div class="kpi"><div class="v ${f.cash < 0 ? 'loss' : ''}">${money(f.cash)}</div><div class="l">Bank</div></div><div class="kpi"><div class="v ${prof < 0 ? 'loss' : 'win'}">${prof >= 0 ? '+' : ''}${money(Math.round(prof))}</div><div class="l">Season profit</div></div><div class="kpi"><div class="v">${f.fans}</div><div class="l">Fan support</div></div><div class="kpi"><div class="v">${avgCrowd ? (avgCrowd / 1000).toFixed(1) + 'k' : '–'}</div><div class="l">Daily crowd</div></div></div><div style="height:8px"></div>
-    <div class="grid g2">${panel('Income', `<div class="rows">${row('Gate takings', L.gate)}${row('Sponsorship', L.sponsor)}${row('Broadcast share', L.tv)}${row('Prize money', L.prize)}${row('Other', L.other)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.government||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} government facility grants in Other income.</div>`:''})()}<div class="kv b"><span>Total</span><span>${money(Math.round(income(L)))}</span></div></div>`, { flush: true })}
-      ${panel('Spending', `<div class="rows">${row('Player wages', L.wages, 1)}${row('Staff wages', L.staff, 1)}${row('Facility upkeep', L.upkeep, 1)}${row('Upgrades', L.upgrades, 1)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.total||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} reserved grant-project funding in Upgrades.</div>`:''})()}${row('Other', L.events, 1)}<div class="kv b"><span>Total</span><span class="loss">${spend(L) ? '−' : ''}${money(Math.round(spend(L)))}</span></div></div><div class="pb xs dim">Wages are paid monthly. Upkeep is charged at season end.</div>`, { flush: true })}
+    <div class="grid g2">${panel('Income', `<div class="rows">${row('Gate takings', L.gate)}${row('Sponsorship', L.sponsor)}${row('Broadcast share', L.tv)}${row('Membership', L.members||0)}${row('Prize money', L.prize)}${row('Other', L.other)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.government||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} government facility grants in Other income.</div>`:''})()}<div class="kv b"><span>Total</span><span>${money(Math.round(income(L)))}</span></div></div>`, { flush: true })}
+      ${panel('Spending', `<div class="rows">${row('Player wages', L.wages, 1)}${row('Staff wages', L.staff, 1)}${row('Facility upkeep', L.upkeep, 1)}${row('Upgrades', L.upgrades, 1)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.total||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} reserved grant-project funding in Upgrades.</div>`:''})()}${row('Other', L.events, 1)}<div class="kv b"><span>Total</span><span class="loss">${spend(L) ? '−' : ''}${money(Math.round(spend(L)))}</span></div></div><div class="pb xs dim">Wages and membership income are booked monthly. Upkeep is charged at season end. Upgrades are capital spending.</div>`, { flush: true })}
       ${panel('Ticketing', `<div class="rows">${Object.keys(TICKET).map(k => `<div class="row tap ${f.ticket === k ? 'me' : ''}" onclick="game.fin.ticket='${k}';autosave();render()"><div class="stack"><div class="main-t">${TICKET[k].label}</div><div class="sub-t">${k === 'low' ? 'Bigger crowds, lower takings per head, fans warm to the club' : k === 'premium' ? 'Higher takings per head, smaller crowds, fans cool off' : 'Middle of the road'}</div></div><div class="end">${f.ticket === k ? '<span class="tag good">Active</span>' : ''}</div></div>`).join('')}</div>`, { flush: true })}
       ${panel('Government infrastructure grants', renderGovernmentGrants(), {cls:'span2'})}
       ${panel('Annual investments', renderClubInvestments(), {cls:'span2'})}
