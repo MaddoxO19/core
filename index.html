@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.151 Build 228', title: 'GM Fixture Management & Control', engine: 'C3.1G Ball-by-Ball with First-Class Match Context' };
+const BUILD = { version: 'v0.9.152 Build 229', title: 'World Talent & Performance Calibration', engine: 'C3.1H Ball-by-Ball with Elite Calibration' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -1658,6 +1658,16 @@ function canBowl(p) { return p.bowlType !== 'NONE'; }
 function isPace(p) { return BOWL_TYPES[p.bowlType].kind === 'pace'; }
 function isSpin(p) { return BOWL_TYPES[p.bowlType].kind === 'spin'; }
 function formMod(p) { return (p.form - 50) / 8; }
+// B229: match-only upper-tail compression; permanent ratings and historical stats unchanged.
+function calibratedDisciplineRating(r) {
+  r=Math.min(99,r);
+  return r<=90?r:90+(r-90)*0.55;
+}
+function calibratedMatchForm(p,r){return clamp(formMod(p),-5,5)*(1-.35*clamp((r-85)/5,0,1));}
+function matchBatSkill(p,fmt){const r=batRating(p,fmt);return calibratedDisciplineRating(r)+calibratedMatchForm(p,r);}
+function matchBowlSkill(p,fmt){const r=bowlRating(p,fmt);return calibratedDisciplineRating(r)+calibratedMatchForm(p,r);}
+function eliteRamp229(r){return clamp((r-94)/5,0,1)**3;}
+
 
 // Format aptitude (p.apt) is a per-format offset that makes genuine specialists:
 // a white-ball gun can sit 10-18 points higher in T20 than in the Shield, and vice versa.
@@ -1720,11 +1730,12 @@ function talentTier(p, fmt, discipline) {
   if (discipline === 'bowl' && (g === 'BAT' || g === 'WK')) return 0;
   if (discipline === 'bat' && batRating(p, fmt) < 90) return 0;
   if (discipline === 'bowl' && (!canBowl(p) || bowlRating(p, fmt) < 90)) return 0;
-  return r >= 99 ? 0.05 : r >= 97 ? 0.04 : 0.02;
+  const skill=discipline==='bat'?batRating(p,fmt):bowlRating(p,fmt);
+  return Math.min(r,skill)>=99?.025:Math.min(r,skill)>=98?.012:0;
 }
 function potentialGoat(p) {
   return !!p && !p.retired && FMT_LIST.some(fmt => overall(p, fmt) >= 97 &&
-    (talentTier(p, fmt, 'bat') >= 0.04 || talentTier(p, fmt, 'bowl') >= 0.04));
+    (batRating(p,fmt)>=97 && ['BAT','WK','AR'].includes(group(p)) || canBowl(p) && bowlRating(p,fmt)>=97 && ['PACE','SPIN','AR'].includes(group(p))));
 }
 function talentLabel(p) { return potentialGoat(p) ? 'Generational Talent' : ''; }
 
@@ -1744,7 +1755,7 @@ function generationalBallEdge(M, inn, batter, bowler, sc, context) {
   const closeChase = chase && fmt !== 'FC' && ballsLeft <= (fmt === 'T20' ? 30 : 60) &&
     ballsLeft > 0 && need / ballsLeft >= 0.65 && need / ballsLeft <= 2.2;
   const p = { ...context, weights:context.weights.slice() };
-  // Multipliers are capped at 5% on any single delivery; style only matters
+  // Multipliers are capped at 2.5% on any single delivery; style only matters
   // when the cricket situation actually calls for its particular strength.
   if (bt) {
     switch (batter.style) {
@@ -2000,10 +2011,10 @@ function makeProspect(forcedRole) {
   // Most prospects have professional ceilings; exceptional potential is rare.
   // A small genuine upper tail is retained, without hard global superstar quotas.
   const ceilingRoll = rand();
-  const extra = ceilingRoll < 0.01 ? randInt(22, 30) : ceilingRoll < 0.09 ? randInt(15, 22) :
+  const extra = ceilingRoll < 0.005 ? randInt(22, 30) : ceilingRoll < 0.055 ? randInt(15, 22) :
     ceilingRoll < 0.38 ? randInt(9, 16) : randInt(4, 11);
-  p.pot = clamp(peakOvr(p) + extra, peakOvr(p), Math.max(peakOvr(p), ceilingRoll < 0.01 ? 99 : ceilingRoll < 0.09 ? 96 : 92));
-  p.generationTalentBand = ceilingRoll < 0.01 ? 'exceptional' : ceilingRoll < 0.09 ? 'high' : 'regular';
+  p.pot = clamp(peakOvr(p) + extra, peakOvr(p), Math.max(peakOvr(p), ceilingRoll < 0.005 ? 99 : ceilingRoll < 0.055 ? 96 : 92));
+  p.generationTalentBand = ceilingRoll < 0.005 ? 'exceptional' : ceilingRoll < 0.055 ? 'high' : 'regular';
   return p;
 }
 
@@ -2532,6 +2543,8 @@ function createMatch(fx) {
   });
   rollConditions(M, fx);
   M.outcomeRules=227;
+  M.talentCalibration229={};
+  for(const id of [...M.xi[M.home],...M.xi[M.away]]){const p=P(id);if(p)M.talentCalibration229[id]=[group(p),batRating(p,fmt),bowlRating(p,fmt),formMod(p),overall(p,fmt)];}
   return M;
 }
 function doToss(M) { M.toss = { winner: rand() < 0.5 ? M.home : M.away, decision: null }; return M.toss.winner; }
@@ -2688,7 +2701,7 @@ function chooseBowlerFC(M, inn) {
 }
 function bowlerEffective(M, inn, bowler) {
   const fmt = M.fmt;
-  let w = bowlRating(bowler, fmt) + formMod(bowler);
+  let w = matchBowlSkill(bowler,fmt);
   if (isPace(bowler)) {
     w += (condFactor(M, 'pace') - 1) * 45;
     const nb = phaseOf(fmt, inn.overNo) === 'new' || (fmt !== 'FC' && inn.overNo < 2);
@@ -2771,7 +2784,7 @@ function calibratedWicketChance(raw, fmt) {
 }
 function ballContextC23(M, inn, batter, bowler, sc) {
   const F = FORMATS[M.fmt], B = F.ball;
-  let bR = batRating(batter, M.fmt) + formMod(batter);
+  let bR = matchBatSkill(batter,M.fmt);
   const tr = ensureTraits(batter);
   bR += (isSpin(bowler) ? tr.spin : isPace(bowler) ? tr.pace : 0) * 5;
   const pe = planEffect(M, inn, bowler, batter, sc);
@@ -2815,12 +2828,12 @@ function ballContextC23(M, inn, batter, bowler, sc) {
 let ENGINE_EXPERIMENT_C3 = true;
 // C3.1 provisional intercept correction, preserving matchup and plan sensitivity.
 const C31_HAZARD_LOGIT_ADJ = {FC:-0.095,OD:0,T20:-0.12};
-// B157: elite-rating ramp strengths (log-odds at the top of the ramp). Bowling is at half strength.
-const ELITE_RAMP = { bat: { FC:0.45, OD:0.40, T20:0.32 }, bowl: { FC:0.225, OD:0.20, T20:0.16 } };
+// B229: modest exceptional-skill ramp strengths in log-odds, calibrated separately by discipline and format.
+const ELITE_RAMP = { bat: { FC:0.24, OD:0.22, T20:0.18 }, bowl: { FC:0.20, OD:0.18, T20:0.15 } };
 function ballContextC3(M, inn, batter, bowler, sc) {
   const old = ballContextC23(M, inn, batter, bowler, sc);
   const fmt = M.fmt;
-  const b = batRating(batter, fmt) + formMod(batter);
+  const b = matchBatSkill(batter,fmt);
   const w = bowlerEffective(M, inn, bowler);
   // Keep skill discrimination bounded while avoiding identical skill effects
   // for survival and boundary production. The sigmoid converts an additive
@@ -2856,14 +2869,9 @@ function ballContextC3(M, inn, batter, bowler, sc) {
   const contextMul = Math.max(0.25, (old.pW / Math.max(0.000001, oldSkillMul * baseHazard)));
   const logit = p => Math.log(p / (1 - p));
   const logistic = x => 1 / (1 + Math.exp(-x));
-  // B157: elite ramp. Above a displayed rating of about 88 the bounded skill gap
-  // flattens, so a 99-rated batter barely out-performed a 90. This term grows
-  // linearly from 0 (engine rating 82, about 88 displayed) to 1 (93, about 99 displayed).
-  // Batters below the threshold, and therefore almost the whole league, are unaffected.
-  // B162: the ramp is squared, so it stays strong for true elites (about 96 to 99 displayed)
-  // but no longer lifts the 89 to 94 band to near-Bradman averages.
-  const eliteBat = clamp((batRating(batter, fmt) - RATING_SHIFT - 82) / 11, 0, 1) ** 2;
-  const eliteBowl = canBowl(bowler) ? clamp((bowlRating(bowler, fmt) - RATING_SHIFT - 82) / 11, 0, 1) ** 2 : 0;
+  // B229: additional edge reserved for genuinely exceptional discipline ratings.
+  const eliteBat = eliteRamp229(batRating(batter,fmt));
+  const eliteBowl = canBowl(bowler) ? eliteRamp229(bowlRating(bowler,fmt)) : 0;
   const eliteAdj = -ELITE_RAMP.bat[fmt] * eliteBat + ELITE_RAMP.bowl[fmt] * eliteBowl;
   // B179: Test-only 0.15 log-odds survival adjustment. In an initial 70-match
   // ball-by-ball sample, Test draws increased from 1/70 to 5/70. Shield and
@@ -2892,7 +2900,7 @@ function internationalWhiteBallMatch(M) {
 }
 function internationalWhiteBallEdge(M, inn, batter, bowler, context) {
   if (!internationalWhiteBallMatch(M)) return context;
-  const b = batRating(batter, M.fmt) + formMod(batter);
+  const b = matchBatSkill(batter,M.fmt);
   const w = bowlerEffective(M, inn, bowler);
   // Skill gap only: no boost based on a nation's name, rank or results.
   // Smooth attenuation near parity; capped to prevent extreme edited ratings
@@ -4510,19 +4518,19 @@ function monthlyDevelopment() {
     if (p.retired || !p.teamId || teamDef(p.teamId) && teamDef(p.teamId).intl) return;
     const head = p.pot - peakOvr(p);
     if (head <= 0 || p.age > 30) return;
-    const ageF = p.age <= 21 ? 1 : p.age <= 24 ? 0.75 : p.age <= 27 ? 0.45 : 0.2;
+    const ageF = (p.age <= 21 ? 1 : p.age <= 24 ? 0.75 : p.age <= 27 ? 0.45 : 0.2)*(p.teamId===U()&&careerRules().development==='challenging'?.78:1);
     const f = DEV_FOCUS[p.focus || 'none'];
     const team = p.teamId;
     const coach = k => ['tech','temp','power','keep','rot'].includes(k) ? staffEff(team, 'bat') : ['bowl','acc','vari','death'].includes(k) ? staffEff(team, 'bowl') : staffEff(team, 'physio');
     const prof = ensurePersona(p) === 'professional' ? 1.2 : 1;
     const before = peakOvr(p);
     const keys = f.skills.length ? f.skills : [];
-    keys.forEach(k => { const gain = ageF * prof * (0.4 + coach(k) / 100) * (0.6 + rand() * 0.8); p.sk[k] = clamp(p.sk[k] + gain, 15, 99); });
-    if (!keys.length && rand() < ageF * 0.5) { const ks = group(p) === 'PACE' || group(p) === 'SPIN' ? ['bowl','acc','vari'] : ['tech','temp','power']; const k = pick(ks); p.sk[k] = clamp(p.sk[k] + ageF * 0.6, 15, 99); }
+    keys.forEach(k => { const gain = ageF * prof * (0.4 + coach(k) / 100) * (0.6 + rand() * 0.8); applyDevelopmentGain(p,k,gain); });
+    if (!keys.length && rand() < ageF * 0.5) { const ks = group(p) === 'PACE' || group(p) === 'SPIN' ? ['bowl','acc','vari'] : ['tech','temp','power']; const k = pick(ks); applyDevelopmentGain(p,k,ageF*0.6); }
     const d = peakOvr(p) - before;
     if (p.teamId === U() && d >= 1) report.push(`${pname(p)} +${d}`);
   });
-  Object.values(game.players).forEach(p => { Object.keys(p.sk).forEach(k => p.sk[k] = Math.round(p.sk[k] * 10) / 10); });
+  Object.values(game.players).forEach(p => { Object.keys(p.sk).forEach(k => p.sk[k] = Math.round(p.sk[k] * 100) / 100); });
   if (report.length) addNews('Training', 'Monthly training report', `Improved this month: ${report.join(', ')}.`);
 }
 
@@ -5924,7 +5932,7 @@ function academyPotentialBoost(l) { return (l - 1) * 2 + (l >= 5 ? 2 : 0); }
 const FACILITIES = {
   training: { label:'High performance centre', desc:'Improves annual skill growth for developing players; cannot exceed their potential.', eff: l => `+${Math.round((l - 1) * FACILITY_TRAINING_STEP * 100)}% positive development` },
   medical:  { label:'Medical and recovery', desc:'Reduces match injuries and improves daily fitness recovery.', eff: l => `−${Math.round((l - 1) * FACILITY_MEDICAL_RISK_STEP * 100)}% injury risk · +${Math.round((l - 1) * FACILITY_MEDICAL_RECOVERY_STEP * 100)}% recovery` },
-  academy:  { label:'Youth academy', desc:'More graduates and higher starting ability and potential each off-season.', eff: l => `${academyGraduateCount(l)} graduate${academyGraduateCount(l) === 1 ? '' : 's'}/year · up to +${academyPotentialBoost(l)} potential (rarity-adjusted)` },
+  academy:  { label:'Youth academy', desc:'More graduates and modest development support each off-season.', eff: l => `${academyGraduateCount(l)} graduate${academyGraduateCount(l) === 1 ? '' : 's'}/year · modest starting skill development` },
   stadium:  { label:'Stadium and members', desc:'Larger matchday capacity and attendance-driven gate income.', eff: l => `${(12 + (l - 1) * 6)}k capacity · bigger crowds` }
 };
 const TICKET = { low:{ label:'Low prices', demand:1.15, price:0.75, fans:+1 }, standard:{ label:'Standard', demand:1, price:1, fans:0 }, premium:{ label:'Premium', demand:0.85, price:1.35, fans:-1 } };
@@ -6309,23 +6317,10 @@ function academyIntake() {
     const roleOptions=typeof FA_INTAKE_ROLES!=='undefined'?FA_INTAKE_ROLES[roleGroup]:null;
     const p = makeProspect(roleOptions?pick(roleOptions):undefined);
     p.prospect = false; p.academy = true;
-    // Academy raises prospect quality, but cannot turn every graduate into a
-    // world-class talent. The uppermost potential remains a rare natural roll.
+    // B229: academy facilities increase intake and readiness, never innate potential.
     const boost = academyPotentialBoost(lvl);
-    const basePotential = p.pot;
-    const headroom = Math.max(0, 93 - basePotential);
-    const effectivePotential = Math.round(boost * (basePotential >= 93 ? .18 : basePotential >= 88 ? .42 : .78));
-    const exceptional = p.generationTalentBand === 'exceptional';
-    const high = p.generationTalentBand === 'high';
-    const ceiling = exceptional ? 99 : high ? 96 : 93;
-    Object.keys(p.sk).forEach(k => p.sk[k] = clamp(p.sk[k] + boost * .30, 15, 99));
-    p.pot = clamp(Math.max(peakOvr(p), basePotential + Math.min(effectivePotential, headroom + (exceptional ? 6 : high ? 3 : 0))), peakOvr(p), Math.max(peakOvr(p), ceiling));
-    // Better academies have a genuine, non-guaranteed chance of identifying a
-    // promising homegrown prospect. Do not manufacture 97+ potential annually.
-    const discovery=rand(), chance=Math.max(0,lvl-1)*0.045;
-    if(discovery<chance && p.pot<86) p.pot=Math.max(p.pot,randInt(81,86));
-    if(lvl>=4 && discovery<0.022 && p.pot<91) p.pot=Math.max(p.pot,randInt(87,91));
-    p.pot=clamp(p.pot,peakOvr(p),Math.max(peakOvr(p),ceiling));
+    const skills=group(p)==='PACE'||group(p)==='SPIN'?['bowl','acc','vari','death']:group(p)==='AR'?['tech','temp','power','rot','bowl','acc','vari','death']:group(p)==='WK'?['tech','temp','power','rot','keep']:['tech','temp','power','rot'];
+    skills.forEach(k=>applyDevelopmentGain(p,k,boost*.20));
     // Legacy field retained; new metadata only describes intake generation.
     p.academyOriginLevel = lvl;
     ids.push(p.id);
@@ -8119,7 +8114,7 @@ function talentGenerationBalance(){
     a.players++;a.overall90+=r>=90;a.overall95+=r>=95;a.overall97+=r>=97;
     a.potential93+=(p.pot||0)>=93;a.potential97+=(p.pot||0)>=97;a.agedUnder25+=p.age<25;
   }
-  return {year:game.year,clubs:cohorts,policy:'No retrospective rating changes; draft potential rarity and academy taper apply only to newly generated prospects.'};
+  return {year:game.year,clubs:cohorts,policy:'No retrospective rating changes; Build 229 applies a shared permanent development taper and prospect rarity to future growth. Talent calibration groups match-start discipline ratings by format, role and domestic/international scope.'};
 }
 function downloadEliteRatingAudit() {
   if(!game)return;
@@ -8484,12 +8479,29 @@ function calibrationObserveInnings(bucket,inn,match){
     if(n<=11){const pos=bucket.positions[i];pos.n++;pos.r+=r;pos.o+=out?1:0;pos.early10+=out&&b<=10?1:0;pos.early20+=out&&b<=20?1:0;}
   });
 }
+function talentRatingBand229(r){return r<70?'below70':r<80?'70-79':r<85?'80-84':r<90?'85-89':r<93?'90-92':r<96?'93-95':r<98?'96-97':r<99?'98':'99+';}
+function observeTalentCalibration229(r,M){
+  if(!M.talentCalibration229)return;
+  const ledger=r.talent229||(r.talent229={});
+  const scope=COMPS[M.comp]?.intl?'international':'domestic';
+  const row=(id,kind)=>{const snap=M.talentCalibration229[id];if(!snap)return null;const [role,bat,bowl,form,ovr]=snap;
+    const rating=kind==='bat'?bat:bowl, key=[scope,M.fmt,kind,role,talentRatingBand229(rating)].join('|');
+    return {snap,rating,a:ledger[key]||(ledger[key]={innings:0,runs:0,balls:0,outs:0,wickets:0,fifties:0,hundreds:0,double100:0,triple100:0,four100:0,ducks:0,fiveW:0,eightW:0,tenW:0,tenMatch:0,hats:0,ratingSum:0,overallSum:0,formSum:0,matchSkillSum:0})};};
+  const matchBowled={};
+  for(const inn of M.innings||[]){
+    for(const c of inn.card||[]){if(!c.in)continue;const x=row(c.id,'bat');if(!x)continue;const a=x.a,n=c.r||0;a.innings++;a.runs+=n;a.balls+=c.b||0;a.outs+=c.out?1:0;a.ducks+=c.out&&n===0?1:0;a.fifties+=n>=50&&n<100?1:0;a.hundreds+=n>=100?1:0;a.double100+=n>=200?1:0;a.triple100+=n>=300?1:0;a.four100+=n>=400?1:0;a.ratingSum+=x.rating;a.overallSum+=x.snap[4];a.formSum+=x.snap[3];a.matchSkillSum+=calibratedDisciplineRating(x.rating)+clamp(x.snap[3],-5,5)*(1-.35*clamp((x.rating-85)/5,0,1));}
+    for(const [id,b] of Object.entries(inn.bw||{})){if(!b.balls)continue;const x=row(id,'bowl');if(!x)continue;const a=x.a,w=b.w||0;a.innings++;a.runs+=b.r||0;a.balls+=b.balls;a.wickets+=w;a.fiveW+=w>=5?1:0;a.eightW+=w>=8?1:0;a.tenW+=w>=10?1:0;a.ratingSum+=x.rating;a.overallSum+=x.snap[4];a.formSum+=x.snap[3];a.matchSkillSum+=calibratedDisciplineRating(x.rating)+clamp(x.snap[3],-5,5)*(1-.35*clamp((x.rating-85)/5,0,1));matchBowled[id]=(matchBowled[id]||0)+w;}
+  }
+  if(M.fmt==='FC')for(const [id,w] of Object.entries(matchBowled))if(w>=10){const x=row(id,'bowl');if(x)x.a.tenMatch++;}
+  for(const m of M.milestones||[])if(m.type==='hat-trick'){const x=row(m.playerId,'bowl');if(x)x.a.hats++;}
+}
 function recordPersistentCalibrationMatch(M){
   if(!game||!M||M.abandoned||M.result?.noResult||!M.fxId||!PERSIST_CAL_FORMATS.includes(M.fmt))return;
   const r=calibrationMatchSeason(game.year),id=String(M.fxId);
   if(!Array.isArray(r.seen))r.seen=[];
   if(r.seen.includes(id))return;
   r.seen.push(id);r.matches++;
+  observeTalentCalibration229(r,M);
   if(M.fmt==='FC'&&M.outcomeRules===227){
     const data=r.fcOutcome227||(r.fcOutcome227={});
     const a=data[M.comp]||(data[M.comp]={matches:0,draws:0,ties:0,wins:0,ballsUsed:0,ballsAvailable:0,weatherOversLost:0,declarations:0,fourthInnings:0,drawBeforeFourth:0,drawFourth:0,inningsWins:0});
@@ -8516,7 +8528,7 @@ function finalisePersistentCalibrationSeason(){
 }
 function persistentCalibrationSummary(){
   const history=Array.isArray(game?.calibrationMatchHistory)?game.calibrationMatchHistory:[];
-  return history.map(r=>({year:r.year,season:r.season,matches:r.matches,eligibleMatches:r.eligibleMatches??null,unplayedFixtures:r.unplayedFixtures??null,coverage:r.coverage,fcOutcome227:r.fcOutcome227||null,
+  return history.map(r=>({year:r.year,season:r.season,matches:r.matches,eligibleMatches:r.eligibleMatches??null,unplayedFixtures:r.unplayedFixtures??null,coverage:r.coverage,fcOutcome227:r.fcOutcome227||null,talent229:r.talent229||null,
     formats:Object.fromEntries(Object.entries(r.formats||{}).map(([k,b])=>[k,{matches:b.matches,innings:b.innings,completed:b.completed,averageRuns:b.completed?+(b.runs/b.completed).toFixed(1):null,averageWickets:b.completed?+(b.wickets/b.completed).toFixed(2):null,allOut:b.allOut,allOutBelow50:b.under50,allOutBelow100:b.under100,innings500Plus:b.over500,innings700Plus:b.over700,highest:b.peak,lowest:b.low,runBands:b.inningsBands,battingPositionSummary:(b.positions||[]).map((v,i)=>({position:i+1,...v}))}])),competitions:Object.fromEntries(Object.entries(r.competitions||{}).map(([k,b])=>[k,{matches:b.matches,completedInnings:b.completed,averageRuns:b.completed?+(b.runs/b.completed).toFixed(1):null,allOutBelow50:b.under50,innings700Plus:b.over700}]))}));
 }
 // B179: observed extremes derived solely from actual saved scorecards. This is a
@@ -8589,7 +8601,7 @@ function calibrationAuditPanel(){
 }
 function downloadCalibrationAudit(){
   if(!game)return;
-  const report={report:'Legacy Cricket Competition and AI Calibration',reportVersion:4,build:BUILD,
+  const report={report:'Legacy Cricket Competition and AI Calibration',reportVersion:5,build:BUILD,
     exportedAt:new Date().toISOString(),current:competitionCalibrationSnapshot(),
     history:Array.isArray(game.calibrationHistory)?game.calibrationHistory:[],
     leagueHistory:(game.history||[]).map(x=>({year:x.year,champions:x.champions})),
@@ -8830,10 +8842,29 @@ function balanceLeague() {
 // B176: progressive development taper is prospective only. Never reduce
 // existing ratings, alter potential or rewrite a career at load time.
 function eliteDevelopmentFactor(rating) {
-  if (rating < 84) return 1;
-  if (rating < 90) return 1 - (rating - 84) * 0.045;
-  if (rating < 95) return 0.73 - (rating - 90) * 0.07;
-  return Math.max(0.12, 0.38 - (rating - 95) * 0.065);
+  const points=[[70,1],[75,.90],[80,.75],[85,.55],[90,.35],[93,.20],[96,.08],[98,.03],[99,0]];
+  if(rating<=70)return 1;
+  for(let i=1;i<points.length;i++)if(rating<=points[i][0]){const [a,x]=points[i-1],[b,y]=points[i];return x+(y-x)*(rating-a)/(b-a);}
+  return 0;
+}
+function developmentDisciplineRating(p,k){
+  if(['tech','temp','power','rot'].includes(k))return Math.max(...FMT_LIST.map(f=>batRating(p,f)));
+  if(['bowl','acc','vari','death'].includes(k)&&canBowl(p))return Math.max(...FMT_LIST.map(f=>bowlRating(p,f)));
+  return p.sk[k];
+}
+function applyDevelopmentGain(p,k,gain){
+  const old=p.sk[k];if(!Number.isFinite(old)||!Number.isFinite(gain)||gain===0)return;
+  if(gain<0){p.sk[k]=clamp(Math.round((old+gain)*100)/100,15,99);return;}
+  const pot=Number(p.pot);if(!Number.isFinite(pot)||peakOvr(p)>=pot)return;
+  const discipline=developmentDisciplineRating(p,k);
+  // One taper, not two stacked reductions; strong coaching is included before this gate.
+  const factor=eliteDevelopmentFactor(Math.max(old,discipline,peakOvr(p)));
+  const ceiling=Math.max(old,Math.min(99,pot+2));
+  const next=Math.min(ceiling,Math.floor((old+gain*factor+1e-8)*100)/100);
+  if(next<=old)return;
+  p.sk[k]=next;
+  // Prevent overall potential from ratcheting upward through growth or rounding.
+  if(peakOvr(p)>pot){let lo=Math.round(old*100),hi=Math.floor(next*100);while(lo<hi){const mid=Math.ceil((lo+hi)/2);p.sk[k]=mid/100;if(peakOvr(p)<=pot)lo=mid;else hi=mid-1;}p.sk[k]=Math.max(old,lo/100);}
 }
 function developPlayer(p) {
   const cur = peakOvr(p), head = p.pot - cur;
@@ -8869,7 +8900,7 @@ function developPlayer(p) {
   // B176: a player already rated 90+ should not improve at the same rate as
   // an emerging prospect. Preserve natural superstars while reducing the
   // accumulation of whole squads at 95–99 over long careers.
-  if (g > 0) g *= eliteDevelopmentFactor(cur) * (p.teamId===U() && careerRules().development==='challenging' ? 0.78 : 1);
+  if (g > 0) g *= (p.teamId===U() && careerRules().development==='challenging' ? 0.78 : 1);
   let batM = 1, bowlM = 1;
   if (p.teamId && teamDef(p.teamId) && !teamDef(p.teamId).intl) {
     const hm = 0.9 + staffEff(p.teamId, 'head') / 500;
@@ -8879,7 +8910,7 @@ function developPlayer(p) {
   if (p.teamId === U()) {
     if (game.training === 'batting') { batM *= 1.35; bowlM *= 0.7; }
     else if (game.training === 'bowling') { batM *= 0.7; bowlM *= 1.35; }
-    else if (game.training === 'fitness') { batM *= 0.85; bowlM *= 0.85; p.sk.stamina = clamp(p.sk.stamina + 2, 15, 99); }
+    else if (game.training === 'fitness') { batM *= 0.85; bowlM *= 0.85; applyDevelopmentGain(p,'stamina',2); }
   }
   const grp = group(p);
   const focus = DEV_FOCUS[p.focus || 'none'].skills;
@@ -8891,10 +8922,7 @@ function developPlayer(p) {
     // Coaching, facility, focus and professionalism are still meaningful,
     // but their joint effect is bounded so each cannot multiply every other.
     const combined = g > 0 ? Math.min(p.age <= 23 ? 1.60 : p.age <= 27 ? 1.45 : 1.25, m * fm * prof * specK(k)) : m;
-    const oldSkill = p.sk[k];
-    // Diminishing returns on the actual skill, not merely the overall rating.
-    const skillFactor = g > 0 ? eliteDevelopmentFactor(oldSkill) : 1;
-    p.sk[k] = clamp(Math.round(oldSkill + g * combined * skillFactor * (0.7 + rand() * 0.6)), 15, 99);
+    applyDevelopmentGain(p,k,g * combined * (0.7 + rand() * 0.6));
   };
   if (g > 0 && focus.length) focus.forEach(k => { if (k === 'keep' && grp !== 'WK') bump('keep', 0.8); if (k === 'stamina') bump('stamina', 0.8); if (['bowl','acc','vari'].includes(k) && grp === 'BAT') bump(k, 0.7); });
   const bat = ['tech','temp','power','rot'], bowl = ['bowl','acc','vari','death'];
