@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.161 Build 238', title: 'Release Presentation and Guide', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.162 Build 239', title: 'Ground Facts Refresh', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -8693,7 +8693,7 @@ const GROUND_NEW_FACT_SOURCES={
 };
 function groundSharedInfo(venue,comp){
  const id=canonicalGroundRecordVenue(venue),meta=venueMeta(id),profile=groundProfile(id);
- const facts=meta.facts.slice(0,2);
+ const facts=meta.facts.slice(0,3);
  const boundary=GROUND_BOUNDARY_EVIDENCE[id]||null;
  return {id,name:meta.name,city:meta.location,art:meta.art,profile,capacity:matchDayVenueCapacity(id),facts,boundary:boundary?.text||'',boundarySource:boundary?.source||'',boundaryEstimated:!!boundary?.estimated,type:meta.type,country:meta.country,location:meta.location};
 }
@@ -12472,50 +12472,404 @@ function setMatchDayTab(tab){
  if(!['match','ground','history','series','players'].includes(tab))return;
  ui.matchDayTab=tab;render();
 }
+// Ground facts: supplied Legacy-Cricket-Ground-Facts.md (30 November 2026).
 const MATCHDAY_GROUND_FACTS={
- 'GND_BAN_0':['The stadium in Mirpur is a regular venue for Bangladesh international cricket.'],
- 'GND_SL_1':['Pallekele is located near Kandy in Sri Lanka’s central hill country.'],
- 'GND_WI_2':['Providence Stadium is in Guyana and hosted matches at the 2007 Cricket World Cup.'],
- 'GND_WI_3':['The stadium at North Sound, Antigua, is named in honour of Sir Vivian Richards.'],
- 'GND_WI_4':['The ground was one of the Caribbean venues for the 2024 men’s T20 World Cup.'],
- 'GND_AFG_1':['Sheikh Zayed Cricket Stadium is in Abu Dhabi, United Arab Emirates.'],
- 'GND_USA_0':['Grand Prairie was one of three US venues at the 2024 men’s T20 World Cup.'],
- 'GND_AUS_0':['Hosted the inaugural Test match in 1877 between Australia and England.','Home of the traditional Boxing Day Test.'],
- 'GND_AUS_1':['The SCG staged a semi-final of the 2022 men’s T20 World Cup.'],
- 'GND_AUS_2':['Adelaide Oval uses drop-in pitches and regularly hosts day/night cricket.'],
- 'GND_AUS_3':['The Gabba was one of seven Australian host grounds at the 2022 men’s T20 World Cup.'],
- 'GND_AUS_4':['Perth Stadium hosted its first Test in December 2018, between Australia and India.','The stadium hosted matches at the 2022 men’s T20 World Cup.'],
- 'GND_AUS_5':['The Ricky Ponting Stand opened in 2015, in time for that year’s ODI World Cup.'],
- 'GND_AUS_6':['Manuka Oval hosts international limited-overs cricket and floodlit matches.'],
- 'GND_AUS_7':['Kardinia Park hosted the opening group of the 2022 men’s T20 World Cup.'],
- 'GND_AUS_8':['Junction Oval was redeveloped as a dedicated cricket venue and reopened in 2018.'],
- 'GND_ENG_0':['Lord’s is home to the Marylebone Cricket Club and its historic pavilion.'],
- 'GND_ENG_3':['The Eric Hollies Stand is known for its atmosphere.','The pavilion has a distinctive modern blue exterior.'],
- 'GND_IND_0':['The stadium hosted the men’s ODI World Cup final in 2023.'],
- 'GND_IND_1':['India won the 2011 men’s ODI World Cup final here against Sri Lanka.'],
- 'GND_IND_5':['The ground was formerly called Feroz Shah Kotla, after the nearby historic fort.'],
- 'GND_SL_2':['Muttiah Muralitharan took his 800th and final Test wicket here in 2010.'],
- 'GND_NZ_0':['Eden Park is a multi-sport venue that also stages rugby and football.'],
- 'GND_WI_6':['Arnos Vale was a host venue at the 2024 men’s T20 World Cup.'],
- 'GND_IND_2':['In 1987, Eden Gardens became the first venue outside Lord’s to stage a men’s ODI World Cup final.'],
- 'GND_IND_7':['HPCA Stadium has a Himalayan mountain backdrop.'],
- 'GND_NZ_1':['The Basin Reserve’s cricket history dates to a match between the Wellington Volunteers and HMS Falcon’s crew in January 1868.'],
- 'GND_NZ_2':['Hagley Oval combines a grass embankment with the Hadlee Pavilion.'],
- 'GND_NZ_3':['Seddon Park’s grassy banks extend around much of the playing area.'],
- 'GND_WI_0':['The 3Ws Stand honours Worrell, Weekes and Walcott.','The ground was a host venue at the 2024 men’s T20 World Cup.'],
- 'GND_PAK_0':['The stadium in Lahore underwent major redevelopment for international cricket in 2025.'],
- 'GND_SA_0':['Wanderers Stadium sits at altitude and often rewards pace and bounce.'],
- 'GND_SL_0':['R. Premadasa Stadium is a major Colombo venue for international limited-overs cricket.'],
- 'GND_IND_3':['India and Australia played a tied Test at Chepauk in 1986.'],
- 'GND_IND_4':['Kevin O’Brien made a 50-ball century here during Ireland’s 2011 World Cup victory over England.'],
- 'GND_IND_6':['Before this ground opened, Hyderabad’s internationals were staged at Lal Bahadur Shastri Stadium.'],
- 'GND_IND_8':['The venue staged its first men’s ODI World Cup match in 2023, between Australia and South Africa.'],
- 'GND_IND_9':['The ground’s first international match was between India and England in 2012.'],
- 'GND_UAE_0':['Dubai International Cricket Stadium uses a roof-mounted ring of floodlights rather than traditional towers.'],
- 'GND_PAK_1':['National Bank Cricket Arena is a major international cricket ground in Karachi.'],
- 'GND_WI_1':['Queen’s Park Oval is an established cricket venue with the Northern Range in the background.'],
+ "GND_AUS_0": [
+  "Hosted the first Test match in March 1877, Australia v England. Charles Bannerman made 165 retired hurt, Test cricket's first century.",
+  "Staged the first One-Day International on 5 January 1971, arranged after the scheduled Test was washed out.",
+  "Home of the Boxing Day Test, one of the best-attended fixtures in world cricket."
+ ],
+ "GND_AUS_1": [
+  "Don Bradman made 452 not out here for New South Wales against Queensland in January 1930, then the highest first-class score.",
+  "Steve Waugh reached a Test hundred with a boundary off the last ball of the day against England in January 2003.",
+  "Its heritage Members and Ladies Stands date from the late 1800s and early 1900s."
+ ],
+ "GND_AUS_2": [
+  "Hosted the first day/night Test, Australia v New Zealand, in November 2015, played with a pink ball.",
+  "Its manual scoreboard, built in 1911, is heritage-listed and still operated by hand.",
+  "Scene of the bitter Bodyline Test of January 1933, when Bill Woodfull and Bert Oldfield were struck by the England quicks."
+ ],
+ "GND_AUS_3": [
+  "Hosted the first tied Test, Australia v West Indies, in December 1960.",
+  "India won here in January 2021, ending a run in which Australia had not lost a Gabba Test since 1988.",
+  "The name comes from its suburb, Woolloongabba."
+ ],
+ "GND_AUS_4": [
+  "Hosted its first Test in December 2018, Australia v India; Australia won by 146 runs.",
+  "Took over international and Big Bash cricket from the WACA Ground after opening in 2018.",
+  "Its drop-in pitches are known for pace and steep bounce."
+ ],
+ "GND_AUS_5": [
+  "Hosted its first Test in December 1989, Australia v Sri Lanka.",
+  "Tasmania's main cricket ground, on the eastern shore of the Derwent River in Hobart.",
+  "Hosted the fifth Ashes Test of 2021-22, a day/night match."
+ ],
+ "GND_AUS_6": [
+  "Home of the Prime Minister's XI, a fixture Sir Robert Menzies started in 1951.",
+  "Don Bradman came out of retirement to play for the Prime Minister's XI against MCC in 1962-63.",
+  "Hosted its first Test, Australia v Sri Lanka, in February 2019."
+ ],
+ "GND_AUS_7": [
+  "Hosted its first international match, a T20I between Australia and Sri Lanka, in February 2017.",
+  "Geelong joined Cairns as the only non-capital Australian cities to host the national team in an international.",
+  "Sri Lanka won that debut match off the last ball, with Asela Gunaratne unbeaten on 84."
+ ],
+ "GND_AUS_8": [
+  "The St Kilda Cricket Ground has stood on this site since 1856.",
+  "Bill Ponsford and Shane Warne are among the famous players associated with the ground.",
+  "A $40 million redevelopment between 2015 and 2018 made it Cricket Victoria's headquarters."
+ ],
+ "GND_ENG_0": [
+  "Named after Thomas Lord. The current ground, the third he established, has been in use since 1814.",
+  "The original Ashes urn is kept in the MCC Museum at Lord's.",
+  "The playing surface slopes about 2.5 metres from one side to the other, which seamers famously use."
+ ],
+ "GND_ENG_1": [
+  "Hosted the first Test in England, in 1880.",
+  "England's defeat here in 1882 led to the mock obituary that created the Ashes.",
+  "Don Bradman was bowled for a duck in his final Test innings here in 1948, finishing with an average of 99.94."
+ ],
+ "GND_ENG_2": [
+  "Jim Laker took 19 wickets for 90 runs against Australia here in 1956, still the best match figures in Test history.",
+  "Shane Warne bowled Mike Gatting with his first Ashes delivery here in 1993, the \"Ball of the Century\".",
+  "Home of Lancashire, and one of England's oldest Test grounds, first used for a Test in 1884."
+ ],
+ "GND_ENG_3": [
+  "England beat Australia by two runs here in the 2005 Ashes, one of the closest Tests ever played.",
+  "Brian Lara made 501 not out for Warwickshire here in 1994, the highest first-class score.",
+  "Home of Warwickshire, known for its loud Eric Hollies Stand crowd."
+ ],
+ "GND_ENG_4": [
+  "Don Bradman made 334 here in 1930, including 309 on the first day.",
+  "Ian Botham's 149 not out in 1981 turned a certain defeat into an England win.",
+  "Ben Stokes made 135 not out to win the 2019 Ashes Test by one wicket."
+ ],
+ "GND_ENG_5": [
+  "Hosted its first Test in 1899, which was also W.G. Grace's final Test.",
+  "Home of Nottinghamshire, on the banks of the River Trent.",
+  "Its pavilion dates from 1886 and is one of England's classic cricket buildings."
+ ],
+ "GND_ENG_6": [
+  "Hosted the first World Test Championship final in June 2021, won by New Zealand against India.",
+  "A modern ground opened in 2001 as Hampshire's new home.",
+  "Hosted its first Test, England v Sri Lanka, in 2011."
+ ],
+ "GND_ENG_7": [
+  "Bought by W.G. Grace in 1889; he lived nearby and played in its opening match.",
+  "Sold to the confectioner J.S. Fry & Sons and renamed Fry's Ground, before the county bought it back in 1933.",
+  "Grace scored a triple century here in 1896, a feat Wally Hammond matched in 1934."
+ ],
+ "GND_ENG_8": [
+  "Became the first new Test ground in England since 1902 when it hosted England v Zimbabwe in 2003.",
+  "Overlooked by Lumley Castle, a 14th-century castle now a hotel, where touring players have reported ghostly goings-on.",
+  "Holds about 5,000 for county cricket and about 17,000 for internationals."
+ ],
+ "GND_SA_0": [
+  "Hosted the \"438 game\" in 2006, when South Africa chased down Australia's 434 to win a one-day international.",
+  "Sits about 1,750 metres above sea level, high enough for the altitude to affect swing.",
+  "Its steep, enclosed stands earned it the nickname \"the Bullring\"."
+ ],
+ "GND_SA_1": [
+  "Table Mountain forms the backdrop, making it one of the most photographed grounds in the world.",
+  "Hosted South Africa's second ever Test, in 1889.",
+  "Home of Western Province cricket in Cape Town."
+ ],
+ "GND_SA_2": [
+  "Sachin Tendulkar made 98 against Pakistan here at the 2003 World Cup.",
+  "Located in Centurion, between Pretoria and Johannesburg, and home of the Titans.",
+  "Its grass banks are a popular place to watch cricket on summer weekends."
+ ],
+ "GND_SA_3": [
+  "Hosted the \"Timeless Test\" of 1939, abandoned as a draw after ten days because England had to catch their ship home.",
+  "Yuvraj Singh hit six sixes in an over against England here at the 2007 World Twenty20.",
+  "Its sea breezes in Durban are known to help swing bowlers."
+ ],
+ "GND_SA_4": [
+  "Hosted South Africa's first Test, against England, in March 1889.",
+  "One of the oldest cricket grounds in South Africa.",
+  "Famous for the brass band that plays in the stands during matches."
+ ],
+ "GND_SA_5": [
+  "Allan Donald became the first South African to take 300 Test wickets here, against New Zealand in 2000.",
+  "Became a Test venue in October 1999, when Zimbabwe visited.",
+  "Previously known as Springbok Park, Goodyear Park, OUTsurance Oval and Chevrolet Park."
+ ],
+ "GND_SA_6": [
+  "The Drakenstein mountains make a striking backdrop to the ground.",
+  "Sri Lanka were bowled out for 43 here in 2012, their lowest ODI total.",
+  "Its first ODI, India v Zimbabwe in 1997, ended in a tie."
+ ],
+ "GND_NZ_0": [
+  "New Zealand were bowled out for 26 against England here in 1955, still the lowest total in Test cricket.",
+  "Its very short straight boundaries make it one of the easiest grounds in the world to hit sixes.",
+  "New Zealand's largest stadium."
+ ],
+ "GND_NZ_1": [
+  "Brendon McCullum made 302 against India here in 2014, New Zealand's first Test triple century.",
+  "Sits in the middle of a busy traffic roundabout in Wellington.",
+  "Home of the New Zealand Cricket Museum, in the historic pavilion."
+ ],
+ "GND_NZ_2": [
+  "Brendon McCullum hit the fastest Test hundred here, in 54 balls against Australia in 2016.",
+  "Hosted the opening match of the 2015 World Cup.",
+  "A park ground in Christchurch with grass banks instead of large stands."
+ ],
+ "GND_NZ_3": [
+  "Named after Richard Seddon, New Zealand's longest-serving prime minister, in 1906.",
+  "Hosted its first Test, New Zealand v Sri Lanka, in February 1991.",
+  "Known for its \"village green\" setting and picnic atmosphere."
+ ],
+ "GND_NZ_4": [
+  "The southernmost Test ground in the world.",
+  "Part of the University of Otago precinct in Dunedin.",
+  "A small, tree-lined ground with grass banks."
+ ],
+ "GND_NZ_5": [
+  "Became New Zealand's ninth Test venue in November 2019, against England.",
+  "BJ Watling made 205 in that first Test as New Zealand won by an innings.",
+  "A beachside ground with a Mount End named after the nearby Mount Maunganui."
+ ],
+ "GND_NZ_6": [
+  "Play was stopped in a 2019 ODI between New Zealand and India because the setting sun was in the batters' eyes.",
+  "Home of Central Districts cricket in Hawke's Bay.",
+  "Hosted World Cup matches in 1992 and 2015."
+ ],
+ "GND_IND_0": [
+  "The largest cricket stadium in the world, with a capacity of about 132,000.",
+  "Hosted the 2023 men's ODI World Cup final, won by Australia.",
+  "Sunil Gavaskar became the first batter to 10,000 Test runs at the old Motera ground on this site in 1987."
+ ],
+ "GND_IND_1": [
+  "Ravi Shastri hit six sixes in an over here for Bombay against Baroda on 10 January 1985.",
+  "India won the 2011 World Cup final here, sealed by MS Dhoni's six.",
+  "Sachin Tendulkar played his final Test here, his 200th, in 2013."
+ ],
+ "GND_IND_2": [
+  "VVS Laxman made 281 here in 2001 as India beat Australia after following on.",
+  "Rohit Sharma made 264 against Sri Lanka here in 2014, the highest ODI innings.",
+  "One of the oldest and loudest cricket grounds in the world, founded in 1864."
+ ],
+ "GND_IND_3": [
+  "Hosted the second tied Test in history, India v Australia, in 1986.",
+  "Locally known as Chepauk, after its Chennai neighbourhood.",
+  "Its slow, turning pitches have long favoured spinners."
+ ],
+ "GND_IND_4": [
+  "Chris Gayle made 175 not out here in the 2013 IPL, the highest score in T20 cricket at the time.",
+  "Bengaluru sits about 900 metres above sea level, and the ground's short boundaries make it a high-scoring venue.",
+  "Home of the Karnataka team and Royal Challengers Bengaluru."
+ ],
+ "GND_IND_5": [
+  "Anil Kumble took all ten wickets in an innings here, 10 for 74 against Pakistan, in 1999.",
+  "Formerly called the Feroz Shah Kotla, it is one of India's oldest Test grounds.",
+  "Home of Delhi cricket."
+ ],
+ "GND_IND_6": [
+  "Sachin Tendulkar made 175 against Australia here in 2009; India lost by three runs.",
+  "Located in Uppal, Hyderabad, and home of Sunrisers Hyderabad in the IPL.",
+  "Opened in the early 2000s as Hyderabad's main international venue."
+ ],
+ "GND_IND_7": [
+  "Set high in the Himalayan foothills, with the snow-capped Dhauladhar range behind it.",
+  "Hosted its first Test, India v Australia, in March 2017.",
+  "Widely described as one of the most picturesque cricket grounds in the world."
+ ],
+ "GND_IND_8": [
+  "Afghanistan used it as a home ground in 2019.",
+  "Its only Test, Afghanistan v West Indies in November 2019, saw Rahkeem Cornwall take 10 for 121.",
+  "The ground has the longest straight boundaries of any stadium in India, according to the ICC."
+ ],
+ "GND_IND_9": [
+  "India lost its first Test here, against Australia in 2017, when Steve O'Keefe took 12 for 70.",
+  "Located at Gahunje, on the outskirts of Pune.",
+  "Home of Maharashtra cricket."
+ ],
+ "GND_PAK_0": [
+  "Hosted the 1996 World Cup final, won by Sri Lanka against Australia.",
+  "Rebuilt in 2025 ahead of the Champions Trophy.",
+  "Home of Pakistan cricket in Lahore."
+ ],
+ "GND_PAK_1": [
+  "Pakistan were unbeaten in their first 34 Tests here, until England won in fading light in December 2000.",
+  "Renovated in 2025.",
+  "Formerly the National Stadium, Karachi."
+ ],
+ "GND_PAK_2": [
+  "England scored 506 for 4 on the first day of a Test here in December 2022, the most on a day in Test history.",
+  "Rawalpindi is the home city of fast bowler Shoaib Akhtar, the \"Rawalpindi Express\".",
+  "One of the venues for the 2025 Champions Trophy."
+ ],
+ "GND_PAK_3": [
+  "Virender Sehwag made 309 here in 2004, India's first Test triple century; he became known as the \"Sultan of Multan\".",
+  "Opened in 2001 on the outskirts of Multan.",
+  "Known for intense summer heat."
+ ],
+ "GND_PAK_4": [
+  "Returned to international cricket after a 17-year gap by hosting an ODI series against South Africa.",
+  "Named after the poet and philosopher Muhammad Iqbal.",
+  "Located in Pakistan's textile-industry centre, Faisalabad."
+ ],
+ "GND_SL_0": [
+  "Sri Lanka made 952 for 6 against India here in 1997, the highest total in Test cricket.",
+  "Colombo's largest cricket stadium and a regular venue for night matches.",
+  "Hosted the final of the 2012 World Twenty20."
+ ],
+ "GND_SL_1": [
+  "Became the 104th Test venue in the world, Sri Lanka v West Indies, in December 2010.",
+  "Pathum Nissanka made 210 not out here in 2024, Sri Lanka's first ODI double century.",
+  "Opened on 27 November 2009."
+ ],
+ "GND_SL_2": [
+  "Overlooked by the 17th-century Galle Fort, one of the most distinctive views in cricket.",
+  "Muttiah Muralitharan took his 800th and final Test wicket here in 2010.",
+  "Rebuilt after being badly damaged by the 2004 Indian Ocean tsunami."
+ ],
+ "GND_SL_3": [
+  "Built in just 167 days.",
+  "The only international ground in Sri Lanka's dry zone, chosen for its lower rainfall.",
+  "Overlooks the Dambulla reservoir (tank) and Dambulla Rock."
+ ],
+ "GND_SL_4": [
+  "Mahela Jayawardene and Kumar Sangakkara added 624 against South Africa here in 2006, the highest partnership in Test cricket.",
+  "Headquarters of Sri Lanka Cricket.",
+  "Also known as Maitland Place; the ground opened in 1952."
+ ],
+ "GND_WI_0": [
+  "Hosted the first Test in the West Indies, against England, in January 1930.",
+  "Hosted the 2007 World Cup final and the 2024 men's T20 World Cup final.",
+  "Barbados, its home island, has produced greats including Garfield Sobers and the \"three Ws\"."
+ ],
+ "GND_WI_1": [
+  "Has hosted more Tests than any other ground in the Caribbean.",
+  "India chased 406 to win a Test here in 1976.",
+  "Sunil Gavaskar's 220 is the highest score made at the ground, and his five centuries here are the most by any player."
+ ],
+ "GND_WI_2": [
+  "Built for the 2007 World Cup, replacing Bourda as Guyana's national stadium.",
+  "Lasith Malinga took four wickets in four balls here against South Africa at the 2007 World Cup.",
+  "Built with substantial financial help from the Government of India."
+ ],
+ "GND_WI_3": [
+  "Named after Antigua's greatest cricketer, Sir Viv Richards.",
+  "A Test here in 2009 was abandoned after just ten balls because the sandy outfield was unsafe.",
+  "Built for the 2007 World Cup at North Sound, Antigua."
+ ],
+ "GND_WI_4": [
+  "Renamed after Darren Sammy in 2016, after he captained West Indies to a second World T20 title.",
+  "In 2006 it became the first ground in the West Indies to stage a floodlit ODI.",
+  "Located in the driest area of Saint Lucia, which suits cricket."
+ ],
+ "GND_WI_5": [
+  "Garfield Sobers made 365 not out here against Pakistan in 1958, then the highest Test score.",
+  "The Blue Mountains rise behind the ground in Kingston, Jamaica.",
+  "Its fast, bouncy pitches made it a feared venue in the era of West Indian pace."
+ ],
+ "GND_WI_6": [
+  "Hosted its first Test, West Indies v Sri Lanka, in 1997; it was drawn.",
+  "Bangladesh recorded their first Test win over West Indies here in 2009.",
+  "One end is called the Airport End, after the airport beside the ground."
+ ],
+ "GND_BAN_0": [
+  "Hosted the opening match of the 2011 World Cup, in which Virender Sehwag made 175 against Bangladesh.",
+  "Located in Mirpur, Dhaka, and the headquarters venue of Bangladesh cricket.",
+  "Bangladesh beat Australia in a Test here in 2017."
+ ],
+ "GND_BAN_1": [
+  "Hosted its first Test, Bangladesh v Sri Lanka, in 2006.",
+  "Now listed as the Bir Shrestho Flight Lieutenant Matiur Rahman Cricket Stadium.",
+  "The Netherlands were bowled out for 39 against Sri Lanka here in a 2014 T20I."
+ ],
+ "GND_BAN_2": [
+  "Built inside the Lakkatura tea estate, with tea gardens sloping right up to the boundary wall.",
+  "Became Bangladesh's eighth Test venue in November 2018, against Zimbabwe.",
+  "Zimbabwe won that first Test by 151 runs."
+ ],
+ "GND_BAN_3": [
+  "Bangladesh led Australia on first innings here in 2006 before Ricky Ponting's century saved the visitors.",
+  "Located in Fatullah, near Narayanganj, outside Dhaka.",
+  "Hosted matches at the 2011 World Cup."
+ ],
+ "GND_IRE_0": [
+  "Hosted Ireland's first Test, against Pakistan, in May 2018.",
+  "Kevin O'Brien made Ireland's first Test century in that match.",
+  "A village ground north of Dublin, close to Malahide Castle."
+ ],
+ "GND_IRE_1": [
+  "Hosted Ireland's first ODI, against England, in June 2006.",
+  "Located in the grounds of the Stormont Estate, home of the Northern Ireland Assembly.",
+  "Home of the Civil Service Cricket Club."
+ ],
+ "GND_IRE_2": [
+  "Hosted its first international, an Ireland v Scotland T20I, in June 2015.",
+  "A village ground in Magheramason, County Tyrone, holding about 3,000.",
+  "Became Ireland's fourth international venue."
+ ],
+ "GND_ZIM_0": [
+  "Hosted Zimbabwe's first Test, against India, in October 1992.",
+  "Surrounded by jacaranda trees and close to the city centre.",
+  "Zimbabwe's main Test ground."
+ ],
+ "GND_ZIM_1": [
+  "Became Zimbabwe's third Test venue in October 1994.",
+  "Much of the ground is grass banking.",
+  "The ground has been used for cricket since the 1890s."
+ ],
+ "GND_AFG_0": [
+  "Hosted 198 ODIs between 1984 and 2003, a run of one-day cricket no other ground has matched.",
+  "Sachin Tendulkar's two centuries against Australia in April 1998 became known as the \"Desert Storm\" innings.",
+  "Hosted four Tests in 2002, when Pakistan played there."
+ ],
+ "GND_AFG_1": [
+  "Opened in May 2004 and cost about $22 to $23 million to build.",
+  "When Pakistan could not host international cricket at home from 2009, it became one of Pakistan's home venues.",
+  "The second most used venue in men's T20I history, according to the ICC."
+ ],
+ "GND_AFG_2": [
+  "Established in 2013 with room for about 8,000 spectators.",
+  "Hosted Afghanistan's \"home\" series against Ireland in March 2017.",
+  "Hosted day/night Duleep Trophy matches with the pink ball in 2016."
+ ],
+ "GND_SCO_0": [
+  "Scotland beat England, then the top-ranked ODI side, by six runs here in 2018. Calum MacLeod made 140 not out.",
+  "Home of the Grange Club, one of Scotland's oldest cricket clubs.",
+  "Located in the Stockbridge area of Edinburgh."
+ ],
+ "GND_NED_0": [
+  "England scored 498 for 4 against the Netherlands here in 2022, the highest ODI total.",
+  "Hosted a match at the 1999 World Cup, South Africa v Kenya.",
+  "Hosted Nepal's first ever ODI, in August 2018."
+ ],
+ "GND_NEP_0": [
+  "Hosted Nepal's first home ODI, against Oman, in February 2020.",
+  "Sandeep Lamichhane took 6 for 16 against the United States here in 2020.",
+  "Hosted the first first-class matches played anywhere in Nepal."
+ ],
+ "GND_USA_0": [
+  "Hosted the opening match of the 2024 men's T20 World Cup, USA v Canada. Aaron Jones hit 94 not out to win it.",
+  "Seats about 7,200 for cricket.",
+  "Home of the Texas Super Kings in Major League Cricket."
+ ],
+ "GND_CAN_0": [
+  "The Maple Leaf club has played at King City, Ontario, since 1954.",
+  "In 2006 it became the second ground in Canada approved to host ODIs.",
+  "Hosted every match of the first Global T20 Canada tournament in 2018."
+ ],
+ "GND_NAM_0": [
+  "Namibia won their first ever ODI here, beating Oman by 145 runs in the 2019 World Cricket League Division Two final.",
+  "Jan Frylinck took 5 for 13 in that final.",
+  "The tournament also gave Oman ODI status for the first time, though they lost the final."
+ ],
+ "GND_OMA_0": [
+  "Hosted the opening round of the 2021 men's T20 World Cup.",
+  "Opened in 2012; Oman's cricketers had played on sand and cement surfaces only a decade earlier.",
+  "Sits beside a wadi in Al Amerat, about 18 km from central Muscat."
+ ],
+ "GND_UAE_0": [
+  "Hosted the 2021 men's T20 World Cup final, in which Australia beat New Zealand.",
+  "A ring of floodlights around the roof, rather than towers, lights the ground for night cricket.",
+  "Headquarters city of the International Cricket Council, which is based in Dubai."
+ ]
 };
-for(const [id,fact] of Object.entries({"GND_ENG_1": "The Oval hosted the 1882 Test that inspired the Ashes tradition.", "GND_ENG_2": "Jim Laker took 19 wickets in a Test here in 1956.", "GND_ENG_4": "Headingley hosted England’s famous comeback victories in 1981 and 2019.", "GND_ENG_5": "Trent Bridge is the home of Nottinghamshire County Cricket Club.", "GND_ENG_6": "The ground hosted the inaugural World Test Championship final in 2021.", "GND_ENG_7": "The ground is home to Gloucestershire County Cricket Club.", "GND_ENG_8": "Durham County Cricket Club plays its home matches here.", "GND_SA_1": "Table Mountain forms a distinctive backdrop to the ground.", "GND_SA_2": "SuperSport Park is the home of the Titans.", "GND_SA_3": "Kingsmead hosted the 1939 timeless Test between South Africa and England.", "GND_SA_4": "St George’s Park hosted South Africa’s first Test in 1889.", "GND_SA_5": "The ground is located in the Free State capital, Bloemfontein.", "GND_SA_6": "Boland Park hosted matches at the 2003 men’s ODI World Cup.", "GND_NZ_4": "University Oval is located beside the University of Otago.", "GND_NZ_5": "Bay Oval hosted its first Test in 2019, between New Zealand and England.", "GND_NZ_6": "McLean Park also hosts rugby matches.", "GND_PAK_2": "Rawalpindi hosted England’s 2022 Test victory on their return to Pakistan.", "GND_PAK_3": "Virender Sehwag scored 309 here in 2004.", "GND_PAK_4": "Iqbal Stadium hosted a match at the 1987 men’s ODI World Cup.", "GND_SL_3": "The ground sits near the historic city of Dambulla.", "GND_SL_4": "Mahela Jayawardene and Kumar Sangakkara shared a 624-run Test partnership here in 2006.", "GND_WI_5": "Sabina Park is the home of the Kingston Cricket Club.", "GND_BAN_1": "The ground is located in the port city of Chattogram.", "GND_BAN_2": "The ground hosted matches at the 2014 men’s T20 World Cup.", "GND_BAN_3": "Fatullah hosted a Test between Bangladesh and Australia in 2006.", "GND_IRE_0": "Malahide hosted Ireland’s inaugural men’s Test in 2018.", "GND_IRE_1": "Stormont is located in the grounds of the Stormont Estate.", "GND_IRE_2": "The ground is home to Bready Cricket Club.", "GND_ZIM_0": "Harare Sports Club is a longstanding home of Zimbabwe international cricket.", "GND_ZIM_1": "Queens Sports Club is located in Bulawayo.", "GND_AFG_0": "Sharjah hosted Sachin Tendulkar’s celebrated Desert Storm innings in 1998.", "GND_AFG_2": "The ground has hosted Afghanistan’s home international fixtures in India.", "GND_SCO_0": "The Grange is an established home of Scotland international cricket.", "GND_NED_0": "The ground is home to VRA Cricket Club.", "GND_NEP_0": "The ground is located on the Tribhuvan University campus in Kirtipur.", "GND_CAN_0": "Maple Leaf Cricket Club is located in King City, Ontario.", "GND_NAM_0": "The ground is home to Wanderers Cricket Club in Windhoek.", "GND_OMA_0": "Al Amerat hosted matches in the 2021 men’s T20 World Cup."}))if(!MATCHDAY_GROUND_FACTS[id])MATCHDAY_GROUND_FACTS[id]=[fact];
 const MATCHDAY_COUNTRY_LABELS={AUS:'Australia',ENG:'England',IND:'India',SA:'South Africa',NZ:'New Zealand',PAK:'Pakistan',SL:'Sri Lanka',WI:'West Indies',BAN:'Bangladesh',IRE:'Ireland',ZIM:'Zimbabwe',AFG:'Afghanistan',SCO:'Scotland',NED:'Netherlands',NEP:'Nepal',USA:'United States',CAN:'Canada',NAM:'Namibia',OMA:'Oman',UAE:'United Arab Emirates'};
 // Every ground now resolves to a standard name, location, capacity and classification.
 // Values are presentation metadata only and do not affect the simulation engine.
@@ -12972,6 +13326,12 @@ function matchDayGroundSvg(fx,pre){
 }
 function matchDayGroundPane(fx,pre){
  const d=groundSharedInfo(fx.venue||fx.home,fx.comp);
+ // Stable fixture-specific fact selection, independent of the match RNG.
+ if(d.facts.length){
+  const key=String(fx.id??[fx.comp,fx.day,fx.home,fx.away].join('|'));
+  let hash=0; for(let i=0;i<key.length;i++)hash=(Math.imul(hash,31)+key.charCodeAt(i))>>>0;
+  d.facts=[d.facts[hash%d.facts.length]];
+ }
  const session=fx.dayNight?(fx.comp==='TEST'?'Pink-ball match':'Day/night match'):'Day match';
  return `<section class="panel md-ground-pane"><div class="pb">
  <div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(d.name)}</strong><span>${esc(session)}</span></div></div>
