@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.167 Build 244', title: 'Club Financial Sustainability', engine: 'C3.1L Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.168 Build 245', title: 'Elite Player Performance Differentiation', engine: 'C3.1M Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -1686,10 +1686,10 @@ function canBowl(p) { return p.bowlType !== 'NONE'; }
 function isPace(p) { return BOWL_TYPES[p.bowlType].kind === 'pace'; }
 function isSpin(p) { return BOWL_TYPES[p.bowlType].kind === 'spin'; }
 function formMod(p) { return (p.form - 50) / 8; }
-// B229: match-only upper-tail compression; permanent ratings and historical stats unchanged.
+// B245: retain 80% of the upper-tail discipline gap; permanent ratings and historical stats unchanged.
 function calibratedDisciplineRating(r) {
   r=Math.min(99,r);
-  return r<=90?r:90+(r-90)*0.55;
+  return r<=90?r:90+(r-90)*0.80;
 }
 function calibratedMatchForm(p,r){return clamp(formMod(p),-5,5)*(1-.35*clamp((r-85)/5,0,1));}
 function matchBatSkill(p,fmt){const r=batRating(p,fmt);return calibratedDisciplineRating(r)+calibratedMatchForm(p,r);}
@@ -3026,19 +3026,13 @@ function ballContextC3(M, inn, batter, bowler, sc) {
   wts[5] *= trim;
   return { ...old, pW: hazard, weights: wts };
 }
-// Build 147: international white-ball matchup calibration.
-// C3.1 deliberately compresses skill gaps. In international ODIs/T20Is this
-// made an associate XI disproportionately able to bat through a world-class
-// attack. This is NOT a team or nationality handicap: each ball uses the
-// actual batter and bowler, so a talented associate player retains his edge.
-// No additional RNG calls or persistent fields; saved games remain compatible.
-function internationalWhiteBallMatch(M) {
-  return !!M && (M.fmt === 'OD' || M.fmt === 'T20') &&
-    (COMPS[M.comp]?.intl === true ||
-      (String(M.home).startsWith('X_') && String(M.away).startsWith('X_')));
+// B245: common white-ball discipline matchup calibration, independent of competition or nationality.
+// Keep the existing international coefficients and probability bounds for both domestic and international play.
+function whiteBallMatch(M) {
+  return !!M && (M.fmt === 'OD' || M.fmt === 'T20');
 }
-function internationalWhiteBallEdge(M, inn, batter, bowler, context) {
-  if (!internationalWhiteBallMatch(M)) return context;
+function whiteBallEdge(M, inn, batter, bowler, context) {
+  if (!whiteBallMatch(M)) return context;
   const b = matchBatSkill(batter,M.fmt);
   const w = bowlerEffective(M, inn, bowler);
   // Skill gap only: no boost based on a nation's name, rank or results.
@@ -3064,7 +3058,7 @@ function internationalWhiteBallEdge(M, inn, batter, bowler, context) {
 function ballContext(M, inn, batter, bowler, sc) {
   const base = ENGINE_EXPERIMENT_C3 ? ballContextC3(M, inn, batter, bowler, sc) : ballContextC23(M, inn, batter, bowler, sc);
   const styled = generationalBallEdge(M, inn, batter, bowler, sc, base);
-  let out=internationalWhiteBallEdge(M, inn, batter, bowler, styled);
+  let out=whiteBallEdge(M, inn, batter, bowler, styled);
   // Only established FC batters consciously playing for time receive a modest
   // additional survival benefit. No score floors or automatic outcomes.
   if(fcSavingMatch(M,inn)&&tacticsFor(M,inn.bat).bat!=='aggressive'&&sc.b>=12){
