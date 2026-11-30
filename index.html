@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.152 Build 229', title: 'World Talent & Performance Calibration', engine: 'C3.1H Ball-by-Ball with Elite Calibration' };
+const BUILD = { version: 'v0.9.153 Build 230', title: 'Matchday Attendance & Ground Profiles', engine: 'C3.1H Ball-by-Ball with Elite Calibration' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -5933,7 +5933,7 @@ const FACILITIES = {
   training: { label:'High performance centre', desc:'Improves annual skill growth for developing players; cannot exceed their potential.', eff: l => `+${Math.round((l - 1) * FACILITY_TRAINING_STEP * 100)}% positive development` },
   medical:  { label:'Medical and recovery', desc:'Reduces match injuries and improves daily fitness recovery.', eff: l => `−${Math.round((l - 1) * FACILITY_MEDICAL_RISK_STEP * 100)}% injury risk · +${Math.round((l - 1) * FACILITY_MEDICAL_RECOVERY_STEP * 100)}% recovery` },
   academy:  { label:'Youth academy', desc:'More graduates and modest development support each off-season.', eff: l => `${academyGraduateCount(l)} graduate${academyGraduateCount(l) === 1 ? '' : 's'}/year · modest starting skill development` },
-  stadium:  { label:'Stadium and members', desc:'Larger matchday capacity and attendance-driven gate income.', eff: l => `${(12 + (l - 1) * 6)}k capacity · bigger crowds` }
+  stadium:  { label:'Stadium and members', desc:'Improves matchday services, membership and spectator demand. Venue capacity does not change.', eff: l => `${l<=1?'Baseline attendance demand':'+'+Math.round((stadiumDemandMultiplier(l)-1)*100)+'% attendance demand'} · fixed venue capacity` }
 };
 const TICKET = { low:{ label:'Low prices', demand:1.15, price:0.75, fans:+1 }, standard:{ label:'Standard', demand:1, price:1, fans:0 }, premium:{ label:'Premium', demand:0.85, price:1.35, fans:-1 } };
 const FIN = { tv: 1100000, sponsorBase: 700000, upkeep: 60000, prize: { SHIELD:300000, T20C:250000, ODC:150000 }, finalBonus: 50000 };
@@ -5996,10 +5996,20 @@ function settleSeasonFinances() {
   const L = f.ledger;
   f.history.unshift({ year: game.year, income: Math.round(income(L)), spend: Math.round(spend(L)), profit: Math.round(income(L) - spend(L)), cash: Math.round(f.cash), fans: f.fans });
 }
+// Build 230: preserve the original 12k demand baseline and level progression,
+// but use the actual registered venue as the attendance ceiling, not extra seats.
+function stadiumDemandMultiplier(level){return 1+(clamp(Number(level)||1,1,5)-1)*0.5;}
+function stadiumAttendanceCapacity(venue){
+ const cap=Number(venueMeta(venue).capacity);
+ return Number.isFinite(cap)&&cap>0?Math.floor(cap):12000;
+}
+function stadiumExpectedCrowd(cap,level,demand){
+ return Math.round(clamp(Math.min(12000,cap)*stadiumDemandMultiplier(level)*Math.max(0,Number(demand)||0),0,cap));
+}
 // Gate takings for the user's home matches.
 function gateTakings(M) {
   const f = game.fin; if (!f || M.home !== U() || COMPS[M.comp].intl) return 0;
-  const cap = (12 + (facLevel('stadium') - 1) * 6) * 1000;
+  const cap = stadiumAttendanceCapacity(M.venue || M.home);
   // Crowd is average attendance per day, never the sum of spectators over five days.
   // Shield ordinarily attracts hundreds or low thousands, One-Day several thousand,
   // and T20 the biggest crowds. All three remain sensitive to opponent and demand.
@@ -6011,7 +6021,7 @@ function gateTakings(M) {
   const big = M.stage !== 'league' ? 1.5 : 1;
   const community = investmentActive('community') ? 1.12 : 1;
   const hospitality = investmentActive('hospitality') ? 1.15 : 1;
-  const crowd = Math.round(Math.min(cap, cap * base * TICKET[f.ticket].demand * (0.5 + f.fans / 100) * opp * rain * big * community));
+  const crowd = stadiumExpectedCrowd(cap,facLevel('stadium'),base * TICKET[f.ticket].demand * (0.5 + f.fans / 100) * opp * rain * big * community);
   const take = Math.round(crowd * price * days * hospitality);
   finBook('gate', take);
   M.crowd = crowd; // daily attendance, including FC; older scorecards keep their original historical values
@@ -8388,14 +8398,107 @@ function groundCalibrationReport(){
 }
 // Build 196: Match Day and the record book read the same ground facts,
 // capacity and identity. No simulation conditions are computed here.
-function groundSharedInfo(venue){
+// Build 230: descriptive real-world boundary evidence. Do not use game pitch/rope
+// modifiers or seating capacity to infer real dimensions. Ropes can change per match.
+const GROUND_BOUNDARY_TEXT={
+ S:'Straight boundaries are noticeably longer than the square boundaries.',
+ s:'Straight boundaries are generally a little longer than the square boundaries.',
+ Q:'Square boundaries are noticeably longer than the straight boundaries.',
+ e:'Straight and square boundary lengths are broadly similar.',
+ c:'Relatively compact playing area, with similar straight and square lengths.',
+ u:'Published boundary estimates differ; no fixed straight-to-square comparison is reliable.'
+};
+// Qualitative summaries of typical configurations, not fixed measurements.
+// The independent ground guide explains its estimates at /about.html.
+const GROUND_BOUNDARY_GUIDES=[
+ ['https://www.cricketground.info/cricket-grounds-in-australia.html','AUS','Q e S s S S S S s'],
+ ['https://www.cricketground.info/','ENG','S S S s e s s S s'],
+ ['https://www.cricketground.info/','SA','s s s s e e e'],
+ ['https://www.cricketground.info/cricket-grounds-in-new-zealand.html','NZ','e e e c s S S'],
+ ['https://www.cricketground.info/cricket-grounds-in-india.html','IND','s s e s s s s s e s'],
+ ['https://www.cricketground.info/','PAK','s s s s s'],
+ ['https://www.cricketground.info/cricket-grounds-in-sri-lanka.html','SL','s S s s s'],
+ ['https://www.cricketground.info/cricket-grounds-in-the-west-indies.html','WI','e s s s s s s'],
+ ['https://www.cricketground.info/cricket-grounds-in-bangladesh.html','BAN','s s e e'],
+ ['https://www.cricketground.info/cricket-grounds-in-ireland-and-scotland.html','IRE','s e c'],
+ ['https://cricketground.info/cricket-grounds-in-zimbabwe.html','ZIM','u s'],
+ ['https://www.cricketground.info/cricket-grounds-in-the-uae-and-oman.html','AFG','s s e'],
+ ['https://www.cricketground.info/cricket-grounds-in-ireland-and-scotland.html','SCO','c'],
+ ['https://www.cricketground.info/cricket-grounds-rest-of-the-world.html','NED','c'],
+ ['https://www.cricketground.info/cricket-grounds-rest-of-the-world.html','NEP','s'],
+ ['https://www.cricketground.info/grand-prairie-stadium.html','USA','u'],
+ ['https://www.cricketground.info/cricket-grounds-rest-of-the-world.html','CAN','c'],
+ ['https://www.cricketground.info/cricket-grounds-rest-of-the-world.html','NAM','c'],
+ ['https://www.cricketground.info/cricket-grounds-in-the-uae-and-oman.html','OMA','s'],
+ ['https://www.cricketground.info/cricket-grounds-in-the-uae-and-oman.html','UAE','s']
+];
+const GROUND_BOUNDARY_EVIDENCE=Object.fromEntries(GROUND_BOUNDARY_GUIDES.flatMap(([source,nation,shapes])=>shapes.split(' ').map((shape,i)=>['GND_'+nation+'_'+i,{text:GROUND_BOUNDARY_TEXT[shape],source,estimated:true}])));
+// Specific venue observations and independently checked caveats override broad guide summaries.
+Object.assign(GROUND_BOUNDARY_EVIDENCE,{
+ GND_NZ_0:{text:'Short straight boundaries, with longer distances square of the wicket.',source:'https://www.icc-cricket.com/news/19-march-auckland-india-player-yastika-bhatia-post-match-press-conference',estimated:false},
+ GND_NZ_1:{text:GROUND_BOUNDARY_TEXT.e,source:'https://www.cricketground.info/basin-reserve.html',estimated:true},
+ GND_NZ_3:{text:'Relatively compact playing area.',source:'https://www.cricketground.info/seddon-park.html',estimated:true},
+ GND_AFG_2:{text:GROUND_BOUNDARY_TEXT.e,source:'https://www.cricketground.info/greater-noida-sports-complex-ground.html',estimated:true},
+ GND_IND_4:{text:'A compact boundary configuration; the ICC described distances of around 65 metres for the 2023 World Cup.',source:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',estimated:false}
+});
+// Real-world sources for the new historical facts. Existing venue facts are retained.
+const GROUND_NEW_FACT_SOURCES={
+ GND_AUS_0:'https://www.mcg.org.au/about/stadium-operations/portable-cricket-pitches',
+ GND_IND_0:'https://www.icc-cricket.com/tournaments/mens-t20-world-cup-2026/venues',
+ GND_IND_1:'https://www.icc-cricket.com/tournaments/cricketworldcup/venues/wankhede-stadium',
+ GND_IND_5:'https://www.icc-cricket.com/tournaments/cricketworldcup/venues',
+ GND_SL_2:'https://www.icc-cricket.com/news/picturesque-galle-prepares-for-action',
+ GND_NZ_0:'https://www.icc-cricket.com/news/eden-park-could-be-scrapped-as-an-international-venue',
+ GND_WI_0:'https://www.icc-cricket.com/tournaments/t20cricketworldcup/fans/venue-guides',
+ GND_WI_6:'https://www.icc-cricket.com/tournaments/t20cricketworldcup/fans/venue-guides',
+ GND_USA_0:'https://www.icc-cricket.com/news/three-usa-venues-locked-in-for-icc-men-s-t20-world-cup-2024',
+ GND_AUS_1:'https://www.icc-cricket.com/news/everything-you-need-to-know-about-the-icc-mens-t20-world-cup-2022',
+ GND_AUS_3:'https://www.icc-cricket.com/news/everything-you-need-to-know-about-the-icc-mens-t20-world-cup-2022',
+ GND_AUS_4:'https://www.icc-cricket.com/news/everything-you-need-to-know-about-the-icc-mens-t20-world-cup-2022',
+ GND_AUS_5:'https://www.icc-cricket.com/news/bellerive-oval-venue-x6936',
+ GND_AUS_7:'https://www.icc-cricket.com/tournaments/cricketworldcup/news/t20wc-22-fixtures-australia-v-nz-and-india-v-pakistan-on-blockbuster-opening-super-12-weekend',
+ GND_IND_2:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',
+ GND_IND_3:'https://www.icc-cricket.com/tournaments/mens-t20-world-cup-2026/venues',
+ GND_IND_4:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',
+ GND_IND_6:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',
+ GND_IND_8:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',
+ GND_IND_9:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',
+ GND_NZ_1:'https://basinreserve.nz/about/the-wellington-basin/',
+ GND_NZ_3:'https://seddonpark.com/public/about',
+ GND_WI_4:'https://www.icc-cricket.com/tournaments/t20cricketworldcup/fans/venue-guides'
+};
+function groundCapacityFact(id,meta){
+ // A database statistic, not a claim about every real-world ground in the country.
+ if(!MATCHDAY_VENUE_META[id]||!Number.isFinite(meta.capacity))return '';
+ const all=Object.entries(MATCHDAY_VENUE_META);
+ const national=all.filter(([,v])=>v.country===meta.country);
+ const peers=(national.length>=2?national:all).map(([k,v])=>Number(VENUE_CAPACITY_EVIDENCE[k]?.capacity??v.capacity)).filter(Number.isFinite);
+ const rank=1+peers.filter(v=>v>meta.capacity).length;
+ const tied=peers.filter(v=>v===meta.capacity).length>1;
+ const scope=national.length>=2?`registered grounds in ${meta.country}`:'registered grounds worldwide';
+ return rank===1?`${tied?'Joint largest':'Largest'} listed capacity among ${peers.length} ${scope} in Legacy Cricket.`:`Listed capacity ranks ${tied?'joint ':''}${ordinal(rank)} among ${peers.length} ${scope} in Legacy Cricket.`;
+}
+function groundCareerFact(id,comp){
+ const g=game?.groundRecords?.[id+'|'+comp];
+ if(!g||!(g.matches>0))return '';
+ const label=COMPS[comp]?.name||comp;
+ const n=g.matches,top=g.top?.bat?.[0];
+ const avg=g.firstInnings>0?` Average first innings: ${Math.round(g.firstRuns/g.firstInnings).toLocaleString('en-AU')} runs.`:'';
+ const best=top&&Number.isFinite(Number(top.v))?` Highest individual score: ${Number(top.v).toLocaleString('en-AU')}${top.no?'*':''}${top.name?' ('+top.name+')':''}.`:'';
+ return `${n.toLocaleString('en-AU')} recorded ${label} ${n===1?'match':'matches'}.${avg}${best}`;
+}
+function groundSharedInfo(venue,comp){
  const id=canonicalGroundRecordVenue(venue),meta=venueMeta(id),profile=groundProfile(id);
- const boundary=profile?`${profile.straight==='long'?'Long':profile.straight==='short'?'Short':'Standard'} straight, ${profile.square==='long'?'long':profile.square==='short'?'short':'standard'} square boundaries`:'';
- return {id,name:meta.name,city:meta.location,art:meta.art,profile,capacity:matchDayVenueCapacity(id),capacityNote:meta.capacityNote&&meta.capacityNote!=='2024 list'?meta.capacityNote:'',facts:meta.facts,boundary,type:meta.type,country:meta.country,location:meta.location};
+ const facts=meta.facts.slice(0,2);
+ const capFact=groundCapacityFact(id,meta),careerFact=groundCareerFact(id,comp);
+ if(facts.length<2&&capFact)facts.push(capFact);
+ const boundary=GROUND_BOUNDARY_EVIDENCE[id]||null;
+ if(!facts.length&&meta.location)facts.push(`Registered venue in ${meta.location}.`);
+ return {id,name:meta.name,city:meta.location,art:meta.art,profile,capacity:matchDayVenueCapacity(id),capacityNote:meta.capacityNote&&meta.capacityNote!=='2024 list'?meta.capacityNote:'',facts,careerFact,boundary:boundary?.text||'',boundarySource:boundary?.source||'',boundaryEstimated:!!boundary?.estimated,type:meta.type,country:meta.country,location:meta.location};
 }
 function groundSharedFactsHtml(data){
- return `${data.facts.length?`<div class="mhead">Ground facts</div><div class="ground-overview-facts">${data.facts.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:''}
- ${data.boundary?`<div class="mhead">Boundary profile</div><div class="xs muted">${esc(data.boundary)}. Indicative ground profile.</div>`:''}`;
+ return `<div class="mhead">Ground facts</div><div class="ground-overview-facts">${data.facts.map(x=>`<p>${esc(x)}</p>`).join('')||'<p>Venue information not recorded.</p>'}${data.careerFact?`<p><strong>Career statistic:</strong> ${esc(data.careerFact)}</p>`:''}</div>
+ <div class="mhead">Boundary profile</div><div class="xs muted">${data.boundary?(data.boundaryEstimated?'Indicative: ':'')+esc(data.boundary)+' ':'Venue-specific boundary dimensions are not verified. '}Boundary rope distances vary with the pitch and match setup.${data.boundarySource?` <a href="${esc(data.boundarySource)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">${data.boundaryEstimated?'Guide estimate':'Source'}</a>.`:''}</div>`;
 }
 function validatedGroundLowest(g){
  // Older builds could display unverified low-score rows. Only a full
@@ -8404,8 +8507,8 @@ function validatedGroundLowest(g){
 }
 // Build 195: Standard venue overview for both League and International ground records.
 // Reuses the Match Day stadium renderer. It does not roll match conditions or change saves.
-function groundRecordOverview(venue){
- const d=groundSharedInfo(venue);
+function groundRecordOverview(venue,comp){
+ const d=groundSharedInfo(venue,comp);
  const visual=matchDayGroundSvg({venue:d.id,home:d.id,dayNight:false},{cond:{days:[{sky:'sunny'}]}});
  return `<section class="panel ground-overview"><div class="pb">
    <div class="mhead">Ground overview</div>
@@ -8439,7 +8542,7 @@ function groundRecordsHtml(){
  const tab=['team','bat','bowl'].includes(ui.groundRecordTab)?ui.groundRecordTab:'team';
  const label=(x)=>`${esc(x.name||teamName(x.team)||'Team')} · ${x.year} ${x.opp?'v '+esc(teamName(x.opp)):''}`;
  const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,COMPS[c]?.name||c]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
- return `${controls}${groundRecordOverview(venue)}<div class="mhead">${esc(COMPS[comp]?.name||comp)} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}`:'No records yet for this competition.'}</div>${!g?'':`
+ return `${controls}${groundRecordOverview(venue,comp)}<div class="mhead">${esc(COMPS[comp]?.name||comp)} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}`:'No records yet for this competition.'}</div>${!g?'':`
  ${seg([['team','Team'],['bat','Batting'],['bowl','Bowling']],tab,'setGroundRecordTab')}
  ${tab==='team'?`${row('Highest innings totals',g.top.totals,label)}${row('Lowest innings totals',validatedGroundLowest(g),label)}${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}`:tab==='bat'?`${careerRows('Most runs','r')}${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most centuries','c100')}${careerRows('Most half-centuries','c50')}${careerRows('Most ducks','ducks')}${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}`:`${careerRows('Most wickets','w')}${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most five-wicket hauls','w5')}${careerRows('Most hat-tricks','hats')}${g.format==='FC'?careerRows('Most ten-wicket matches','w10'):''}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}`}`}`;
 
@@ -12170,28 +12273,40 @@ const MATCHDAY_GROUND_FACTS={
  'GND_SL_1':['Pallekele is located near Kandy in Sri Lanka’s central hill country.'],
  'GND_WI_2':['Providence Stadium is in Guyana and hosted matches at the 2007 Cricket World Cup.'],
  'GND_WI_3':['The stadium at North Sound, Antigua, is named in honour of Sir Vivian Richards.'],
+ 'GND_WI_4':['The ground was one of the Caribbean venues for the 2024 men’s T20 World Cup.'],
  'GND_AFG_1':['Sheikh Zayed Cricket Stadium is in Abu Dhabi, United Arab Emirates.'],
- 'GND_USA_0':['Grand Prairie Stadium in Texas has hosted international T20 cricket.'],
- 'GND_AUS_0':['The MCG is one of Australia’s largest sporting venues.'],
- 'GND_AUS_1':['The SCG combines heritage architecture with modern seating.'],
+ 'GND_USA_0':['Grand Prairie was one of three US venues at the 2024 men’s T20 World Cup.'],
+ 'GND_AUS_0':['The MCG uses portable cricket pitches grown away from the arena and installed for the cricket season.'],
+ 'GND_AUS_1':['The SCG staged a semi-final of the 2022 men’s T20 World Cup.'],
  'GND_AUS_2':['Adelaide Oval uses drop-in pitches and regularly hosts day/night cricket.'],
- 'GND_AUS_3':['The Gabba is traditionally associated with pace and bounce.'],
- 'GND_AUS_4':['Perth Stadium uses a drop-in surface and is known for pace and carry.'],
- 'GND_AUS_5':['Bellerive Oval has hosted Tests, ODIs and T20 internationals.'],
+ 'GND_AUS_3':['The Gabba was one of seven Australian host grounds at the 2022 men’s T20 World Cup.'],
+ 'GND_AUS_4':['Perth Stadium was a venue for the 2022 men’s T20 World Cup.'],
+ 'GND_AUS_5':['The Ricky Ponting Stand opened in 2015, in time for that year’s ODI World Cup.'],
  'GND_AUS_6':['Manuka Oval hosts international limited-overs cricket and floodlit matches.'],
+ 'GND_AUS_7':['Kardinia Park hosted the opening group of the 2022 men’s T20 World Cup.'],
  'GND_AUS_8':['Junction Oval was redeveloped as a dedicated cricket venue and reopened in 2018.'],
  'GND_ENG_0':['Lord’s is home to the Marylebone Cricket Club and its historic pavilion.'],
  'GND_ENG_3':['The Eric Hollies Stand is known for its atmosphere.','The pavilion has a distinctive modern blue exterior.'],
- 'GND_IND_0':['Narendra Modi Stadium is among the world’s largest cricket stadiums.'],
- 'GND_IND_2':['Eden Gardens is situated beside Kolkata’s Maidan parkland.'],
+ 'GND_IND_0':['The stadium hosted the men’s ODI World Cup final in 2023.'],
+ 'GND_IND_1':['India won the 2011 men’s ODI World Cup final here against Sri Lanka.'],
+ 'GND_IND_5':['The ground was formerly called Feroz Shah Kotla, after the nearby historic fort.'],
+ 'GND_SL_2':['Muttiah Muralitharan took his 800th and final Test wicket here in 2010.'],
+ 'GND_NZ_0':['Eden Park is a multi-sport venue that also stages rugby and football.'],
+ 'GND_WI_6':['Arnos Vale was a host venue at the 2024 men’s T20 World Cup.'],
+ 'GND_IND_2':['In 1987, Eden Gardens became the first venue outside Lord’s to stage a men’s ODI World Cup final.'],
  'GND_IND_7':['HPCA Stadium has a Himalayan mountain backdrop.'],
+ 'GND_NZ_1':['The Basin Reserve’s cricket history dates to a match between the Wellington Volunteers and HMS Falcon’s crew in January 1868.'],
  'GND_NZ_2':['Hagley Oval combines a grass embankment with the Hadlee Pavilion.'],
- 'GND_WI_0':['Kensington Oval includes the 3Ws Stand, named for Worrell, Weekes and Walcott.'],
+ 'GND_NZ_3':['Seddon Park’s grassy banks extend around much of the playing area.'],
+ 'GND_WI_0':['The 3Ws Stand honours Worrell, Weekes and Walcott.','The ground was a host venue at the 2024 men’s T20 World Cup.'],
  'GND_PAK_0':['The stadium in Lahore underwent major redevelopment for international cricket in 2025.'],
  'GND_SA_0':['Wanderers Stadium sits at altitude and often rewards pace and bounce.'],
  'GND_SL_0':['R. Premadasa Stadium is a major Colombo venue for international limited-overs cricket.'],
- 'GND_IND_3':['Chepauk combines its historic cricket setting with rebuilt pavilion and MCC stands.'],
- 'GND_IND_4':['M. Chinnaswamy Stadium features an urban setting and solar panels on sections of its roof.'],
+ 'GND_IND_3':['India and Australia played a tied Test at Chepauk in 1986.'],
+ 'GND_IND_4':['Kevin O’Brien made a 50-ball century here during Ireland’s 2011 World Cup victory over England.'],
+ 'GND_IND_6':['Before this ground opened, Hyderabad’s internationals were staged at Lal Bahadur Shastri Stadium.'],
+ 'GND_IND_8':['The venue staged its first men’s ODI World Cup match in 2023, between Australia and South Africa.'],
+ 'GND_IND_9':['The ground’s first international match was between India and England in 2012.'],
  'GND_UAE_0':['Dubai International Cricket Stadium uses a roof-mounted ring of floodlights rather than traditional towers.'],
  'GND_PAK_1':['National Bank Cricket Arena is a major international cricket ground in Karachi.'],
  'GND_WI_1':['Queen’s Park Oval is an established cricket venue with the Northern Range in the background.'],
@@ -12650,7 +12765,7 @@ function matchDayGroundSvg(fx,pre){
  </svg>`;
 }
 function matchDayGroundPane(fx,pre){
- const d=groundSharedInfo(fx.venue||fx.home);
+ const d=groundSharedInfo(fx.venue||fx.home,fx.comp);
  const session=fx.dayNight?(fx.comp==='TEST'?'Pink-ball match':'Day/night match'):'Day match';
  return `<section class="panel md-ground-pane"><div class="pb">
  <div class="md-stadium-wrap">${matchDayGroundSvg(fx,pre)}<div class="md-stadium-caption"><strong>${esc(d.name)}</strong><span>${esc(session)}</span></div></div>
@@ -12659,6 +12774,7 @@ function matchDayGroundPane(fx,pre){
   <div><span class="muted">Capacity</span><strong>${d.capacity||'Not available'}</strong></div>
   <div><span class="muted">Ground type</span><strong>${esc(d.type)}</strong></div>
  </div>
+ ${d.capacityNote?`<div class="xs muted" style="margin-top:7px">Capacity: ${esc(d.capacityNote)}</div>`:''}
  ${groundSharedFactsHtml(d)}
  </div></section>`;
 }
