@@ -1472,7 +1472,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.153 Build 230', title: 'Matchday Attendance & Ground Profiles', engine: 'C3.1H Ball-by-Ball with Elite Calibration' };
+const BUILD = { version: 'v0.9.154 Build 231', title: 'Ground Identity & Pitch Authenticity', engine: 'C3.1I Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2933,7 +2933,7 @@ function ballContext(M, inn, batter, bowler, sc) {
     out={...out,pW:Math.max(.006,out.pW*(1-.16*settled))};
   }
   if(!groundIsNewModel(M))return out;
-  const p=groundProfile(M.venue);if(!p&&!M.dayNight)return out;
+  const p=LEGACY_GROUND_IDENTITIES[M.venue];if(!p&&!M.dayNight)return out;
   const adjusted={...out,weights:out.weights.slice()};
   if(p){const sixShift=p.straight==='short'?1.045:p.straight==='long'?.974:1;const squareShift=p.square==='short'?1.026:1;const multiplier=sixShift*squareShift;adjusted.weights[5]*=multiplier;adjusted.weights[4]*=1-(multiplier-1)*1.35;}
   if(M.dayNight&&M.fmt!=='FC'&&M.innings.length===2&&isSpin(bowler)&&/^(GND_(IND_1|IND_2|SL_0|BAN_0|WI_2)|X_(SL|BAN|WI))$/.test(M.venue))adjusted.pW=clamp(adjusted.pW*.985,.007,.095);
@@ -3568,6 +3568,12 @@ function scoutingHtml(p) {
 // ---- Weather + pitch ----
 function rollPitch(fmt, v) {
   const profile = v?groundProfile(v.id):null;
+  if(profile?.weights){
+    const keys=['standard','green','flat','dry','cracked'];
+    const weights=profile.weights.slice();
+    if(fmt!=='FC'){weights[0]+=weights[4];weights[4]=0;const transfer=Math.round(weights[1]*.2);weights[1]-=transfer;weights[0]+=transfer;}
+    return weightedPick(keys.filter((k,i)=>weights[i]>0),k=>weights[keys.indexOf(k)]);
+  }
   const w = profile ? {standard:5,green:profile.lean==='green'?3.1:1.8,flat:profile.lean==='flat'?3.1:2,dry:profile.lean==='dry'?3:1.9,cracked:fmt==='FC'?(profile.lean==='dry'?0.95:0.55):0} : { standard:5, green:2 + (v.pace - 1) * 45, flat:2 + (v.bat - 1) * 45, dry:2 + (v.spin - 1) * 45, cracked: fmt === 'FC' ? 0.6 + (v.spin - 1) * 20 : 0 };
   return weightedPick(Object.keys(w), k => Math.max(0.2, w[k]));
 }
@@ -3609,7 +3615,7 @@ function rollConditions(M, fx) {
     return;
   }
   const v = teamDef(M.venue), F = FORMATS[M.fmt];
-  const c = { pitch: rollPitch(M.fmt, groundIsNewModel(M)?v:{...v,id:'legacy-'+v.id}), days: [] };
+  const c = { pitch: rollPitch(M.fmt, groundIsNewModel(M)?v:{...v,id:'legacy-'+v.id}), days: [], ...(groundIsNewModel(M)?{venuePitchBuild:231}: {}) };
   if(groundIsNewModel(M)&&M.dayNight)M.notes.push(M.comp==='TEST'?'Day/night Test under lights with a pink ball.':'Day/night fixture under lights.');
   if (M.fmt === 'FC') {
     const nd = M.comp === 'TEST' ? 5 : 4, opd = oversPerDayFor(M.comp);
@@ -3737,21 +3743,23 @@ function pitchDayFactor(pitch, key, dayIndex, fmt) {
   const curve = (PITCH_WEAR[pitch] || PITCH_WEAR.standard)[key];
   return curve[Math.max(0,Math.min(curve.length - 1, dayIndex || 0))];
 }
-function pitchDayGrades(pitch, venue, dayIndex, fmt) {
-  const pt = PITCHES[pitch] || PITCHES.standard;
-  const result = {};
-  ['pace','spin','bat'].forEach(k => { result[k] = pitchGrade(venue[k] * pt[k] * pitchDayFactor(pitch,k,dayIndex,fmt), k); });
-  return result;
+function pitchDayGrades(pitch, venue, dayIndex, fmt, cond=null, model=190) {
+ const pt=PITCHES[pitch]||PITCHES.standard, result={};
+ const profile=model===190?groundProfile(venue.id):null;
+ const old=model===190?LEGACY_GROUND_IDENTITIES[venue.id]:null;
+ for(const k of ['pace','spin','bat']){
+  const wear=old&&fmt==='FC'&&dayIndex>=2?old.wear||1:1;
+  const factor=cond?.venuePitchBuild===231&&profile?venuePitchFactor(profile,k,dayIndex,fmt):old?(k==='spin'?wear:k==='bat'?1/wear:1):venue[k];
+  result[k]=pitchGrade(factor*pt[k]*pitchDayFactor(pitch,k,dayIndex,fmt),k);
+ }
+ return result;
 }
-// Combined venue x pitch x sky factor for 'pace', 'spin' or 'bat'.
-function condFactor(M, k) {
-  const v = teamDef(M.venue);
-  const base=groundIsNewModel(M)&&groundProfile(M.venue)?1:v[k]; // replace, never stack, old venue multipliers
-  if (!M.cond) return base;
-  const profile=groundIsNewModel(M)?groundProfile(M.venue):null;
-  const wear=profile&&M.fmt==='FC'&&matchDayIndex(M)>=2?(profile.wear||1):1;
-  const day=matchDayIndex(M);
-  return base * PITCHES[M.cond.pitch][k] * pitchDayFactor(M.cond.pitch, k,day,M.fmt) * (SKIES[M.cond.days[day].sky][k] || 1) * (k==='spin'?wear:k==='bat'?1/wear:1);
+function condFactor(M,k){
+ const v=teamDef(M.venue), profile=groundIsNewModel(M)?groundProfile(M.venue):null, old=groundIsNewModel(M)?LEGACY_GROUND_IDENTITIES[M.venue]:null;
+ if(!M.cond)return old?1:v[k];
+ const day=matchDayIndex(M),wear=old&&M.fmt==='FC'&&day>=2?old.wear||1:1;
+ const factor=M.cond.venuePitchBuild===231&&profile?venuePitchFactor(profile,k,day,M.fmt):old?(k==='spin'?wear:k==='bat'?1/wear:1):v[k];
+ return factor*PITCHES[M.cond.pitch][k]*pitchDayFactor(M.cond.pitch,k,day,M.fmt)*(SKIES[M.cond.days[day].sky][k]||1);
 }
 function mOvers(M) { return M.overs || FORMATS[M.fmt].overs; }
 function mQuota(M) { return M.overs ? Math.max(1, Math.ceil(M.overs / 5)) : FORMATS[M.fmt].quota; }
@@ -4683,7 +4691,29 @@ const GROUND_IDENTITIES = {
  GND_AUS_5:{lean:'green',wear:1.04,straight:'long',square:'standard',note:'Bellerive'},
  GND_NZ_0:{lean:'standard',wear:1,straight:'short',square:'standard',note:'Eden Park: short straight boundary (indicative)'}
 };
+// B231: venue-specific pitch archetypes. Weights are simulation calibration, not measured frequencies.
+const LEGACY_GROUND_IDENTITIES={...GROUND_IDENTITIES};
+const VENUE_PITCH_TYPES={
+ balanced:{weights:[55,15,22,7,1],base:[1,1,1],wear:1,text:'Generally balanced, with a fair contest between bat and ball. Some turn can develop as the surface wears.'},
+ pace:{weights:[35,50,15,0,0],base:[1.035,.97,1],wear:.99,text:'Typically good pace, carry and bounce. Fast bowling can be particularly effective; turn may develop later.'},
+ seam:{weights:[40,45,13,2,0],base:[1.025,.98,.99],wear:1,text:'Often offers early seam movement. Batting generally becomes easier as the surface settles; weather can influence swing.'},
+ batting:{weights:[40,10,43,6,1],base:[.99,.99,1.015],wear:1,text:'Usually offers an even surface for batting, with limited early assistance for bowlers. Wear can bring bowlers into the contest later.'},
+ spin:{weights:[25,0,12,55,8],base:[.98,1.035,.99],wear:1.035,text:'Typically offers increasing assistance to spin as the surface wears. Early batting conditions can still be favourable.'},
+ slow:{weights:[42,3,12,39,4],base:[.985,1.025,.99],wear:1.02,text:'Often slower and lower in bounce, with potential for turn as the surface dries. Pace and batting conditions vary with preparation.'}
+};
+const VENUE_PITCH_ASSIGNMENTS={"IND":["balanced","batting","spin","spin","batting","batting","batting","pace","slow","balanced"],"AUS":["balanced","spin","batting","pace","pace","seam","batting","balanced","seam"],"ENG":["seam","batting","pace","balanced","seam","seam","balanced","batting","seam"],"SA":["pace","seam","pace","seam","slow","batting","slow"],"NZ":["batting","seam","seam","batting","seam","balanced","batting"],"PAK":["batting","batting","batting","batting","batting"],"SL":["spin","balanced","spin","balanced","batting"],"WI":["pace","balanced","slow","balanced","batting","pace","slow"],"BAN":["spin","batting","seam","spin"],"IRE":["seam","seam","seam"],"ZIM":["balanced","batting"],"AFG":["slow","balanced","balanced"],"SCO":["seam"],"NED":["seam"],"NEP":["spin"],"USA":["balanced"],"CAN":["balanced"],"NAM":["balanced"],"OMA":["slow"],"UAE":["balanced"]};
+for(const [nat,types] of Object.entries(VENUE_PITCH_ASSIGNMENTS))for(let i=0;i<types.length;i++){
+ const id=`GND_${nat}_${i}`,type=types[i],spec=VENUE_PITCH_TYPES[type];
+ GROUND_IDENTITIES[id]={straight:'standard',square:'standard',...GROUND_IDENTITIES[id],type,weights:spec.weights,base:spec.base,wear:spec.wear,text:spec.text};
+}
+for(const [alias,id] of Object.entries({VIC:'GND_AUS_0',NSW:'GND_AUS_1',SA:'GND_AUS_2',QLD:'GND_AUS_3',WA:'GND_AUS_4',TAS:'GND_AUS_5'}))GROUND_IDENTITIES[alias]=GROUND_IDENTITIES[id];
 function groundProfile(id){return GROUND_IDENTITIES[id]||null;}
+function venuePitchFactor(profile,key,day,fmt){
+ if(!profile?.base)return 1;
+ const base=profile.base[['pace','spin','bat'].indexOf(key)]||1;
+ const wear=fmt==='FC'?1+(profile.wear-1)*Math.max(0,Math.min(4,day))/4:1;
+ return base*(key==='spin'?wear:key==='bat'?1/wear:1);
+}
 function groundDisplay(id){const v=String(id||'');if(worldGroundDef(v))return worldGroundDef(v)?.ground||String(v);if(/^X_[A-Z]+$/.test(v)&&typeof LEGACY_INTL_HOME_GROUNDS!=='undefined'){const known=LEGACY_INTL_HOME_GROUNDS[v.slice(2)];if(known)return worldGroundDef(known)?.ground||String(v);return `${NATIONS[v.slice(2)]||v.slice(2)} home ground`;}return teamDef(id)?.ground||String(id||'Unknown ground');}
 function groundIsNewModel(M){return !!(M?.venueModel===190);}
 function dayNightForFixture(f){
@@ -8294,6 +8324,7 @@ function normaliseGroundRecordHistory(){
    touched=true;
    const dst=normalized[id];
    for(const field of ['matches','firstInnings','firstRuns','runs','wickets','balls','innings','fours','sixes','allOut','high500','low100','draws','ties','noResults','chaseWins','chaseAttempts','dayNight'])dst[field]=(dst[field]||0)+(rec[field]||0);
+   if(rec.pitchStats){dst.pitchStats={...(dst.pitchStats||{})};for(const [pitch,row] of Object.entries(rec.pitchStats)){const merged={...(dst.pitchStats[pitch]||{})};for(const [k,v] of Object.entries(row))merged[k]=(merged[k]||0)+v;dst.pitchStats[pitch]=merged;}}
   }
   if(touched){for(const key of Object.keys(year))delete year[key];Object.assign(year,normalized);}
  }
@@ -8344,6 +8375,9 @@ function groundRecordMatch(M){
  game.groundSeen.ids.push(id);
  const g=groundRecordBucket(venue,comp),c=groundSeasonBucket(venue,M.fmt);
  g.matches++;c.matches++;if(M.dayNight)c.dayNight++;
+ const pitchKey=M.cond?.pitch;
+ const pitchStats=pitchKey&&PITCHES[pitchKey]?((c.pitchStats||(c.pitchStats={}))[pitchKey]||((c.pitchStats[pitchKey])={matches:0,innings:0,runs:0,wickets:0,balls:0,draws:0,firstRuns:0,firstInnings:0})):null;
+ if(pitchStats){pitchStats.matches++;if(M.result.draw)pitchStats.draws++;}
  if(M.result.draw){g.results.draws++;c.draws++;}else if(M.result.tie){g.results.ties++;c.ties++;}else if(M.result.noResult){g.results.noResults++;c.noResults++;}else if(M.result.winner)g.results.wins++;
  const total=M.innings.reduce((v,i)=>v+(i.runs||0),0);
  groundTopInsert(g,'aggregate',{v:total,fx:id,ix:0,year,home:M.home,away:M.away},(a,b)=>b.v-a.v,3);
@@ -8352,6 +8386,7 @@ function groundRecordMatch(M){
   const inn=M.innings[ix];if(!inn)continue;
   const rn=+inn.runs||0,wk=+inn.wkts||0,balls=+inn.balls||0;
   c.innings++;c.runs+=rn;c.wickets+=wk;c.balls+=balls;
+  if(pitchStats){pitchStats.innings++;pitchStats.runs+=rn;pitchStats.wickets+=wk;pitchStats.balls+=balls;if(ix===0){pitchStats.firstRuns+=rn;pitchStats.firstInnings++;}}
   if(ix===0){c.firstRuns+=rn;c.firstInnings++;g.firstRuns+=rn;g.firstInnings++;}
   if(wk>=10){c.allOut++;if(rn<100)c.low100++;}
   if(rn>=500)c.high500++;
@@ -8439,7 +8474,7 @@ Object.assign(GROUND_BOUNDARY_EVIDENCE,{
  GND_NZ_1:{text:GROUND_BOUNDARY_TEXT.e,source:'https://www.cricketground.info/basin-reserve.html',estimated:true},
  GND_NZ_3:{text:'Relatively compact playing area.',source:'https://www.cricketground.info/seddon-park.html',estimated:true},
  GND_AFG_2:{text:GROUND_BOUNDARY_TEXT.e,source:'https://www.cricketground.info/greater-noida-sports-complex-ground.html',estimated:true},
- GND_IND_4:{text:'A compact boundary configuration; the ICC described distances of around 65 metres for the 2023 World Cup.',source:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',estimated:false}
+ GND_IND_4:{text:'A compact playing area, with boundary distances around 65 metres in the 2023 World Cup configuration.',source:'https://www.icc-cricket.com/news/venues-at-the-icc-mens-cricket-world-cup-2023-a-guide',estimated:false}
 });
 // Real-world sources for the new historical facts. Existing venue facts are retained.
 const GROUND_NEW_FACT_SOURCES={
@@ -8498,7 +8533,8 @@ function groundSharedInfo(venue,comp){
 }
 function groundSharedFactsHtml(data){
  return `<div class="mhead">Ground facts</div><div class="ground-overview-facts">${data.facts.map(x=>`<p>${esc(x)}</p>`).join('')||'<p>Venue information not recorded.</p>'}${data.careerFact?`<p><strong>Career statistic:</strong> ${esc(data.careerFact)}</p>`:''}</div>
- <div class="mhead">Boundary profile</div><div class="xs muted">${data.boundary?(data.boundaryEstimated?'Indicative: ':'')+esc(data.boundary)+' ':'Venue-specific boundary dimensions are not verified. '}Boundary rope distances vary with the pitch and match setup.${data.boundarySource?` <a href="${esc(data.boundarySource)}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">${data.boundaryEstimated?'Guide estimate':'Source'}</a>.`:''}</div>`;
+ <div class="mhead">Boundary profile</div><div class="xs muted">${data.boundary?esc(data.boundary)+' ':'Boundary dimensions vary by configuration. '}Boundary ropes vary with pitch selection and match setup.</div>
+ <div class="mhead">Pitch characteristics</div><div class="xs muted">${esc(data.profile?.text||'Conditions vary with preparation and weather.')}</div>`;
 }
 function validatedGroundLowest(g){
  // Older builds could display unverified low-score rows. Only a full
@@ -12311,6 +12347,7 @@ const MATCHDAY_GROUND_FACTS={
  'GND_PAK_1':['National Bank Cricket Arena is a major international cricket ground in Karachi.'],
  'GND_WI_1':['Queen’s Park Oval is an established cricket venue with the Northern Range in the background.'],
 };
+for(const [id,fact] of Object.entries({"GND_ENG_1": "The Oval hosted the 1882 Test that inspired the Ashes tradition.", "GND_ENG_2": "Jim Laker took 19 wickets in a Test here in 1956.", "GND_ENG_4": "Headingley hosted England’s famous comeback victories in 1981 and 2019.", "GND_ENG_5": "Trent Bridge is the home of Nottinghamshire County Cricket Club.", "GND_ENG_6": "The ground hosted the inaugural World Test Championship final in 2021.", "GND_ENG_7": "The ground is home to Gloucestershire County Cricket Club.", "GND_ENG_8": "Durham County Cricket Club plays its home matches here.", "GND_SA_1": "Table Mountain forms a distinctive backdrop to the ground.", "GND_SA_2": "SuperSport Park is the home of the Titans.", "GND_SA_3": "Kingsmead hosted the 1939 timeless Test between South Africa and England.", "GND_SA_4": "St George’s Park hosted South Africa’s first Test in 1889.", "GND_SA_5": "The ground is located in the Free State capital, Bloemfontein.", "GND_SA_6": "Boland Park hosted matches at the 2003 men’s ODI World Cup.", "GND_NZ_4": "University Oval is located beside the University of Otago.", "GND_NZ_5": "Bay Oval hosted its first Test in 2019, between New Zealand and England.", "GND_NZ_6": "McLean Park also hosts rugby matches.", "GND_PAK_2": "Rawalpindi hosted England’s 2022 Test victory on their return to Pakistan.", "GND_PAK_3": "Virender Sehwag scored 309 here in 2004.", "GND_PAK_4": "Iqbal Stadium hosted a match at the 1987 men’s ODI World Cup.", "GND_SL_3": "The ground sits near the historic city of Dambulla.", "GND_SL_4": "Mahela Jayawardene and Kumar Sangakkara shared a 624-run Test partnership here in 2006.", "GND_WI_5": "Sabina Park is the home of the Kingston Cricket Club.", "GND_BAN_1": "The ground is located in the port city of Chattogram.", "GND_BAN_2": "The ground hosted matches at the 2014 men’s T20 World Cup.", "GND_BAN_3": "Fatullah hosted a Test between Bangladesh and Australia in 2006.", "GND_IRE_0": "Malahide hosted Ireland’s inaugural men’s Test in 2018.", "GND_IRE_1": "Stormont is located in the grounds of the Stormont Estate.", "GND_IRE_2": "The ground is home to Bready Cricket Club.", "GND_ZIM_0": "Harare Sports Club is a longstanding home of Zimbabwe international cricket.", "GND_ZIM_1": "Queens Sports Club is located in Bulawayo.", "GND_AFG_0": "Sharjah hosted Sachin Tendulkar’s celebrated Desert Storm innings in 1998.", "GND_AFG_2": "The ground has hosted Afghanistan’s home international fixtures in India.", "GND_SCO_0": "The Grange is an established home of Scotland international cricket.", "GND_NED_0": "The ground is home to VRA Cricket Club.", "GND_NEP_0": "The ground is located on the Tribhuvan University campus in Kirtipur.", "GND_CAN_0": "Maple Leaf Cricket Club is located in King City, Ontario.", "GND_NAM_0": "The ground is home to Wanderers Cricket Club in Windhoek.", "GND_OMA_0": "Al Amerat hosted matches in the 2021 men’s T20 World Cup."}))if(!MATCHDAY_GROUND_FACTS[id])MATCHDAY_GROUND_FACTS[id]=[fact];
 const MATCHDAY_COUNTRY_LABELS={AUS:'Australia',ENG:'England',IND:'India',SA:'South Africa',NZ:'New Zealand',PAK:'Pakistan',SL:'Sri Lanka',WI:'West Indies',BAN:'Bangladesh',IRE:'Ireland',ZIM:'Zimbabwe',AFG:'Afghanistan',SCO:'Scotland',NED:'Netherlands',NEP:'Nepal',USA:'United States',CAN:'Canada',NAM:'Namibia',OMA:'Oman',UAE:'United Arab Emirates'};
 // Every ground now resolves to a standard name, location, capacity and classification.
 // Values are presentation metadata only and do not affect the simulation engine.
@@ -12943,11 +12980,11 @@ function pitchSvg(key) {
 }
 function pitchReport(pre, v, fmt, wx, fx) {
   const key = pre.cond.pitch, pt = PITCHES[key];
-  const g = pitchDayGrades(key, v, 0, fmt);
+  const g = pitchDayGrades(key, v, 0, fmt,pre.cond,fx?.venueModel||0);
   // Match-specific duration: Tests are five days, Shield matches four.
   // Use the generated forecast's length as the source of truth when available.
   const matchDays = fmt === 'FC' ? (pre.cond.days && pre.cond.days.length) || (fx && fx.comp === 'TEST' ? 5 : 4) : 1;
-  const grades = Array.from({length:matchDays}, (_,d) => pitchDayGrades(key, v, d, fmt));
+  const grades = Array.from({length:matchDays}, (_,d) => pitchDayGrades(key, v, d, fmt,pre.cond,fx?.venueModel||0));
   const top = Math.max(g.pace, g.spin);
   const verdict = top >= 8 ? (g.spin > g.pace ? 'Helps the spinners' : 'Helps the seamers') : g.bat >= 8 ? 'Batting surface' : top <= 6 && g.bat <= 6 ? 'Slow and low' : 'Even contest';
   // Day-one bars retain their existing appearance. A darker gold band highlights
