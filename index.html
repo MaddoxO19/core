@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+<link rel="icon" href="data:,">
 <title>Legacy Cricket</title>
 <style>
 /* =====================================================================
@@ -1415,6 +1416,16 @@ body.live-mode .actbar{display:none}
 .md214-leader-title{font-size:13px;color:var(--muted)}
 .md214-leader>strong{font-size:18px;font-variant-numeric:tabular-nums}
 .md214-leader-name{grid-column:1/-1;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+
+/* Build 235: narrow phones (320px). Keep the brand readable beside the header
+   buttons and keep the Office count clear of the label. */
+@media (max-width:360px){
+  header.top .brand{font-size:16.5px;letter-spacing:.01em}
+  header.top .studio{font-size:9px}
+  .quick{gap:6px;padding:8px 10px 10px}
+  .quick button svg{display:none}
+  .quick .badge-n{top:-7px;right:-5px}
+}
 </style>
 </head>
 <body>
@@ -1430,7 +1441,7 @@ body.live-mode .actbar{display:none}
       <button class="btn" onclick="openLoadCareer()">LOAD CAREER</button>
     </div>
     <div id="launchSavedCount" class="launch-save-count" aria-live="polite"></div>
-    <div class="ver"><span id="bVer"></span><span id="bTitle"></span><span id="bEng"></span></div>
+    <div class="ver"><span id="bVer"></span><span id="bTitle" hidden></span><span id="bEng" hidden></span></div>
   </div>
 </section>
 <div id="app" class="hidden">
@@ -1473,7 +1484,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.157 Build 234', title: 'Final Ground Presentation', engine: 'C3.1I Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.158 Build 235', title: 'Release Readiness', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2831,7 +2842,11 @@ function ballContextC23(M, inn, batter, bowler, sc) {
 // The legacy C2.3 context remains available for controlled testing.
 let ENGINE_EXPERIMENT_C3 = true;
 // C3.1 provisional intercept correction, preserving matchup and plan sensitivity.
-const C31_HAZARD_LOGIT_ADJ = {FC:-0.095,OD:0,T20:-0.12};
+// B235: first-class intercept moved from -0.095 to -0.06 and the Test-only survival term from
+// -0.15 to -0.01. Measured on a seeded 3-season, 2-seed sample (about 780 Test and 700 Shield
+// innings): Test runs per wicket 36.9 -> 31.1 (2019 to 2024-25 Tests: 30.31, ESPNcricinfo), Shield
+// 32.2 -> 30.4, Test innings of 500+ 12.4% -> 7.3%. One-day and T20 values are unchanged.
+const C31_HAZARD_LOGIT_ADJ = {FC:-0.06,OD:0,T20:-0.12};
 // B229: modest exceptional-skill ramp strengths in log-odds, calibrated separately by discipline and format.
 const ELITE_RAMP = { bat: { FC:0.24, OD:0.22, T20:0.18 }, bowl: { FC:0.20, OD:0.18, T20:0.15 } };
 function ballContextC3(M, inn, batter, bowler, sc) {
@@ -2880,7 +2895,7 @@ function ballContextC3(M, inn, batter, bowler, sc) {
   // B179: Test-only 0.15 log-odds survival adjustment. In an initial 70-match
   // ball-by-ball sample, Test draws increased from 1/70 to 5/70. Shield and
   // white-ball dismissals are untouched. This is provisional, not a hard draw quota.
-  let hazard = logistic(logit(baseHazard) - 0.37 * gap + Math.log(contextMul) + initialRisk + fatigueRisk + phaseRisk + wicketRisk + longInningsRisk + collapseBrake + C31_HAZARD_LOGIT_ADJ[fmt] + (M.comp === 'TEST' ? -0.15 : 0) + eliteAdj);
+  let hazard = logistic(logit(baseHazard) - 0.37 * gap + Math.log(contextMul) + initialRisk + fatigueRisk + phaseRisk + wicketRisk + longInningsRisk + collapseBrake + C31_HAZARD_LOGIT_ADJ[fmt] + (M.comp === 'TEST' ? -0.01 : 0) + eliteAdj);
   hazard = clamp(hazard, fmt === 'FC' ? 0.007 : fmt === 'OD' ? 0.010 : 0.016, fmt === 'FC' ? 0.042 : fmt === 'OD' ? 0.065 : 0.095);
   // Reweight the *conditional* scoring distribution independently from hazard:
   // remove a fraction of the extreme matchup boundary multiplier without
@@ -3902,6 +3917,7 @@ function migrateGame(g) {
   if (!g.clashPreferenceV) { g.clashMode = 'ask'; g.clashPreferenceV = 1; }
   if (!['ask','intl','domestic'].includes(g.clashMode)) g.clashMode = 'ask';
   if (g.season) COMP_ORDER.forEach(c => Object.values(g.season.standings[c]).forEach(s => { if (s.NR == null) s.NR = 0; }));
+  try { compactCareerStorage(); } catch (e) {}
   return g;
 }
 // §8c GM LAYER: COACHING STAFF, MATCH BRIEF, NATIONAL TEAM -------------------------
@@ -8342,7 +8358,18 @@ const LEGACY_INTL_HOME_GROUNDS={
  PAK:'GND_PAK_0',SL:'GND_SL_0',WI:'GND_WI_0',AFG:'GND_AFG_0',
  BAN:'GND_BAN_0',IRE:'GND_IRE_0',ZIM:'GND_ZIM_0'
 };
+// Build 235: venue names map to fixed IDs, so the result is cached. Before this,
+// every completed match re-resolved every stored venue name, which made each season
+// slower as records accumulated.
+const _canonicalVenueCache=new Map();
 function canonicalGroundRecordVenue(id){
+ const key=String(id??'').trim();if(!key)return key;
+ if(_canonicalVenueCache.has(key))return _canonicalVenueCache.get(key);
+ const out=canonicalGroundRecordVenueUncached(key);
+ _canonicalVenueCache.set(key,out);
+ return out;
+}
+function canonicalGroundRecordVenueUncached(id){
  const raw=String(id??'').trim();if(!raw)return raw;
  const national=/^X_([A-Z]+)$/.exec(raw);
  if(national&&WORLD_GROUNDS[national[1]]?.length)
@@ -8379,8 +8406,13 @@ function mergeGroundRecordLists(target,source){
   a.length=Math.min(a.length,['aggregate','chases','bowlingMatch','fast100'].includes(field)?3:5);
  }
 }
+// Build 235: stored records only need normalising once per loaded career. New
+// buckets are always created under canonical keys.
+let _groundRecordsNormalisedFor=null;
 function normaliseGroundRecordHistory(){
  if(!game)return;
+ if(_groundRecordsNormalisedFor===game)return;
+ _groundRecordsNormalisedFor=game;
  const old=game.groundRecords||{},merged={};let changed=false;
  for(const [oldKey,rec]of Object.entries(old)){
   if(!rec||typeof rec!=='object')continue;
@@ -8447,6 +8479,45 @@ function groundTopInsert(bucket,key,row,compare,max=5){
  if(list.some(x=>x.fx===row.fx&&x.id===row.id&&x.ix===row.ix))return;
  list.push(row);list.sort(compare);if(list.length>max)list.length=max;
 }
+// Build 235: compact save storage. Venue career rows keep exact totals but drop
+// zero fields, and drop the cached name while the player record still exists.
+const GROUND_CAREER_NUMERIC=['r','i','o','w','br','balls','c100','c50','ducks','w5','hats','w10'];
+function groundCareerRow(g,id,nm){
+ const row=g.career[id]||(g.career[id]={});
+ for(const f of ['r','i','o','w','br','balls','c100'])if(row[f]==null)row[f]=0;
+ if(!row.n&&!P(id))row.n=nm;
+ return row;
+}
+const CALIBRATION_DETAIL_SEASONS=2, CALIBRATION_HISTORY_SEASONS=10, GROUND_CALIBRATION_SEASONS=5;
+function compactCareerStorage(){
+ if(!game)return;
+ for(const g of Object.values(game.groundRecords||{})){
+  for(const [id,row] of Object.entries(g.career||{})){
+   if(!row||typeof row!=='object'){delete g.career[id];continue;}
+   for(const f of GROUND_CAREER_NUMERIC)if(row[f]===0)delete row[f];
+   const p=P(id);
+   if(p&&!p.retired)delete row.n;
+   else if(!row.n&&p)row.n=pname(p);
+  }
+ }
+ if(Array.isArray(game.calibrationMatchHistory)){
+  game.calibrationMatchHistory=game.calibrationMatchHistory.slice(-CALIBRATION_HISTORY_SEASONS);
+  const keepFrom=(Number(game.year)||0)-CALIBRATION_DETAIL_SEASONS+1;
+  for(const r of game.calibrationMatchHistory)if(r&&r.year<keepFrom){delete r.talent229;if(Array.isArray(r.seen))r.seen=[];}
+ }
+ if(game.groundCalibration&&typeof game.groundCalibration==='object'){
+  const yrs=Object.keys(game.groundCalibration).sort((a,b)=>+a-+b);
+  for(const y of yrs.slice(0,-GROUND_CALIBRATION_SEASONS))delete game.groundCalibration[y];
+  const detailFrom=(Number(game.year)||0)-CALIBRATION_DETAIL_SEASONS+1;
+  for(const [y,values] of Object.entries(game.groundCalibration))if(+y<detailFrom)for(const b of Object.values(values||{}))if(b)delete b.pitchStats;
+ }
+ const round=(o,dp)=>{if(!o||typeof o!=='object')return;const m=10**dp;for(const k of Object.keys(o))if(typeof o[k]==='number'&&!Number.isInteger(o[k]))o[k]=Math.round(o[k]*m)/m;};
+ for(const p of Object.values(game.players||{})){
+  if(!p||!p.retired)continue;
+  round(p.sk,1);round(p.tr,2);
+  if(Array.isArray(p.log)&&p.log.length>5)p.log=p.log.slice(-5);
+ }
+}
 // Build 223: bounded retired records, independent per category. No extra match cards.
 const GROUND_CAREER_FIELDS=['r','w','c100','c50','ducks','w5','hats','w10'];
 function pruneGroundCareer(g){
@@ -8455,7 +8526,7 @@ function pruneGroundCareer(g){
  if(!entries.some(([id])=>retired(id)))return;
  for(const field of GROUND_CAREER_FIELDS){
   const top=entries.filter(([,v])=>(v[field]||0)>0).sort((a,b)=>b[1][field]-a[1][field]||a[0].localeCompare(b[0])).slice(0,10);
-  for(const [id,v] of top){if(!retired(id))continue;const row=keep.get(id)||{n:v.n};row[field]=v[field];keep.set(id,row);}
+  for(const [id,v] of top){if(!retired(id))continue;const row=keep.get(id)||{n:v.n||(P(id)?pname(P(id)):id)};row[field]=v[field];keep.set(id,row);}
  }
  for(const [id] of entries)if(retired(id)){if(keep.has(id))g.career[id]=keep.get(id);else delete g.career[id];}
 }
@@ -8505,7 +8576,7 @@ function groundRecordMatch(M){
    groundTopInsert(g,'bat',{...base,id:b.id,name:nm,v:r,balls:b.b||0,no:!b.out},(a,b)=>b.v-a.v);
    if(b.b100&&b.b100>=1)groundTopInsert(g,'fast100',{...base,id:b.id,name:nm,v:b.b100},(a,b)=>a.v-b.v,3);
    // Compact per-venue career accumulators are exact, including low-volume appearances.
-   const rec=g.career[b.id]||(g.career[b.id]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});
+   const rec=groundCareerRow(g,b.id,nm);
    rec.r+=r;rec.i++;rec.o+=b.out?1:0;rec.c100+=r>=100?1:0;if(r>=50&&r<100)rec.c50=(rec.c50||0)+1;if(r===0&&b.out)rec.ducks=(rec.ducks||0)+1;
   }
   for(const [bowlerId,bw] of Object.entries(inn.bw||{})){
@@ -8513,7 +8584,7 @@ function groundRecordMatch(M){
    const nm=P(bowlerId)?pname(P(bowlerId)):String(bowlerId);
    groundTopInsert(g,'bowl',{...base,id:bowlerId,name:nm,v:w,r},(a,b)=>b.v-a.v||a.r-b.r);
    const old=bowled.get(bowlerId)||{w:0,r:0,name:nm};old.w+=w;old.r+=r;bowled.set(bowlerId,old);
-   const rec=g.career[bowlerId]||(g.career[bowlerId]={n:nm,r:0,i:0,o:0,w:0,br:0,balls:0,c100:0});rec.w+=w;rec.br+=r;rec.balls+=bw.balls;if(w>=5)rec.w5=(rec.w5||0)+1;
+   const rec=groundCareerRow(g,bowlerId,nm);rec.w+=w;rec.br+=r;rec.balls+=bw.balls;if(w>=5)rec.w5=(rec.w5||0)+1;
   }
  }
  if(M.fmt==='FC')for(const [bid,b] of bowled){if(b.w>=10&&g.career[bid])g.career[bid].w10=(g.career[bid].w10||0)+1;groundTopInsert(g,'bowlingMatch',{fx:id,ix:0,year,id:bid,name:b.name,v:b.w,r:b.r},(a,b)=>b.v-a.v||a.r-b.r,3);}
@@ -8522,7 +8593,7 @@ function groundRecordMatch(M){
  // Lifetime counters are independent of the pruned venue ledger.
  recordMatchAchievementTotals(M,bowled);
  pruneGroundCareer(g);
- const yrs=Object.keys(game.groundCalibration).sort((a,b)=>+a-+b);for(const y of yrs.slice(0,-30))delete game.groundCalibration[y];
+ const yrs=Object.keys(game.groundCalibration).sort((a,b)=>+a-+b);for(const y of yrs.slice(0,-GROUND_CALIBRATION_SEASONS))delete game.groundCalibration[y];
 }
 function groundCalibrationReport(){
  const out=[];for(const [y,values]of Object.entries(game?.groundCalibration||{}))for(const b of Object.values(values))out.push({...b,
@@ -8669,7 +8740,7 @@ function calibrationMatchSeason(y){
   if(!game)return null;
   if(!Array.isArray(game.calibrationMatchHistory))game.calibrationMatchHistory=[];
   let r=game.calibrationMatchHistory.find(x=>x.year===y);
-  if(!r){r={year:y,season:game.season?.label||`${y}–${String(y+1).slice(-2)}`,sinceBuild:224,coverage:'partial if Build 186 was installed during this season',matches:0,formats:{},competitions:{},seen:[]};game.calibrationMatchHistory.push(r);game.calibrationMatchHistory.sort((a,b)=>a.year-b.year);game.calibrationMatchHistory=game.calibrationMatchHistory.slice(-30);}
+  if(!r){r={year:y,season:game.season?.label||`${y}–${String(y+1).slice(-2)}`,sinceBuild:224,coverage:'partial if Build 186 was installed during this season',matches:0,formats:{},competitions:{},seen:[]};game.calibrationMatchHistory.push(r);game.calibrationMatchHistory.sort((a,b)=>a.year-b.year);game.calibrationMatchHistory=game.calibrationMatchHistory.slice(-CALIBRATION_HISTORY_SEASONS);}
   return r;
 }
 function calibrationObserveInnings(bucket,inn,match){
@@ -9507,6 +9578,7 @@ function startNewSeason() {
   assessRetirementIntentions();
   reviewUnsignedLifecycle();
   recordEliteRatingSnapshot();
+  compactCareerStorage();
 }
 
 function offseasonContinue() {
@@ -10675,6 +10747,8 @@ function openMenu() {
     <div class="gear-row"><div><b>Editor mode</b><span>Edit players and teams</span></div>
       <span class="switch ${game.editor ? 'on' : ''}" onclick="game.editor=!game.editor;if(game.editor)game.edited=true;autosave();openMenu()"><i></i>${game.editor ? 'On' : 'Off'}</span></div>
     ${game.editor ? `<div class="gear-row"><div><b>Teams</b><span>Rename teams and change colours</span></div><button class="btn sm" onclick="editTeamsSheet()">Edit teams</button></div>` : ''}
+    <div class="gear-row"><div><b>Developer tools</b><span>Show diagnostics and calibration reports</span></div>
+      <span class="switch ${game.devTools ? 'on' : ''}" onclick="game.devTools=!game.devTools;if(!game.devTools&&ui.officeTab==='diagnostics')ui.officeTab='inbox';autosave();openMenu()"><i></i>${game.devTools ? 'On' : 'Off'}</span></div>
     <div class="gear-sec">GM Preferences</div>
     <div class="gear-row"><div><b>Fixture management priority</b><span>When your domestic and national fixtures overlap</span></div><select aria-label="Fixture management priority" onchange="setClashPreference(this.value)">${[['intl','Always control Nation'],['domestic','Always control Domestic'],['ask','Always give me a choice']].map(([v,t])=>`<option value="${v}" ${clashMode()===v?'selected':''}>${t}</option>`).join('')}</select></div>
     <div class="gear-sec">Commissioner options</div>
@@ -10688,7 +10762,7 @@ function openMenu() {
     <button class="gear-link" onclick="openSaves()"><span>Backup and restore</span><i>›</i></button>
     <button class="gear-link" onclick="closeModal();showHelp()"><span>How to play</span><i>›</i></button>
     <button class="gear-link" onclick="closeModal();ui.officeTab='log';go('office')"><span>Activity log</span><i>›</i></button>
-    <button class="gear-link" onclick="closeModal();ui.officeTab='diagnostics';go('office')"><span>Diagnostics</span><i>›</i></button>
+    ${game.devTools ? `<button class="gear-link" onclick="closeModal();ui.officeTab='diagnostics';go('office')"><span>Diagnostics</span><i>›</i></button>` : ''}
     <div class="gear-foot">Slot ${game.meta.slot} · ${esc(BUILD.version)}</div>
   </div>`;
   if (!sheetSwap('gear', body, '')) sheet('Career', `${esc(g.name)} · ${esc(teamName(g.teamId))}`, body, { flush: true, key: 'gear' });
@@ -11807,6 +11881,7 @@ async function restoreEarlierSave(kind) {
   }
 }
 function renderOffice() {
+  if (ui.officeTab === 'diagnostics' && !game.devTools) ui.officeTab = 'inbox';
   const t = ui.officeTab;
   const body = t === 'trades' ? renderTrades() : t === 'fa' ? renderFA() : t === 'log' ? renderLog() : t === 'diagnostics' ? renderDiagnostics() : t === 'inbox' ? renderInbox() : renderBoard();
   const open = openInbox().length;
@@ -12442,77 +12517,77 @@ const MATCHDAY_VENUE_META={
  GND_AUS_4:{name:'Perth Stadium',city:'Perth',country:'Australia',capacity:60000},
  GND_AUS_5:{name:'Bellerive Oval',city:'Hobart',country:'Australia',capacity:19500},
  GND_AUS_6:{name:'Manuka Oval',city:'Canberra',country:'Australia',capacity:13550},
- GND_AUS_7:{name:'Kardinia Park',city:'Geelong',country:'Australia',capacity:36000},
+ GND_AUS_7:{name:'Kardinia Park',city:'Geelong',country:'Australia',capacity:40000},
  GND_AUS_8:{name:'Junction Oval',city:'Melbourne',country:'Australia',capacity:7000},
  GND_ENG_0:{name:"Lord's",city:'London',country:'England',capacity:31180},
  GND_ENG_1:{name:'The Oval',city:'London',country:'England',capacity:27500},
  GND_ENG_2:{name:'Old Trafford',city:'Manchester',country:'England',capacity:26000},
- GND_ENG_3:{name:'Edgbaston',city:'Birmingham',country:'England',capacity:25000},
+ GND_ENG_3:{name:'Edgbaston',city:'Birmingham',country:'England',capacity:24803},
  GND_ENG_4:{name:'Headingley',city:'Leeds',country:'England',capacity:18350},
- GND_ENG_5:{name:'Trent Bridge',city:'Nottingham',country:'England',capacity:17500},
+ GND_ENG_5:{name:'Trent Bridge',city:'Nottingham',country:'England',capacity:17000},
  GND_ENG_6:{name:'Rose Bowl',city:'Southampton',country:'England',capacity:25000},
  GND_ENG_7:{name:'County Ground',city:'Bristol',country:'England',capacity:15000},
  GND_ENG_8:{name:'Riverside Ground',city:'Chester-le-Street',country:'England',capacity:17000},
  GND_SA_0:{name:'Wanderers Stadium',city:'Johannesburg',country:'South Africa',capacity:34000},
  GND_SA_1:{name:'Newlands',city:'Cape Town',country:'South Africa',capacity:25000},
- GND_SA_2:{name:'SuperSport Park',city:'Centurion',country:'South Africa',capacity:22000},
+ GND_SA_2:{name:'SuperSport Park',city:'Centurion',country:'South Africa',capacity:21000},
  GND_SA_3:{name:'Kingsmead',city:'Durban',country:'South Africa',capacity:25000},
  GND_SA_4:{name:'St George’s Park',city:'Gqeberha',country:'South Africa',capacity:19000},
  GND_SA_5:{name:'Mangaung Oval',city:'Bloemfontein',country:'South Africa',capacity:20000},
  GND_SA_6:{name:'Boland Park',city:'Paarl',country:'South Africa',capacity:10000},
- GND_NZ_0:{name:'Eden Park',city:'Auckland',country:'New Zealand',capacity:50000},
- GND_NZ_1:{name:'Basin Reserve',city:'Wellington',country:'New Zealand',capacity:11000},
+ GND_NZ_0:{name:'Eden Park',city:'Auckland',country:'New Zealand',capacity:42000},
+ GND_NZ_1:{name:'Basin Reserve',city:'Wellington',country:'New Zealand',capacity:11600},
  GND_NZ_2:{name:'Hagley Oval',city:'Christchurch',country:'New Zealand',capacity:18000},
  GND_NZ_3:{name:'Seddon Park',city:'Hamilton',country:'New Zealand',capacity:10000},
  GND_NZ_4:{name:'University Oval',city:'Dunedin',country:'New Zealand',capacity:3500},
- GND_NZ_5:{name:'Bay Oval',city:'Mount Maunganui',country:'New Zealand',capacity:10000},
- GND_NZ_6:{name:'McLean Park',city:'Napier',country:'New Zealand',capacity:19000},
+ GND_NZ_5:{name:'Bay Oval',city:'Mount Maunganui',country:'New Zealand',capacity:12000},
+ GND_NZ_6:{name:'McLean Park',city:'Napier',country:'New Zealand',capacity:19700},
  GND_IND_0:{name:'Narendra Modi Stadium',city:'Ahmedabad',country:'India',capacity:132000},
- GND_IND_1:{name:'Wankhede Stadium',city:'Mumbai',country:'India',capacity:33000},
+ GND_IND_1:{name:'Wankhede Stadium',city:'Mumbai',country:'India',capacity:33108},
  GND_IND_2:{name:'Eden Gardens',city:'Kolkata',country:'India',capacity:68000},
- GND_IND_3:{name:'M. A. Chidambaram Stadium',city:'Chennai',country:'India',capacity:38000},
+ GND_IND_3:{name:'M. A. Chidambaram Stadium',city:'Chennai',country:'India',capacity:38200},
  GND_IND_4:{name:'M. Chinnaswamy Stadium',city:'Bengaluru',country:'India',capacity:40000},
- GND_IND_5:{name:'Arun Jaitley Stadium',city:'Delhi',country:'India',capacity:35000},
- GND_IND_6:{name:'Rajiv Gandhi International Stadium',city:'Hyderabad',country:'India',capacity:55000},
+ GND_IND_5:{name:'Arun Jaitley Stadium',city:'Delhi',country:'India',capacity:35200},
+ GND_IND_6:{name:'Rajiv Gandhi International Stadium',city:'Hyderabad',country:'India',capacity:39200},
  GND_IND_7:{name:'HPCA Stadium',city:'Dharamshala',country:'India',capacity:23000},
  GND_IND_8:{name:'BRSABV Ekana Stadium',city:'Lucknow',country:'India',capacity:50000},
- GND_IND_9:{name:'MCA Stadium',city:'Pune',country:'India',capacity:37000},
+ GND_IND_9:{name:'MCA Stadium',city:'Pune',country:'India',capacity:42700},
  GND_PAK_0:{name:'Gaddafi Stadium',city:'Lahore',country:'Pakistan',capacity:35000},
- GND_PAK_1:{name:'National Bank Cricket Arena',city:'Karachi',country:'Pakistan',capacity:34000},
+ GND_PAK_1:{name:'National Bank Cricket Arena',city:'Karachi',country:'Pakistan',capacity:30000},
  GND_PAK_2:{name:'Rawalpindi Cricket Stadium',city:'Rawalpindi',country:'Pakistan',capacity:15000},
- GND_PAK_3:{name:'Multan Cricket Stadium',city:'Multan',country:'Pakistan',capacity:30000},
+ GND_PAK_3:{name:'Multan Cricket Stadium',city:'Multan',country:'Pakistan',capacity:35000},
  GND_PAK_4:{name:'Iqbal Stadium',city:'Faisalabad',country:'Pakistan',capacity:18000},
  GND_SL_0:{name:'R. Premadasa Stadium',city:'Colombo',country:'Sri Lanka',capacity:35000},
  GND_SL_1:{name:'Pallekele International Cricket Stadium',city:'Kandy',country:'Sri Lanka',capacity:35000},
  GND_SL_2:{name:'Galle International Stadium',city:'Galle',country:'Sri Lanka',capacity:35000},
- GND_SL_3:{name:'Dambulla International Stadium',city:'Dambulla',country:'Sri Lanka',capacity:16000},
+ GND_SL_3:{name:'Dambulla International Stadium',city:'Dambulla',country:'Sri Lanka',capacity:16800},
  GND_SL_4:{name:'Sinhalese Sports Club Ground',city:'Colombo',country:'Sri Lanka',capacity:10000},
  GND_WI_0:{name:'Kensington Oval',city:'Bridgetown',country:'Barbados',capacity:28000},
- GND_WI_1:{name:'Queen’s Park Oval',city:'Port of Spain',country:'Trinidad and Tobago',capacity:18000},
+ GND_WI_1:{name:'Queen’s Park Oval',city:'Port of Spain',country:'Trinidad and Tobago',capacity:25000},
  GND_WI_2:{name:'Providence Stadium',city:'Georgetown',country:'Guyana',capacity:15000},
  GND_WI_3:{name:'Sir Vivian Richards Stadium',city:'North Sound',country:'Antigua and Barbuda',capacity:10000},
- GND_WI_4:{name:'Daren Sammy National Cricket Stadium',city:'Gros Islet',country:'Saint Lucia',capacity:15000},
+ GND_WI_4:{name:'Daren Sammy National Cricket Stadium',city:'Gros Islet',country:'Saint Lucia',capacity:13700},
  GND_WI_5:{name:'Sabina Park',city:'Kingston',country:'Jamaica',capacity:20000},
  GND_WI_6:{name:'Arnos Vale Ground',city:'Kingstown',country:'Saint Vincent and the Grenadines',capacity:18000},
- GND_BAN_0:{name:'Sher-e-Bangla National Cricket Stadium',city:'Mirpur',country:'Bangladesh',capacity:25000},
+ GND_BAN_0:{name:'Sher-e-Bangla National Cricket Stadium',city:'Mirpur',country:'Bangladesh',capacity:25416},
  GND_BAN_1:{name:'Zahur Ahmed Chowdhury Stadium',city:'Chattogram',country:'Bangladesh',capacity:22000},
  GND_BAN_2:{name:'Sylhet International Cricket Stadium',city:'Sylhet',country:'Bangladesh',capacity:18500},
- GND_BAN_3:{name:'Khan Shaheb Osman Ali Stadium',city:'Fatullah',country:'Bangladesh',capacity:10000},
+ GND_BAN_3:{name:'Khan Shaheb Osman Ali Stadium',city:'Fatullah',country:'Bangladesh',capacity:25000},
  GND_IRE_0:{name:'Malahide Cricket Club Ground',city:'Dublin',country:'Ireland',capacity:11500},
  GND_IRE_1:{name:'Stormont',city:'Belfast',country:'Ireland',capacity:6000},
  GND_IRE_2:{name:'Bready Cricket Club Ground',city:'Magheramason',country:'Ireland',capacity:3000},
  GND_ZIM_0:{name:'Harare Sports Club',city:'Harare',country:'Zimbabwe',capacity:10000},
- GND_ZIM_1:{name:'Queens Sports Club',city:'Bulawayo',country:'Zimbabwe',capacity:13000},
- GND_AFG_0:{name:'Sharjah Cricket Stadium',city:'Sharjah',country:'United Arab Emirates',capacity:27000},
+ GND_ZIM_1:{name:'Queens Sports Club',city:'Bulawayo',country:'Zimbabwe',capacity:9000},
+ GND_AFG_0:{name:'Sharjah Cricket Stadium',city:'Sharjah',country:'United Arab Emirates',capacity:16000},
  GND_AFG_1:{name:'Sheikh Zayed Cricket Stadium',city:'Abu Dhabi',country:'United Arab Emirates',capacity:20000},
  GND_AFG_2:{name:'Greater Noida Sports Complex',city:'Greater Noida',country:'India',capacity:8000},
- GND_SCO_0:{name:'The Grange Club',city:'Edinburgh',country:'Scotland',capacity:7000},
+ GND_SCO_0:{name:'The Grange Club',city:'Edinburgh',country:'Scotland',capacity:5000},
  GND_NED_0:{name:'VRA Cricket Ground',city:'Amstelveen',country:'Netherlands',capacity:4500},
- GND_NEP_0:{name:'Tribhuvan University International Cricket Ground',city:'Kirtipur',country:'Nepal',capacity:15000},
- GND_USA_0:{name:'Grand Prairie Stadium',city:'Grand Prairie, Texas',country:'United States',capacity:7000},
+ GND_NEP_0:{name:'Tribhuvan University International Cricket Ground',city:'Kirtipur',country:'Nepal',capacity:20000},
+ GND_USA_0:{name:'Grand Prairie Stadium',city:'Grand Prairie, Texas',country:'United States',capacity:7200},
  GND_CAN_0:{name:'Maple Leaf Cricket Club Ground',city:'King City',country:'Canada',capacity:7000},
  GND_NAM_0:{name:'Wanderers Cricket Ground',city:'Windhoek',country:'Namibia',capacity:8000},
- GND_OMA_0:{name:'Al Amerat Cricket Ground',city:'Al Amerat',country:'Oman',capacity:11000},
+ GND_OMA_0:{name:'Al Amerat Cricket Ground',city:'Al Amerat',country:'Oman',capacity:3000},
  GND_UAE_0:{name:'Dubai International Cricket Stadium',city:'Dubai',country:'United Arab Emirates',capacity:25000}
 };
 function standardGroundType(name){
@@ -12579,7 +12654,7 @@ const VENUE_CAPACITY_EVIDENCE={
  GND_IRE_2:{capacity:3000,status:'published',source:"https://www.cricketground.info/cricket-grounds-in-ireland-and-scotland.html",note:"Published ground-guide figure"},
  GND_NED_0:{capacity:4500,status:'published',source:"https://en.wikipedia.org/wiki/List_of_cricket_grounds_by_capacity",note:"2024 list"},
  GND_NEP_0:{capacity:20000,status:'published',source:"https://en.wikipedia.org/wiki/List_of_cricket_grounds_by_capacity",note:"2024 list"},
- GND_NZ_0:{capacity:50000,status:'published',source:"https://www.cricbuzz.com/cricket-series/10234/south-africa-tour-of-new-zealand-2026/venues/41/eden-park",note:"Whole-stadium capacity; 42,000 is listed for cricket in the Wikipedia list"},
+ GND_NZ_0:{capacity:42000,status:'published',source:"https://www.austadiums.com/stadiums/stadiums.php?id=43",note:"Cricket configuration; 50,000 is the rugby configuration"},
  GND_NZ_1:{capacity:11600,status:'published',source:"https://www.cricinfo.com/new-zealand-v-england-2013/content/ground/58895.html",note:"Published ground capacity"},
  GND_NZ_2:{capacity:18000,status:'published',source:"https://en.wikipedia.org/wiki/List_of_cricket_grounds_by_capacity",note:"2024 list"},
  GND_NZ_3:{capacity:10000,status:'published',source:"https://en.wikipedia.org/wiki/Seddon_Park",note:"Individual venue profile"},
@@ -13915,7 +13990,7 @@ function renderDevelopment() {
   const focusPanel = game.trainingGM
     ? `${seg(Object.keys(TRAINING).map(k => [k, TRAINING[k].label]), game.training, "(v=>{game.training=v;autosave();render();})")}<div class="xs muted" style="margin-top:8px">You set the team focus. <button class="link" onclick="game.trainingGM=false;coachPlanTraining(true);autosave();render()">Hand back to the coach</button></div>`
     : `<div class="s">${focusTxt}</div><button class="link" style="margin-top:6px" onclick="game.trainingGM=true;autosave();render()">Override</button>`;
-  const rows = progs.map(p => `<div class="row"><div class="stack"><div class="main-t ell">${plink(p)} <span class="dim xs">${p.age}</span></div><div class="sub-t">${DEV_FOCUS[p.focus].label}${p.focusBy === 'gm' ? ' · <span class="muted">set by you</span>' : ''}</div></div><div class="end"><button class="link" onclick="focusSheet('${p.id}')">${p.focusBy === 'gm' ? 'Change' : 'Override'}</button></div></div>`).join('');
+  const rows = progs.map(p => `<div class="row"><div class="stack tap" role="button" tabindex="0" onclick="showPlayer('${p.id}')" onkeydown="if(event.key==='Enter')showPlayer('${p.id}')"><div class="main-t ell">${natTag(p)} ${esc(pname(p))} <span class="dim xs">${p.age}</span></div><div class="sub-t">${DEV_FOCUS[p.focus].label}${p.focusBy === 'gm' ? ' · <span class="muted">set by you</span>' : ''}</div></div><div class="end"><button class="link" onclick="focusSheet('${p.id}')">${p.focusBy === 'gm' ? 'Change' : 'Override'}</button></div></div>`).join('');
   const staff = ['head', 'bat', 'bowl'].map(r => { const st = staffIn(U(), r); return `${STAFF_ROLES[r].short || STAFF_ROLES[r].label} ${st ? `${esc(st.last)} <b>${st.rating}</b>` : '<span class="loss">vacant</span>'}`; }).join(' · ');
   return `${panel('Team focus', focusPanel)}
     <div style="height:8px"></div>${panel(`Programmes · ${used} of ${slots}`, `<div class="pb s" style="padding-bottom:4px">${coach} picks the players and their focus each month. Better coaches run more programmes.</div><div class="rows">${rows || '<div class="empty">No programmes yet.</div>'}</div><div class="pb xs muted">${staff}</div>`, { flush: true })}`;
