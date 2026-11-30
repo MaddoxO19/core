@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.162 Build 239', title: 'Ground Facts Refresh', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.163 Build 240', title: 'Delegated Competition Experience', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -5061,7 +5061,7 @@ function seriesReviewHtml(r) {
 function openInternationalSeriesReview(id) {
   const r=ensureSeriesReviewStore().find(x=>x.id===id);if(!r)return;
   ui.openSeriesReviewId=r.id;
-  sheet('International series review','Series completed',seriesReviewHtml(r),{center:true,key:'series-review',foot:`<button class="btn pri block" onclick="dismissInternationalSeriesReview('${r.id}')">Continue to Home</button>`});
+  sheet('International series review','Series completed',seriesReviewHtml(r),{center:true,key:'series-review',foot:`<button class="btn ghost block" onclick="delegatedSeries('${r.id}')">View series results</button><button class="btn pri block" onclick="dismissInternationalSeriesReview('${r.id}')">Continue to Home</button>`});
 }
 function dismissInternationalSeriesReview(id){
   const r=ensureSeriesReviewStore().find(x=>x.id===id);if(r)r.viewed=true;
@@ -5665,9 +5665,64 @@ function worldCupReviewHtml(r){
     </section>
   </div>`;
 }
+
+// B240: read-only competition drill-downs. Only transient UI state; no career payload.
+let delegatedCompetitionView=null;
+function delegatedResultRows(fixtures,domestic=false,year=game.year){
+  const name=t=>domestic?teamName(t):internationalTeamName(t);
+  return fixtures.slice().sort((a,b)=>(a.day??0)-(b.day??0)).map(f=>{
+    const r=f.result||{}, scores=(r.inns||[]).length?[f.home,f.away].map(t=>(r.inns||[]).filter(i=>i.bat===t).map(i=>`${i.runs}${Number.isFinite(i.wkts)&&i.wkts<10?'/'+i.wkts:''}`).join(' & ')).join(' · '):'';
+    return `<div class="row"><div class="stack"><div class="xs muted">${esc(f.round||'Match')}${f.group?' · Group '+esc(f.group):''}${Number.isFinite(f.day)?' · '+esc(dateStr(f.day,null,year)):''}</div><div class="main-t" style="white-space:normal">${esc(name(f.home))} v ${esc(name(f.away))}</div>${scores?`<div class="sub-t">${esc(scores)}</div>`:''}<div class="sub-t" style="white-space:normal">${esc(displayMatchSummary(r.summary||r.text|| (r.winner?name(r.winner)+' won':r.noResult?'No result':r.tie?'Tied':f.result?'Drawn':'Upcoming')))}</div></div></div>`;
+  }).join('')||'<div class="empty">No results retained for this stage.</div>';
+}
+function delegatedPanel(title,body){return panel(title,body,{flush:true});}
+function delegatedOpen(title,tabs,back){delegatedCompetitionView={title,tabs,back};delegatedSelect(Object.keys(tabs)[0]);}
+function delegatedSelect(tab){
+  const v=delegatedCompetitionView;if(!v||!v.tabs[tab])return;
+  const tabs=Object.keys(v.tabs).map(t=>`<button class="${t===tab?'on':''}" onclick="delegatedSelect('${t}')" style="min-height:40px">${t}</button>`).join('');
+  const body=`<div class="seg" style="margin-bottom:10px">${tabs}</div>${v.tabs[tab]()}`;
+  const foot='<button class="btn pri block" onclick="delegatedBack()">Back to wrap-up</button>';
+  if(!sheetSwap('delegated-competition',body,foot))sheet('Competition results',esc(v.title),body,{tall:true,key:'delegated-competition',foot});
+}
+function delegatedBack(){const v=delegatedCompetitionView;delegatedCompetitionView=null;if(v)v.back();}
+function delegatedTournament(id){
+  const r=worldCupReviewStore().find(x=>x.id===id);if(!r)return;
+  const ev=r.event, title=ev==='T20WC'?'T20 World Cup':ev==='CT'?'Champions Trophy':'ODI World Cup';
+  const fx=r.year===game.year?game.season.fixtures.filter(f=>ev==='T20WC'?f.comp==='WC':f.event===ev):[];
+  const arch=ev==='T20WC'?(game.wcArchive||[]).find(a=>a.year===r.year):null;
+  const group=fx.filter(f=>['wcgroup','globalgroup'].includes(f.stage)), superFx=fx.filter(f=>['wcsuper','globalsuper'].includes(f.stage));
+  const finals=fx.filter(f=>/semi|final/.test(f.stage));
+  const table=(label,rows)=>delegatedPanel(label,wcGroupTable(rows));
+  const standings=()=>{
+    if(!fx.length)return arch?Object.entries(arch.groups||{}).map(([g,rows])=>table('Group '+g,rows)).join(''):'<div class="empty">Full standings are not retained for this past tournament.</div>';
+    let out=[...new Set(group.map(f=>f.group))].map(g=>table('Group '+g,ev==='T20WC'?wcTable(game.season.windows.find(w=>w.wc&&w.groups),g):globalTournamentTable(ev,g))).join('');
+    if(ev==='T20WC'){for(const g of [...new Set(superFx.map(f=>f.group))])out+=table('Super Eight · Group '+g,wcTable(game.season.windows.find(w=>w.wc&&w.groups),g));}
+    else if(superFx.length){const teams=[...new Set(superFx.flatMap(f=>[f.home,f.away]).filter(Boolean))];if(teams.length)out+=table('Super Six · carried results included',internationalTable(group.filter(f=>teams.includes(f.home)&&teams.includes(f.away)).concat(superFx),teams));}
+    return out||'<div class="empty">No standings available.</div>';
+  };
+  const archivedFinals=()=>arch?(arch.ko||[]).filter(f=>/semi|final/i.test(f.round)).map(f=>({...f,result:{winner:f.winner,text:f.text}})):[{home:r.champion,away:r.runnerUp,round:'Final',result:{winner:r.champion,text:r.finalText}}];
+  const leaders=()=>{const rows=(list,k)=>list.map(x=>`<div class="kv"><span>${esc(x.name||(P(x.id)?pname(P(x.id)):'Unknown player'))}</span><b>${x[k]} ${k==='r'?'runs':'wkts'}</b></div>`).join('')||'<div class="empty">No retained statistics.</div>';return delegatedPanel('Most runs',rows(r.leaders?.bat||[],'r'))+delegatedPanel('Most wickets',rows(r.leaders?.bowl||[],'w'));};
+  delegatedOpen(title+' · '+r.year,{'Standings':standings,'Results':()=>fx.length?delegatedPanel('Group stage',delegatedResultRows(group))+(superFx.length?delegatedPanel(ev==='T20WC'?'Super Eight':'Super Six',delegatedResultRows(superFx)):'')+delegatedPanel('Finals',delegatedResultRows(finals)):'<div class="empty">Full round results are not retained after season rollover. See Finals for retained outcomes.</div>','Finals':()=>delegatedPanel('Knockouts',delegatedResultRows(finals.length?finals:archivedFinals())),'Leaders':leaders},()=>openWorldCupReview(id));
+}
+function delegatedSeries(id){
+ const r=ensureSeriesReviewStore().find(x=>x.id===id);if(!r)return;
+ const fmt=r.fmt==='TEST'?'Test':r.fmt;
+ const matches=(r.matches||[]).map(m=>({...m,round:fmt+' '+m.number,result:{winner:m.winner,draw:m.draw,tie:m.tie,noResult:m.noResult,summary:m.summary}}));
+ const tabs={'Results':()=>delegatedPanel('Match-by-match results',delegatedResultRows(matches,false,r.year))};
+ if(r.fmt==='TEST' && r.year===game.year)tabs['Test Championship']=()=>delegatedPanel('World Test Championship',wtcRows().map((x,i)=>`<div class="kv"><span>${i+1}. ${esc(NATIONS[x.nat])} · ${x.p} Tests</span><b>${x.pct.toFixed(1)}%</b></div>`).join('')+delegatedResultRows(game.season.fixtures.filter(f=>f.stage==='wtcfinal'&&f.result)));
+ delegatedOpen(fmt+' series',tabs,()=>openInternationalSeriesReview(id));
+}
+function delegatedClub(comp,log){
+ if(!game.season.standings[comp])return;
+ const fx=game.season.fixtures.filter(f=>f.comp===comp&&f.result);
+ const table=()=>delegatedPanel('Current standings',ladderTable(comp,false).replace(/ onclick="showTeam\('[^']*'\)"/g,''));
+ const finals=fx.filter(f=>/final|semi/i.test(f.round||'')||/final|semi/i.test(f.stage||''));
+ delegatedOpen(COMPS[comp].name||COMPS[comp].short,{'Standings':table,'Results':()=>delegatedPanel('Completed fixtures',delegatedResultRows(fx,true)),'Finals':()=>delegatedPanel('Finals',delegatedResultRows(finals,true))},()=>showAwaySummary(log));
+}
+
 function openWorldCupReview(id){const r=worldCupReviewStore().find(x=>x.id===id);if(!r)return;
   sheet('Tournament review',r.event==='ODIWC'?'ODI World Cup':r.event==='CT'?'Champions Trophy':'T20 World Cup',worldCupReviewHtml(r),
-    {center:true,key:'wc-review',foot:`<button class="btn pri block" onclick="dismissWorldCupReview('${r.id}')">Continue</button>`});}
+    {center:true,key:'wc-review',foot:`<button class="btn ghost block" onclick="delegatedTournament('${r.id}')">View tournament</button><button class="btn pri block" onclick="dismissWorldCupReview('${r.id}')">Continue</button>`});}
 function dismissWorldCupReview(id){const r=worldCupReviewStore().find(x=>x.id===id);if(r)r.viewed=true;closeModal();autosave();go('home');}
 function showPendingWorldCupReview(){if(!game||document.querySelector('#modalRoot .sheet'))return false;
   const r=worldCupReviewStore().find(x=>!x.viewed);if(!r)return false;
@@ -7486,10 +7541,12 @@ function continueGame() {
   }
 }
 // "While you were away": results of matches the staff ran during a clash.
-function showAwaySummary() {
-  const log = game.awayLog || [];
+let delegatedAwayLog=[];
+function showAwaySummary(returnLog) {
+  const log = returnLog || game.awayLog || [];
   if (!log.length || typeof sheet !== 'function') return;
-  game.awayLog = [];
+  if(!returnLog)game.awayLog = [];
+  delegatedAwayLog=log;
   const rows = log.map(e => {
     const f = fixtureById(e.fx);
     if (!f || !f.home || !f.away) return '';
@@ -7510,12 +7567,13 @@ function showAwaySummary() {
       <div class="away-card-top"><div class="away-comp">${esc(fixtureCompetitionText(f))} · ${esc(dateStr(f.day))}</div><span class="away-result-tag ${status}">${statusText}</span></div>
       <div class="away-matchup"><div class="away-side">${teamCrest(e.team, true)}<span>${esc(teamDef(e.team).nick)}</span></div><span class="away-vs">v</span><div class="away-side"><span>${esc(teamDef(opp).nick)}</span>${teamCrest(opp, true)}</div></div>
       <div class="away-outcome">${esc(e.text || res.text || 'Match complete')}</div>
+      ${game.season.standings[e.comp]?`<div class="pb"><button class="btn ghost block" onclick="delegatedClub('${e.comp}',delegatedAwayLog)">View competition</button></div>`:''}
       ${details ? `<details class="away-more"><summary>Match information</summary><div class="away-detail">${details}</div></details>` : ''}
     </article>`;
   }).join('');
   sheet('Club match coverage', log.length === 1 ? 'Match played by staff' : `${log.length} matches played by staff`,
     `<div class="away-summary"><div class="away-intro">Your coaching staff managed ${log.length === 1 ? 'this fixture' : 'these fixtures'} while you were on international duty or another match assignment.</div>${rows}</div>`,
-    { foot: '<button class="btn pri" onclick="closeModal();showPendingPostMatchReports()">Continue</button>' });
+    { key:'delegated-away',foot: '<button class="btn pri" onclick="closeModal();showPendingPostMatchReports()">Continue</button>' });
 }
 // Sim several days, auto-playing the user's matches.
 function simDays(n, untilEnd) {
@@ -10555,7 +10613,7 @@ function sheetSwipe(el) {
   const end = () => { if (y0 == null) return; y0 = null; el.style.transition = 'transform .15s'; if (dy > 90) closeModal(); else el.style.transform = ''; };
   [head, bodyEl].forEach(t => { if (!t) return; t.addEventListener('touchstart', start, { passive: true }); t.addEventListener('touchmove', move, { passive: false }); t.addEventListener('touchend', end); t.addEventListener('touchcancel', end); });
 }
-function closeModal() { const m=$('modalRoot');if(m.querySelector('.sheet[data-key="wc-review"]')&&game){const r=(game.worldCupReviews||[]).find(x=>!x.viewed);if(r){r.viewed=true;autosave();}} if(m.querySelector('.sheet[data-key="wc-preview"]')&&game){const r=(game.worldCupPreviews||[]).find(p=>!p.viewed);if(r){r.viewed=true;autosave();}} if(m.querySelector('.sheet[data-key="series-review"]') && game) { const review=ensureSeriesReviewStore().find(r=>r.id===ui.openSeriesReviewId); if(review && !review.viewed){review.viewed=true;autosave();} ui.openSeriesReviewId=null; } m.innerHTML = ''; }
+function closeModal() { const m=$('modalRoot');if(m.querySelector('.sheet[data-key="delegated-competition"]')&&delegatedCompetitionView){delegatedBack();return;}if(m.querySelector('.sheet[data-key="delegated-away"]'))delegatedAwayLog=[];if(m.querySelector('.sheet[data-key="wc-review"]')&&game){const r=(game.worldCupReviews||[]).find(x=>!x.viewed);if(r){r.viewed=true;autosave();}} if(m.querySelector('.sheet[data-key="wc-preview"]')&&game){const r=(game.worldCupPreviews||[]).find(p=>!p.viewed);if(r){r.viewed=true;autosave();}} if(m.querySelector('.sheet[data-key="series-review"]') && game) { const review=ensureSeriesReviewStore().find(r=>r.id===ui.openSeriesReviewId); if(review && !review.viewed){review.viewed=true;autosave();} ui.openSeriesReviewId=null; } m.innerHTML = ''; }
 function confirmSheet(title, text, yesLabel, yesJs) { sheet('Confirm', title, `<p class="s" style="margin:0">${text}</p>`, { foot: `<button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="closeModal();${yesJs}">${yesLabel}</button>` }); }
 
 const ICONS = {
@@ -14605,7 +14663,7 @@ function renderWorld(){
   if(mode==='results')return `${tabs}<div style="height:10px"></div>${worldCricketRoundup()}<div style="height:9px"></div>${intlResultsPanel(false)}`;
   if(mode==='qualification'){
    const events=[['CWCQ','ODI qualification'],['T20Q','T20I qualification']];
-   const panels=events.map(([key,label])=>{const rows=associateQualificationTable(key);return panel(label,`<div class="rows">${rows.map((r,i)=>`<div class="row"><span class="n">${i+1}</span><div class="grow s">${esc(teamName(r.t))}</div><span class="xs dim">${r.P} P</span><b>${r.Pts} pts</b></div>`).join('')||'<div class="empty">No qualifying standings available.</div>'}</div>`,{flush:true});}).join('<div style="height:8px"></div>');
+   const panels=events.map(([key,label])=>{const rows=associateQualificationTable(key);const results=game.season.fixtures.filter(f=>f.stage==='associatequal'&&f.event===key&&f.result);return panel(label,`<div class="rows">${rows.map((r,i)=>`<div class="row"><span class="n">${i+1}</span><div class="grow s">${esc(teamName(r.t))}</div><span class="xs dim">${r.P} P</span><b>${r.Pts} pts</b></div>`).join('')||'<div class="empty">No qualifying standings available.</div>'}</div>${results.length?`<details class="away-more"><summary>View qualification results</summary>${delegatedResultRows(results)}</details>`:''}`,{flush:true});}).join('<div style="height:8px"></div>');
    return `${tabs}<div style="height:10px"></div>${panels}`;
   }
   const fmt=ui.worldRankFmt||'FC',kind=ui.worldRankKind||'teams',cat=ui.worldRankCat||'bat';
