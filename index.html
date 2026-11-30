@@ -1384,7 +1384,8 @@ body.live-mode .actbar{display:none}
 .ground-overview-info>div{min-width:0;background:var(--surface2,#14283a);border:1px solid var(--line2);border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:5px}
 .ground-overview-info span{font-size:11px}.ground-overview-info strong{font-size:13px;overflow-wrap:anywhere}
 .ground-overview-facts p{font-size:13px;line-height:1.5;margin:6px 0}
-@media(max-width:520px){.ground-overview-info{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ground-overview-info{grid-template-columns:repeat(2,minmax(0,1fr))}.ground-overview-info>div:first-child{grid-column:1/-1}}
+.ground-overview-facts{padding:2px 0 9px}.ground-overview-facts p:last-child{margin-bottom:0}
 
 /* Build 201: concise history navigation and consistent illustration sizing. */
 .md-ground-record-link{margin-top:14px;min-height:44px}
@@ -1472,7 +1473,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.154 Build 231', title: 'Ground Identity & Pitch Authenticity', engine: 'C3.1I Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.156 Build 233', title: 'Global Domestic Cricket Ecosystem', engine: 'C3.1I Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2321,10 +2322,10 @@ function displayMatchSummary(summary) {
 
 function squadOf(teamId) {
   if (teamId === 'AUS') { const w = activeWindow(); if (w && w.squad && w.squad.length >= 11) return w.squad.map(P).filter(p => p && !p.retired); const pool = Object.values(game.players).filter(p => !p.retired && p.nat === 'AUS' && p.teamId && !p.teamId.startsWith('X_') && !p.injury); return pool.sort((a,b)=>peakOvr(b)-peakOvr(a)).slice(0,20); }
-  return Object.values(game.players).filter(p => p.teamId === teamId && !p.retired);
+  return Object.values(game.players).filter(p => teamId?.startsWith('X_') ? nationalMember(p,teamId) : p.teamId === teamId && !p.retired);
 }
-function isAvailable(p) { return !p.injury && !p.natDuty && !p.retired && !p.rest; }
-function availablePlayers(teamId) { return teamId === 'AUS' ? squadOf('AUS').filter(p => !p.injury) : squadOf(teamId).filter(isAvailable); }
+function isAvailable(p) { return !p.injury && !p.natDuty && !p.retired && !p.rest && !overseasNationalDuty(p); }
+function availablePlayers(teamId) { return teamId === 'AUS' || teamId?.startsWith('X_') ? squadOf(teamId).filter(p => !p.injury&&!p.retired) : squadOf(teamId).filter(isAvailable); }
 
 function fitAdj(p) { return (p.fitness < 82 ? -(82 - p.fitness) * 0.45 : 0) + formMod(p) * 0.6; }
 
@@ -2498,6 +2499,8 @@ function ensureDomesticMatchDepth(teamId) {
   return missing;
 }
 function selectXI(teamId, fmt, fx) {
+  const previous=overseasSelectionFixture;overseasSelectionFixture=fx||null;
+  try {
   if (teamId === U() && ensureClubCaptain()) autosave();
   ensureDomesticMatchDepth(teamId);
   if (teamId && teamId.startsWith('X_')) {
@@ -2507,11 +2510,12 @@ function selectXI(teamId, fmt, fx) {
     while (eligible<11) {
       const role=eligible===0?'WK':eligible%4===0?'PACE':eligible%4===1?'OPEN':eligible%4===2?'BAR':'TOP';
       const p=makePlayer({role,q:INTL_BASE+(NATION_STRENGTH[nat]-82)-9,age:randInt(19,24),nat,teamId});
-      p.contract=null;p.depthCallup=true;eligible++;
+      p.contract=null;p.depthCallup=true;ensureOverseasCareer(p);eligible++;
     }
   }
   if (teamId === U() && !game.autoXI[fmt] && (game.userXI[fmt] || []).length) return userXI(fmt);
   const r = autoXI(teamId, fmt, null, attackShape(fx, fmt)); r.replaced = []; return r;
+  } finally {overseasSelectionFixture=previous;}
 }
 
 // §8 MATCH ENGINE -------------------------------------------------------------
@@ -3886,6 +3890,7 @@ function migrateGame(g) {
   upgradeTournamentGrounds(g); // B152: pending fixtures only; never modify played results.
   assignPhysicalGrounds(g.season?.fixtures,true,g.day,g.live?.fxId); // B197: repair pending fixture venue codes only.
   reconcileWorldCupDuty(g); // B133: restore national call-ups released too early by older builds.
+  initGlobalDomestic(g);
   game = prev;
   g.plans = g.plans || {};
   g.defaultPlan = g.defaultPlan || { FC: Object.assign({}, DEFAULT_PLAN), OD: Object.assign({}, DEFAULT_PLAN), T20: Object.assign({}, DEFAULT_PLAN) };
@@ -4190,7 +4195,7 @@ function reconcileWorldCupDuty(g) {
 }
 function ensureIntlSquad(nat) {
   const tid = 'X_' + nat;
-  const sq = Object.values(game.players).filter(p => p.teamId === tid && !p.retired);
+  const sq = Object.values(game.players).filter(p => nationalMember(p,tid));
   if (sq.length >= 16) return;
   // Squad quality follows NATION_STRENGTH, one rating point per strength point. With Australia's
   // best XI around 87-88, India's XI lands about level, New Zealand about five below and the
@@ -4201,7 +4206,7 @@ function ensureIntlSquad(nat) {
   need.forEach(r => {
     const role = r === 'SPIN2' ? 'LEG' : r;
     if ((counts[role] || 0) > 0) { counts[role]--; return; }
-    if (Object.values(game.players).filter(p => p.teamId === tid && !p.retired).length >= 16) return;
+    if (Object.values(game.players).filter(p => nationalMember(p,tid)).length >= 16) return;
     // Preserve initial world generation; subsequent vacancies admit younger players.
     const debut=!!game.season;
     const age=debut?clamp(Math.round(22+randn()*2.1),18,27):clamp(Math.round(27+randn()*3.5),20,36);
@@ -4210,6 +4215,7 @@ function ensureIntlSquad(nat) {
     p.contract = null;
     if(!debut)seedCareer(p);
     else {p.intlIntake=true;if(game.phase!=='season')p.generatedYear=game.year+1;}
+    ensureOverseasCareer(p);
   });
   if (!sq.length) normaliseIntlSquad(nat);
 }
@@ -4218,7 +4224,7 @@ function intlTarget(nat) { return INTL_BASE + 1 + (NATION_STRENGTH[nat] - 82); }
 // Shifts a national squad's skills so its best XI averages close to the nation's target.
 // Keeps the players and their relative order; only the overall level moves (by at most 8).
 function normaliseIntlSquad(nat) {
-  const tid = 'X_' + nat, sq = Object.values(game.players).filter(p => p.teamId === tid && !p.retired);
+  const tid = 'X_' + nat, sq = Object.values(game.players).filter(p => nationalMember(p,tid));
   if (sq.length < 11) return;
   const lvl = mean(FMT_LIST.map(f => mean(autoXI(tid, f, sq).order.map(id => overall(P(id), f)))));
   const d = clamp(Math.round(intlTarget(nat) + randn() * 0.8 - lvl), -8, 8);
@@ -5660,8 +5666,8 @@ function archiveWorldCup(w) {
     groups: Object.fromEntries(Object.keys(w.groups).map(g => [g, wcTable(w,g).map(r=>Object.assign({},r))])),
     ko: fx.filter(f => f.stage !== 'wcgroup').map(f => ({ round: f.round, home: f.home, away: f.away, text: f.result ? f.result.text : '', winner: f.result ? f.result.winner : null, id: f.id })),
     aus: fx.filter(f => f.home === 'AUS' || f.away === 'AUS').map(f => ({ round: f.round, opp: f.home === 'AUS' ? f.away : f.home, text: f.result ? f.result.text : '', won: f.result && f.result.winner === 'AUS', id: f.id })),
-    bat: L.bat.map(x => Object.assign({ name: pname(P(x.id)), team: P(x.id) ? (P(x.id).teamId || '').replace('X_', '') || P(x.id).nat : '' }, x)),
-    bowl: L.bowl.map(x => Object.assign({ name: pname(P(x.id)), team: P(x.id) ? (P(x.id).teamId || '').replace('X_', '') || P(x.id).nat : '' }, x)),
+    bat: L.bat.map(x => Object.assign({ name: pname(P(x.id)), team: P(x.id) ? P(x.id).nat : '' }, x)),
+    bowl: L.bowl.map(x => Object.assign({ name: pname(P(x.id)), team: P(x.id) ? P(x.id).nat : '' }, x)),
     ausFinish: wcAusFinish(w)
   };
   game.wcArchive = [entry].concat((game.wcArchive || []).filter(e => e.year !== game.year)).slice(0, 10);
@@ -5824,6 +5830,8 @@ function resetEditedPlayerHistory(p) {
   p.realAge = false;
   p.ageResetYear = game.year;
   p.seriesHonours = [];
+  delete p.overseasDomestic;delete p.osIntlYear;delete p.osIntlMatches;
+  ensureOverseasCareer(p);
 }
 function edUpdateChoices(id) {
   const p = P(id), form = document.getElementById('edForm');
@@ -5846,18 +5854,19 @@ function edUpdateChoices(id) {
 function editPlayerApply(id, data) {
   const p = P(id); if (!p) return;
   ['first','last'].forEach(k => { if (data[k]) p[k] = String(data[k]).slice(0, 24); });
-  const originalAge = p.age, originalDiscipline = editorDiscipline(p);
+  const originalAge = p.age, originalNat=p.nat, originalDiscipline = editorDiscipline(p);
   if (data.bowlType && BOWL_TYPES[data.bowlType]?.kind !== originalDiscipline) throw new Error('Bowling discipline cannot be changed');
   if (data.role && !editorRoleOptions(p).includes(data.role)) throw new Error('Incompatible role');
   if (data.style && !editorStyleOptions(data.role || p.role, data.bowlType || p.bowlType).includes(data.style)) data.style = null;
   ['age','pot','form','fitness','morale'].forEach(k => { if (data[k] != null && !isNaN(data[k])) p[k] = clamp(Math.round(+data[k]), k === 'age' ? 15 : 0, k === 'age' ? 45 : 100); });
   ['nat','role','hand','bowlType','persona'].forEach(k => { if (data[k]) p[k] = data[k]; });
+  if(p.nat!==originalNat){delete p.intlMember;if(p.teamId?.startsWith('X_'))p.teamId=p.nat==='AUS'?null:'X_'+p.nat;}
   if (data.style !== undefined) p.style = data.style && STYLES[data.style] ? data.style : null;
   FMT_LIST.forEach(f => { const v = data['apt_' + f]; if (v != null && v !== '' && !isNaN(v)) { p.apt = p.apt || { FC: 0, OD: 0, T20: 0 }; p.apt[f] = clamp(Math.round(+v), -12, 12); } });
   Object.keys(p.sk).forEach(k => { if (data['sk_' + k] != null && !isNaN(data['sk_' + k])) p.sk[k] = clamp(+data['sk_' + k], 15, 99); });
   if (data.team !== undefined) {
     const t = data.team || null;
-    if (t !== p.teamId) { p.teamId = t; removeFromUserXI(p.id); if (t && !p.contract) p.contract = { salary: askingSalary(p), years: 2 }; if (!t) p.contract = null; }
+    if (t !== p.teamId) { if(t?.startsWith('X_')){p.intlMember=t;p.nat=t.slice(2);p.teamId=t;p.contract=null;}else if(t){signDomesticPlayer(p,t,p.contract||{salary:askingSalary(p),years:2});}else{leaveDomesticPlayer(p);} removeFromUserXI(p.id); }
   }
   if (p.contract && data.salary) p.contract.salary = clamp(Math.round(+data.salary / 5000) * 5000, MIN_SALARY, 2000000);
   if (p.contract && data.years) p.contract.years = clamp(+data.years, 1, 6);
@@ -6256,7 +6265,7 @@ function expireInbox() { (game.inbox || []).forEach(m => { if (!m.done && game.d
 // ---- Contract negotiation with agents ----
 const AGENT_STYLES = { tough:{ label:'Hard-nosed', mult:1.12, patience:2 }, fair:{ label:'Straight shooter', mult:1.0, patience:3 }, friendly:{ label:'Easy to deal with', mult:0.96, patience:4 } };
 function agentOf(p) { if (!p.agent) { const nm = genName('AUS'); p.agent = { name: nm[0] + ' ' + nm[1], style: weightedPick(Object.keys(AGENT_STYLES), k => ({ tough:2, fair:3, friendly:1.5 })[k]) }; } return p.agent; }
-function prefYears(p) { return p.age <= 25 ? 3 : p.age <= 30 ? 2 : 1; }
+function prefYears(p) { return p.nat!=='AUS' ? (p.age<=30?2:1) : p.age <= 25 ? 3 : p.age <= 30 ? 2 : 1; }
 function negotiationSuspension(p) {
   const b=p.negBreakdown;
   if(b && b.year===game.year && game.day<b.untilDay) return b;
@@ -6286,6 +6295,7 @@ function recordNegotiationBreakdown(p,n) {
 function startNegotiation(id, mode) {
   const p = P(id);
   if(!p||p.retired)return {ok:false,reason:'Player is retired.'};
+  if(mode==='sign'&&!recruitable(p))return {ok:false,reason:'Player is not available for a domestic contract.'};
   const retirementRefusal=retirementContractBlock(p);
   if(retirementRefusal)return {ok:false,reason:retirementRefusal};
   const ag = agentOf(p), per = ensurePersona(p);
@@ -6331,9 +6341,10 @@ function closeNegotiation() {
     const { salary, years } = n.final;
     if (salary > capSpace(U())+(n.mode==='sign'?0:p.contract?.salary||0)) { msg='Insufficient salary cap space.'; }
     else if (n.mode === 'sign') {
-      if (squadOf(U()).length >= SQUAD_MAX) msg = `Squad is full (${SQUAD_MAX}).`;
+      if (!recruitable(p)) msg='Player is no longer available.';
+      else if (squadOf(U()).length >= SQUAD_MAX) msg = `Squad is full (${SQUAD_MAX}).`;
       else if (p.nat !== 'AUS' && overseasCount(U()) >= OVERSEAS_MAX) msg = `You already have ${OVERSEAS_MAX} overseas players.`;
-      else { p.teamId = U(); p.contract = { salary, years }; logTx(`Signed ${pname(p)} (${money(salary)} × ${years}).`); addNews('Signing', `${pname(p)} signs with ${teamName(U())}`, `${ROLES[p.role].label}, ${p.age}. ${money(salary)} a season for ${years} year${years > 1 ? 's' : ''}.`); msg = 'Signed.'; }
+      else { signDomesticPlayer(p,U(),{salary,years}); logTx(`Signed ${pname(p)} (${money(salary)} × ${years}).`); addNews('Signing', `${pname(p)} signs with ${teamName(U())}`, `${ROLES[p.role].label}, ${p.age}. ${money(salary)} a season for ${years} year${years > 1 ? 's' : ''}.`); msg = 'Signed.'; }
     } else if (n.mode === 'extend') { p.contract = { salary, years: p.contract.years + years }; /* extension adds the newly agreed term to years remaining */ p.morale = clamp(p.morale + 6, 5, 100); logTx(`Extended ${pname(p)} (${money(salary)}).`); msg = 'Extension agreed.'; }
     else if (n.mode === 'resign') { const e = game.offseason.expiring.find(x => x.id === n.id); p.contract = { salary, years }; if (e) e.status = 'signed'; logTx(`Re-signed ${pname(p)} (${money(salary)} × ${years}).`); msg = 'Re-signed.'; }
   } else if (n.done === 'walked') {
@@ -6428,7 +6439,7 @@ function logMatchForPlayers(M) {
   });
 }
 function careerLeaders(fmt, scope, stat, n) {
-  const ps = Object.values(game.players).filter(p => !(p.teamId || '').startsWith('X_') || scope === 'intl');
+  const ps = Object.values(game.players).filter(p => !(p.teamId || '').startsWith('X_') || scope === 'intl' || FMT_LIST.some(f=>p.stats.career[f].m));
   const src = p => scope === 'intl' ? (p.stats.intl ? p.stats.intl[fmt] : null) : p.stats.career[fmt];
   const val = { runs: s => s.r, wkts: s => s.w, avg: s => s.inn >= 20 && s.inn > s.no ? batAvgOf(s) : -1, bavg: s => s.w >= 30 ? 1000 - bowlAvgOf(s) : -1, m: s => s.m, c100: s => s.c100,
     w5: s => s.w5 || 0, dis: s => (s.ct || 0) + (s.st || 0), f6: s => s.f6 || 0 }[stat];
@@ -6661,7 +6672,7 @@ function checkSaveMilestones() {
   Object.values(game.players).forEach(p => {
     const overseas = (p.teamId || '').startsWith('X_');
     SAVE_MILESTONES.forEach(([scope, fmt, key, marks, label]) => {
-      if (scope === 'dom' && overseas) return;
+      if (scope === 'dom' && overseas && !FMT_LIST.some(f=>p.stats.career[f].m)) return;
       const st = scope === 'intl' ? p.stats.intl && p.stats.intl[fmt] : p.stats.career && p.stats.career[fmt];
       if (!st) return;
       marks.forEach(mark => {
@@ -7009,6 +7020,7 @@ function createGame(gmName, teamId, year, nationGm, rosterMode) {
   ensureClubCaptain();
   balanceLeague();
   ensureStaff(); ensureNationCoach();
+  initGlobalDomestic(game);
   game.season = buildSeason(year);
   game.board.objectives = makeObjectives(teamId);
   addNews('Club', `${gmName} appointed GM of ${teamName(teamId)}`, `The board has handed you control of the ${teamDef(teamId).nick} for the ${game.season.label} season. Objectives are waiting in the Office.`);
@@ -7101,7 +7113,7 @@ function applyIntlMatch(M) {
   if(isWorldCupKnockout(fx)&&(M.result.tie||M.result.noResult)&&!M.superOvers?.length)playKnockoutSuperOvers(M);
   if (!M.abandoned && !M.result.noResult) captureRankPositions(fmt);
   const inXI = M.abandoned ? [] : [...M.xi[M.home], ...M.xi[M.away]];
-  inXI.forEach(id => { const p = P(id); addIntlStat(p, fmt, s => s.m++); if ((M.xi[M.home].includes(id) && p.nat === teamNat(M.home)) || (M.xi[M.away].includes(id) && p.nat === teamNat(M.away))) p.caps[fmt]++; });
+  inXI.forEach(id => { const p = P(id); if(p.nat!=='AUS'){if(p.osIntlYear!==game.year){p.osIntlYear=game.year;p.osIntlMatches=0;}p.osIntlMatches++;} addIntlStat(p, fmt, s => s.m++); if ((M.xi[M.home].includes(id) && p.nat === teamNat(M.home)) || (M.xi[M.away].includes(id) && p.nat === teamNat(M.away))) p.caps[fmt]++; });
   M.innings.forEach(inn => {
     inn.card.forEach(c => { if (!c.in) return; addIntlStat(P(c.id), fmt, s => { s.inn++; if (!c.out) s.no++; s.r += c.r; s.b += c.b; s.f4 += c.f4; s.f6 += c.f6; if (c.r >= 100) s.c100++; else if (c.r >= 50) s.c50++; if (c.r > s.hs || (c.r === s.hs && !c.out)) { s.hs = c.r; s.hsNo = !c.out; } });
       if (c.out && c.out.fielder && c.out.how !== 'run out') addIntlStat(P(c.out.fielder), fmt, s => { if (c.out.how === 'stumped') s.st++; else s.ct++; }); });
@@ -7779,6 +7791,94 @@ function payroll(teamId) { return squadOf(teamId).reduce((a, p) => a + (p.contra
 function capSpace(teamId) { return SALARY_CAP - payroll(teamId); }
 function overseasCount(teamId) { return squadOf(teamId).filter(p => p.nat !== 'AUS').length; }
 function freeAgents() { return Object.values(game.players).filter(p => !p.retired && !p.teamId && !p.prospect && !p.academy && retirementStatus(p)!=='announced'); }
+// B233: national affiliation survives an Australian domestic contract. Keep the
+// legacy X_ team ID for unsigned national players, preserving old save semantics.
+function nationalAffiliation(p){return p?.intlMember || (p?.teamId?.startsWith('X_')?p.teamId:null);}
+function nationalMember(p,tid){return !p.retired && nationalAffiliation(p)===tid;}
+function contractedInAustralia(p){return TEAM_DEFS.some(t=>t.id===p.teamId);}
+function overseasInterest(p){
+  return !!p && !p.retired && !p.prospect && !p.academy && !p.contract && p.teamId?.startsWith('X_') && retirementStatus(p)!=='announced' && p.age>=18 && p.age<=37 && peakOvr(p)>=70 && hash01('os-market:'+game.meta.seed+':'+game.year+':'+p.id)<(p.age<=26?.23:p.age<=32?.16:.09);
+}
+function recruitable(p){return !!p && !p.retired && !p.prospect && !p.academy && retirementStatus(p)!=='announced' && ((!p.teamId&&!p.contract)||overseasInterest(p));}
+function recruitmentPool(){return Object.values(game.players).filter(recruitable);}
+function signDomesticPlayer(p,teamId,contract){
+  const nat=nationalAffiliation(p);if(nat)p.intlMember=nat;
+  if(p.nat!=='AUS'){ensureOverseasCareer(p);p.ausEmploymentYear=game.year;}
+  p.teamId=teamId;p.contract=contract;delete p.unsignedSeasons;delete p.unsignedAssessedYear;
+}
+function leaveDomesticPlayer(p){p.teamId=nationalAffiliation(p)||null;p.contract=null;}
+// International selection takes precedence for players on overlapping schedules.
+// Reserve national squad members before the domestic XI is chosen, even if the
+// international fixture has already been processed by the calendar on that day.
+let overseasSelectionFixture=null;
+function overseasNationalDuty(p,fx=overseasSelectionFixture){
+  const tid=nationalAffiliation(p);if(!tid||!contractedInAustralia(p))return false;
+  const start=fx?.day??game.day,end=start+(fx?matchLen(fx):1)-1;
+  return (game.season?.fixtures||[]).some(f=>(f.home===tid||f.away===tid)&&f.day<=end&&start<=f.day+matchLen(f)-1);
+}
+const OVERSEAS_CLUBS={ENG:['Yorkshire','Surrey','Lancashire','Warwickshire','Somerset','Essex','Nottinghamshire','Hampshire'],IND:['Mumbai','Delhi','Karnataka','Tamil Nadu','Bengal','Punjab','Gujarat','Hyderabad'],SA:['Western Province','Lions','Titans','Dolphins','Warriors','Knights'],NZ:['Auckland','Canterbury','Wellington','Otago','Central Districts','Northern Districts'],PAK:['Lahore','Karachi','Rawalpindi','Peshawar','Multan'],SL:['Colombo','Galle','Kandy','Dambulla','Jaffna'],WI:['Barbados','Jamaica','Guyana','Trinidad & Tobago','Leeward Islands','Windward Islands'],BAN:['Dhaka','Chattogram','Sylhet','Khulna','Rajshahi'],AFG:['Kabul','Kandahar','Nangarhar','Balkh'],IRE:['Leinster','Northern Knights','North West Warriors','Munster'],SCO:['Eastern Knights','Western Warriors','Caledonian Highlanders'],ZIM:['Harare','Bulawayo','Mutare','Kwekwe'],NED:['Amsterdam','Rotterdam','The Hague'],USA:['New York','Dallas','San Francisco','Los Angeles'],CAN:['Toronto','Vancouver','Montreal'],NAM:['Windhoek','Walvis Bay'],NEP:['Kathmandu','Pokhara','Biratnagar'],UAE:['Dubai','Abu Dhabi','Sharjah'],OMA:['Muscat','Sohar','Salalah']};
+function ensureOverseasCareer(p){
+  if(!p||p.nat==='AUS'||p.prospect)return null;
+  if(!p.overseasDomestic){
+    const clubs=OVERSEAS_CLUBS[p.nat]||[(NATIONS[p.nat]||p.nat)+' Regional XI'];
+    const club=clubs[Math.floor(hash01('os-club:'+p.id+':'+p.nat)*clubs.length)];
+    p.overseasDomestic={club,stats:blankStats3()};
+    // Older generated national players already carried modelled domestic totals
+    // in the Australian career slot. Move only where there is no Australian history.
+    if((p.teamId?.startsWith('X_')||!p.teamId)&&!p.isRealPlayer&&!p.intlMember&&!p.hist?.some(h=>TEAM_DEFS.some(t=>t.id===h.team))&&!FMT_LIST.some(f=>p.stats.season[f].m)){
+      p.overseasDomestic.stats=p.stats.career;p.stats.career=blankStats3();
+    }
+  }
+  return p.overseasDomestic;
+}
+function initGlobalDomestic(g){
+  for(const p of Object.values(g.players||{}))if(!p.retired&&p.nat!=='AUS'){
+    ensureOverseasCareer(p);
+    if(contractedInAustralia(p))p.ausEmploymentYear=g.year;
+  }
+}
+// Lightweight seasonal innings/spells: no fixtures, scorecards or stored innings.
+// Independent keyed random samples keep the main match RNG untouched.
+function simulateOverseasSeason(p,year){
+  const os=ensureOverseasCareer(p);if(!os||p.retired||os.lastYear===year)return false;
+  os.lastYear=year;
+  if(contractedInAustralia(p)||p.ausEmploymentYear===year||FMT_LIST.some(f=>p.stats.season[f].m))return false;
+  let seq=0;const u=()=>Math.max(1e-9,hash01('os-season:'+game.meta.seed+':'+p.id+':'+year+':'+seq++));
+  const duty=p.osIntlYear===year?(p.osIntlMatches||0):0;
+  const factor=clamp(1-duty*.025,.25,1)*(p.injury?.5:1);
+  for(const f of FMT_LIST){
+    const s=os.stats[f], br=batRating(p,f),wr=bowlRating(p,f),role=group(p),tail=role==='PACE'||role==='SPIN';
+    const rating=overall(p,f),base=f==='FC'?10:f==='OD'?8:14;
+    const m=Math.max(0,Math.round(base*factor*clamp((rating-45)/32,.15,1)*(0.65+u()*.7)));
+    s.m+=m;
+    const avg=clamp((br-40)*(f==='FC'?.92:f==='OD'?.88:.67),3,f==='FC'?57:f==='OD'?53:43);
+    for(let i=0;i<m*(f==='FC'?2:1);i++){
+      if(u()>(f==='FC'?.86:tail?.55:.87))continue;
+      const no=u()<(tail?.23:f==='T20'?.15:.09), pace=(f==='FC'?52:f==='OD'?87:132)*(0.8+u()*.4);
+      let r=Math.floor(-Math.log(u())*avg*(tail?.80:1)), balls=Math.max(1,Math.round(r*100/pace));
+      const maxBalls=f==='T20'?120:f==='OD'?300:Infinity;if(balls>maxBalls){balls=maxBalls;r=Math.floor(balls*pace/100);}
+      s.inn++;if(no)s.no++;s.r+=r;s.b+=balls;
+      s.f4+=Math.floor(r*.10);s.f6+=Math.floor(r*(f==='T20'?.04:f==='OD'?.017:.004));
+      if(r>=100)s.c100++;else if(r>=50)s.c50++;
+      if(r>s.hs||(r===s.hs&&no)){s.hs=r;s.hsNo=no;}
+    }
+    if(canBowl(p)&&wr>48){
+      const specialist=tail||role==='AR', targetAvg=clamp(49-(wr-50)*.55,20,49),econ=f==='FC'?3.2:f==='OD'?5.2:7.6;
+      for(let i=0;i<m*(f==='FC'?2:1);i++){
+        if(!specialist&&u()>.25)continue;
+        const balls=Math.round((f==='FC'?90:f==='OD'?44:19)*(specialist?1:.25)*(.5+u()));
+        const runs=Math.round(balls/6*econ*(.7+u()*.6));
+        const expected=runs/targetAvg;let w=0,product=u(),threshold=Math.exp(-expected);
+        while(product>threshold&&w<Math.min(10,balls)){w++;product*=u();}s.bb+=balls;s.rc+=runs;s.w+=w;if(w>=5)s.w5++;
+        if(w>s.bbw||(w&&w===s.bbw&&runs<s.bbr)){s.bbw=w;s.bbr=runs;}
+      }
+    }
+    s.ct+=Math.round(m*(p.role==='WK'?1.7:.4));if(p.role==='WK')s.st+=Math.round(m*.12);
+  }
+  return true;
+}
+function finishGlobalDomesticSeason(){for(const p of Object.values(game.players))if(p.nat!=='AUS'&&!p.prospect)simulateOverseasSeason(p,game.year);}
+
 
 function groupNeeds(teamId, removeIds, addIds) {
   removeIds = removeIds || []; addIds = addIds || [];
@@ -7939,11 +8039,11 @@ function autoFillSquad(target) {
     const need = groupNeeds(U());
     const room = capSpace(U());
     const underMin = squadOf(U()).length < SQUAD_MIN;
-    const cand = freeAgents().filter(p => (p.nat === 'AUS' || overseasCount(U()) < OVERSEAS_MAX) && (askingSalary(p) <= room || (underMin && askingSalary(p) <= MIN_SALARY * 1.5)))
+    const cand = recruitmentPool().filter(p => (p.nat === 'AUS' || overseasCount(U()) < OVERSEAS_MAX) && askingSalary(p) <= room)
       .map(p => ({ p, s: tradeValue(p) * (1 + need[group(p)]) })).sort((a, b) => b.s - a.s)[0];
     if (!cand) break;
     const sal = askingSalary(cand.p) <= room ? askingSalary(cand.p) : MIN_SALARY;
-    cand.p.teamId = U(); cand.p.contract = { salary: sal, years: 1 };
+    signDomesticPlayer(cand.p,U(),{salary:sal,years:1});
     signed.push(cand.p);
     logTx(`Signed ${pname(cand.p)} (${money(sal)} × 1 yr) to fill the squad.`);
   }
@@ -7969,13 +8069,13 @@ function contractDecision(p, salary, years) {
 }
 function signFreeAgent(id, salary, years) {
   const p = P(id);
-  if(!p||p.retired||retirementStatus(p)==='announced')return {ok:false,reason:'Player is not available for a new contract.'};
+  if(!recruitable(p))return {ok:false,reason:'Player is not available for a new contract.'};
   if (squadOf(U()).length >= SQUAD_MAX) return { ok: false, reason: `Squad is full (${SQUAD_MAX}). Release someone first.` };
   if (salary > capSpace(U())) return { ok: false, reason: 'Not enough cap space.' };
   if (p.nat !== 'AUS' && overseasCount(U()) >= OVERSEAS_MAX) return { ok: false, reason: `You already have ${OVERSEAS_MAX} overseas players.` };
   const d = contractDecision(p, salary, years);
   if (!d.ok) return d;
-  p.teamId = U(); p.contract = { salary, years };
+  signDomesticPlayer(p,U(),{salary,years});
   logTx(`Signed ${pname(p)} (${money(salary)} × ${years} yr${years > 1 ? 's' : ''}).`);
   addNews('Signing', `${pname(p)} signs with ${teamName(U())}`, `${ROLES[p.role].label}, ${p.age}. ${money(salary)} a season for ${years} year${years > 1 ? 's' : ''}.`);
   return { ok: true };
@@ -7984,7 +8084,7 @@ function releasePlayer(id) {
   const p = P(id);
   if (squadOf(U()).length <= SQUAD_MIN) return { ok: false, reason: `You need at least ${SQUAD_MIN} contracted players.` };
   if (game.phase === 'season') game.deadMoney += Math.round(p.contract.salary * 0.5 / 5000) * 5000;
-  p.teamId = null; p.contract = null; p.transferListed = false; p.wantsOut = null;
+  leaveDomesticPlayer(p); p.transferListed = false; p.wantsOut = null;
   removeFromUserXI(id);
   if (game.captain === id) game.captain = null;
   logTx(`Released ${pname(p)}.`);
@@ -8029,13 +8129,13 @@ function aiRoleRepair(teamId) {
     if(sq.length>=SQUAD_MAX)break;
     const reserve=Math.max(0,SQUAD_MIN-sq.length-1)*MIN_SALARY;
     const room=capSpace(teamId)-reserve;
-    const candidates=freeAgents().filter(p=>counts[startRole(p)]<targets[startRole(p)] &&
+    const candidates=recruitmentPool().filter(p=>counts[startRole(p)]<targets[startRole(p)] &&
       askingSalary(p)<=room && (p.nat==='AUS'||overseasCount(teamId)<OVERSEAS_MAX));
     // Prefer filling the largest relative shortage, then affordable useful depth.
     const score=p=>{const r=startRole(p);return (targets[r]-counts[r])/targets[r]*50+tradeValue(p)+(p.age<=26?5:0)-askingSalary(p)/15000;};
     candidates.sort((a,b)=>score(b)-score(a)||askingSalary(a)-askingSalary(b)||String(a.id).localeCompare(String(b.id)));
     const p=candidates[0];if(!p)break;
-    p.teamId=teamId;p.contract={salary:askingSalary(p),years:randInt(1,p.age>=33?2:3)};added++;
+    signDomesticPlayer(p,teamId,{salary:askingSalary(p),years:randInt(1,p.nat!=='AUS'||p.age>=33?2:3)});added++;
   }
   return added;
 }
@@ -8045,7 +8145,7 @@ function aiFreeAgency() {
     let sq = squadOf(t.id);
     while (sq.length > SQUAD_MAX || (payroll(t.id) > SALARY_CAP && sq.length > SQUAD_MIN)) {
       const w = sq.sort((a,b) => tradeValue(a)/Math.max(MIN_SALARY,a.contract.salary) - tradeValue(b)/Math.max(MIN_SALARY,b.contract.salary))[0];
-      w.teamId = null; w.contract = null; sq = squadOf(t.id);
+      leaveDomesticPlayer(w); sq = squadOf(t.id);
     }
     // A club may carry 20–23 players; prioritise position shortages and
     // meaningful upgrades rather than filling every available slot blindly.
@@ -8056,7 +8156,7 @@ function aiFreeAgency() {
     let guard = 0;
     while (sq.length < target && guard++ < 24) {
       const need = groupNeeds(t.id);
-      const candidates = freeAgents().filter(p => askingSalary(p) + Math.max(0,SQUAD_MIN-sq.length-1)*MIN_SALARY <= capSpace(t.id) &&
+      const candidates = recruitmentPool().filter(p => askingSalary(p) + Math.max(0,SQUAD_MIN-sq.length-1)*MIN_SALARY <= capSpace(t.id) &&
         (p.nat === 'AUS' || overseasCount(t.id) < OVERSEAS_MAX))
         .map(p => {
           const incumbents=sq.filter(x=>group(x)===group(p));
@@ -8064,15 +8164,14 @@ function aiFreeAgency() {
           const youth=incumbents.filter(x=>x.age<=26).length;
           const succession=(ageing && youth<2 && p.age<=26) ? 12 + ageing*4 : 0;
           const contractRisk=incumbents.filter(x=>x.contract?.years<=1).length;
-          return {p, value:tradeValue(p), score:tradeValue(p)*(1+need[group(p)]*1.5)+recruitmentRolePriority(t.id,p)+succession+contractRisk*1.5};
+          return {p, value:tradeValue(p), score:tradeValue(p)*(1+need[group(p)]*1.5)+recruitmentRolePriority(t.id,p)+succession+contractRisk*1.5+(overseasInterest(p)&&overseasCount(t.id)===0?8:0)};
         })
         .sort((a,b)=>b.score-a.score);
       const cand = candidates[0];
       if (!cand) break;
       // Beyond a core squad of 20, require a useful player or an acute need.
       if (sq.length >= 20 && cand.value < 17 && need[group(cand.p)] < 0.5) break;
-      cand.p.teamId = t.id;
-      cand.p.contract = {salary:askingSalary(cand.p),years:randInt(1,cand.p.age>=33?2:3)};
+      signDomesticPlayer(cand.p,t.id,{salary:askingSalary(cand.p),years:randInt(1,cand.p.nat!=='AUS'||cand.p.age>=33?2:3)});
       sq = squadOf(t.id);
     }
   });
@@ -8441,7 +8540,7 @@ const GROUND_BOUNDARY_TEXT={
  Q:'Square boundaries are noticeably longer than the straight boundaries.',
  e:'Straight and square boundary lengths are broadly similar.',
  c:'Relatively compact playing area, with similar straight and square lengths.',
- u:'Published boundary estimates differ; no fixed straight-to-square comparison is reliable.'
+ u:'Boundary lengths vary with the playing configuration.'
 };
 // Qualitative summaries of typical configurations, not fixed measurements.
 // The independent ground guide explains its estimates at /about.html.
@@ -8502,17 +8601,6 @@ const GROUND_NEW_FACT_SOURCES={
  GND_NZ_3:'https://seddonpark.com/public/about',
  GND_WI_4:'https://www.icc-cricket.com/tournaments/t20cricketworldcup/fans/venue-guides'
 };
-function groundCapacityFact(id,meta){
- // A database statistic, not a claim about every real-world ground in the country.
- if(!MATCHDAY_VENUE_META[id]||!Number.isFinite(meta.capacity))return '';
- const all=Object.entries(MATCHDAY_VENUE_META);
- const national=all.filter(([,v])=>v.country===meta.country);
- const peers=(national.length>=2?national:all).map(([k,v])=>Number(VENUE_CAPACITY_EVIDENCE[k]?.capacity??v.capacity)).filter(Number.isFinite);
- const rank=1+peers.filter(v=>v>meta.capacity).length;
- const tied=peers.filter(v=>v===meta.capacity).length>1;
- const scope=national.length>=2?`registered grounds in ${meta.country}`:'registered grounds worldwide';
- return rank===1?`${tied?'Joint largest':'Largest'} listed capacity among ${peers.length} ${scope} in Legacy Cricket.`:`Listed capacity ranks ${tied?'joint ':''}${ordinal(rank)} among ${peers.length} ${scope} in Legacy Cricket.`;
-}
 function groundCareerFact(id,comp){
  const g=game?.groundRecords?.[id+'|'+comp];
  if(!g||!(g.matches>0))return '';
@@ -8520,21 +8608,21 @@ function groundCareerFact(id,comp){
  const n=g.matches,top=g.top?.bat?.[0];
  const avg=g.firstInnings>0?` Average first innings: ${Math.round(g.firstRuns/g.firstInnings).toLocaleString('en-AU')} runs.`:'';
  const best=top&&Number.isFinite(Number(top.v))?` Highest individual score: ${Number(top.v).toLocaleString('en-AU')}${top.no?'*':''}${top.name?' ('+top.name+')':''}.`:'';
- return `${n.toLocaleString('en-AU')} recorded ${label} ${n===1?'match':'matches'}.${avg}${best}`;
+ return `${n.toLocaleString('en-AU')} ${label} ${n===1?'match':'matches'}.${avg}${best}`;
 }
 function groundSharedInfo(venue,comp){
  const id=canonicalGroundRecordVenue(venue),meta=venueMeta(id),profile=groundProfile(id);
  const facts=meta.facts.slice(0,2);
- const capFact=groundCapacityFact(id,meta),careerFact=groundCareerFact(id,comp);
- if(facts.length<2&&capFact)facts.push(capFact);
+ const careerFact=groundCareerFact(id,comp);
  const boundary=GROUND_BOUNDARY_EVIDENCE[id]||null;
- if(!facts.length&&meta.location)facts.push(`Registered venue in ${meta.location}.`);
- return {id,name:meta.name,city:meta.location,art:meta.art,profile,capacity:matchDayVenueCapacity(id),capacityNote:meta.capacityNote&&meta.capacityNote!=='2024 list'?meta.capacityNote:'',facts,careerFact,boundary:boundary?.text||'',boundarySource:boundary?.source||'',boundaryEstimated:!!boundary?.estimated,type:meta.type,country:meta.country,location:meta.location};
+ return {id,name:meta.name,city:meta.location,art:meta.art,profile,capacity:matchDayVenueCapacity(id),facts,careerFact,boundary:boundary?.text||'',boundarySource:boundary?.source||'',boundaryEstimated:!!boundary?.estimated,type:meta.type,country:meta.country,location:meta.location};
 }
 function groundSharedFactsHtml(data){
- return `<div class="mhead">Ground facts</div><div class="ground-overview-facts">${data.facts.map(x=>`<p>${esc(x)}</p>`).join('')||'<p>Venue information not recorded.</p>'}${data.careerFact?`<p><strong>Career statistic:</strong> ${esc(data.careerFact)}</p>`:''}</div>
- <div class="mhead">Boundary profile</div><div class="xs muted">${data.boundary?esc(data.boundary)+' ':'Boundary dimensions vary by configuration. '}Boundary ropes vary with pitch selection and match setup.</div>
- <div class="mhead">Pitch characteristics</div><div class="xs muted">${esc(data.profile?.text||'Conditions vary with preparation and weather.')}</div>`;
+ const facts=data.facts.map(x=>`<p>${esc(x)}</p>`).join('');
+ return `${facts?`<div class="mhead">Ground facts</div><div class="ground-overview-facts">${facts}</div>`:''}
+ ${data.careerFact?`<div class="mhead">Career statistics</div><div class="ground-overview-facts"><p>${esc(data.careerFact)}</p></div>`:''}
+ ${data.boundary?`<div class="mhead">Boundary profile</div><div class="ground-overview-facts"><p>${esc(data.boundary)}</p></div>`:''}
+ ${data.profile?.text?`<div class="mhead">Pitch characteristics</div><div class="ground-overview-facts"><p>${esc(data.profile.text)}</p></div>`:''}`;
 }
 function validatedGroundLowest(g){
  // Older builds could display unverified low-score rows. Only a full
@@ -8554,7 +8642,6 @@ function groundRecordOverview(venue,comp){
     <div><span class="muted">Capacity</span><strong>${d.capacity||'Not available'}</strong></div>
     <div><span class="muted">Ground type</span><strong>${esc(d.type)}</strong></div>
    </div>
-   ${d.capacityNote?`<div class="xs muted" style="margin-top:7px">Capacity: ${esc(d.capacityNote)}</div>`:''}
    ${groundSharedFactsHtml(d)}
  </div></section>`;
 }
@@ -8795,7 +8882,7 @@ function careerDiagnosticReport() {
     sq.forEach(p=>{let g=group(p);if(Object.hasOwn(roles,g)) roles[g]++;});
     return {id:t.id,name:teamName(t.id),user:t.id===U(),squad:sq.length,minRequired:SQUAD_MIN,maxAllowed:SQUAD_MAX,cap:SALARY_CAP,payroll:payroll(t.id),capSpace:capSpace(t.id),overseas:overseasCount(t.id),roles,underMinimum:sq.length<SQUAD_MIN,overCap:payroll(t.id)>SALARY_CAP,players:sq.map(p=>({id:p.id,name:pname(p),role:p.role,age:p.age,bat:p.bat,bowl:p.bowl,contract:p.contract,injury:p.injury||null}))};
   });
-  return {report:'Legacy Cricket Career Diagnostic',reportVersion:2,build:BUILD,saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
+  return {report:'Legacy Cricket Career Diagnostic',reportVersion:2,build:BUILD,saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},globalDomestic:{availableOverseas:recruitmentPool().filter(p=>p.nat!=='AUS').length,nationalPlayersSeekingContracts:recruitmentPool().filter(overseasInterest).length,dualAffiliations:Object.values(game.players).filter(p=>!p.retired&&contractedInAustralia(p)&&nationalAffiliation(p)).length,overseasDomesticProfiles:Object.values(game.players).filter(p=>p.overseasDomestic).length,overseasDomesticRecorded:Object.values(game.players).filter(p=>p.overseasDomestic&&FMT_LIST.some(f=>p.overseasDomestic.stats[f].m)).length},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
 }
 // B090: Read-only C3.1 diagnostic. Only retained complete scorecards are
 // included; this is a sample, not an invented all-world fixture history.
@@ -8924,6 +9011,7 @@ function balancedDraftRole() {
 
 // §13 OFF-SEASON ------------------------------------------------------------------
 function endSeason() {
+  finishGlobalDomesticSeason();
   archiveAssociateQualification();
   recordCompetitionCalibrationSnapshot();
   finalisePersistentCalibrationSeason();
@@ -9318,8 +9406,8 @@ function processContracts() {
     const keep = !retirementContractBlock(p) && playerValueScore(p) > (valuableVeteran ? 0.06 : 0.12) &&
       p.age <= (valuableVeteran ? 38 : 34) && rand() < (valuableVeteran ? .86 : thin ? .94 : .78) &&
       payroll(p.teamId) - p.contract.salary + ask <= SALARY_CAP;
-    if (keep) p.contract = { salary: ask, years: randInt(1, domesticAI && p.age>=33 ? 2 : 3) };
-    else { p.teamId = null; p.contract = null; }
+    if (keep) p.contract = { salary: ask, years: randInt(1, domesticAI && (p.age>=33||p.nat!=='AUS') ? 2 : 3) };
+    else { leaveDomesticPlayer(p); }
   });
   game.offseason.expiring = expiring;
   game.deadMoney = 0;
@@ -9355,7 +9443,7 @@ function letGoExpiring(id) { const e = game.offseason.expiring.find(x => x.id ==
 function finaliseExpiring() {
   game.offseason.expiring.forEach(e => {
     if (e.status === 'signed') return;
-    const p = P(e.id); p.teamId = null; p.contract = null; removeFromUserXI(p.id); if (game.captain === p.id) game.captain = null;
+    const p = P(e.id); leaveDomesticPlayer(p); removeFromUserXI(p.id); if (game.captain === p.id) game.captain = null;
     logTx(`${pname(p)} left as a free agent.`);
   });
 }
@@ -9413,6 +9501,7 @@ function runDraftUntilUser(autoUser) {
 function startNewSeason() {
   Object.values(game.players).forEach(p => { p.stats.season = blankStats3(); p.natDuty = null; });
   game.year++;
+  initGlobalDomestic(game);
   game.season = buildSeason(game.year);
   rolloverWtc(game.year);
   game.day = 0; game.scorecards = {}; game.pendingFx = null; game.offers = []; game.live = null;
@@ -10350,6 +10439,7 @@ function statusChip(p) {
   if (retirementStatus(p)==='considering')return '<span class="tag info">Considering retirement</span>';
   if (p.injury) return `<span class="tag bad">Injured ${Math.max(1, Math.ceil((p.injury.until - game.day) / 7))}w</span>`;
   if (p.natDuty) return '<span class="tag info">Australia</span>';
+  if(overseasNationalDuty(p))return `<span class="tag info">${esc(NATIONS[p.nat]||p.nat)}</span>`;
   if (p.rest) return '<span class="tag info">Rested</span>';
   const f = Math.round(p.fitness);
   return f >= 88 ? '' : `<span class="tag ${f >= 75 ? 'warn' : 'bad'}">${f}%</span>`;
@@ -11567,7 +11657,7 @@ function playerSearchRows() {
   const q = ui.search.trim().toLowerCase();
   let ps = Object.values(game.players).filter(p => !p.prospect);
   ps = ui.searchTeam === 'RET' ? ps.filter(p => p.retired) : ps.filter(p => !p.retired);
-  if (ui.searchTeam === 'FA') ps = ps.filter(p => !p.teamId); else if (!['ALL','RET'].includes(ui.searchTeam)) ps = ps.filter(p => p.teamId === ui.searchTeam);
+  if (ui.searchTeam === 'FA') ps = ps.filter(recruitable); else if (!['ALL','RET'].includes(ui.searchTeam)) ps = ps.filter(p => ui.searchTeam.startsWith('X_')?nationalMember(p,ui.searchTeam):p.teamId === ui.searchTeam);
   if (q) ps = ps.filter(p => pname(p).toLowerCase().includes(q));
   return ps.sort((a, b) => peakOvr(b) - peakOvr(a)).slice(0, 60).map(p => playerRow(p, { all: true, team: true, markMine: true, noStatus: p.retired })).join('') || '<div class="empty">No players found.</div>';
 }
@@ -11995,7 +12085,7 @@ function renderFA() {
   if (game.phase === 'freeagency' && game.faMarketSeason !== game.year) {
     replenishFreeAgentMarket(); autosave();
   }
-  let fas = freeAgents();
+  let fas = recruitmentPool();
   if (ui.faGroup !== 'ALL') fas = fas.filter(p => group(p) === ui.faGroup);
   const key = ui.faSort;
   // B153: compute each sort key once, and render the first 60 rows (Show more for the rest).
@@ -12005,7 +12095,7 @@ function renderFA() {
   fas = keyed.slice(0, limit).map(x => x.p);
   const more = total > fas.length ? `<div style="padding:10px 12px"><button class="btn block" onclick="ui.faLimit=${limit + 60};render()">Show more (${total - fas.length} more)</button></div>` : '';
   return `<div class="flex wrap"><span class="s muted">Cap space <b>${money(capSpace(U()))}</b> · squad ${squadOf(U()).length}/${SQUAD_MAX}</span><span class="grow"></span>${sel(GROUP_OPTS, ui.faGroup, "ui.faGroup=this.value;render()")}${sel([['value','Best'],['ask','Cheapest'],['age','Youngest']], key, "ui.faSort=this.value;render()")}</div><div style="height:8px"></div>
-    ${panel(`${total} free agents`, `<div class="rows">${fas.map(p => playerRow(p, { all: true, wrap: true, sub: `${fitTag(p)}${ROLES[p.role].short} · ${p.age} · pot ${potGrade(p)} · asks ${money(askingSalary(p))}`, end: `<span class="hide-m flex" style="gap:4px">${pill(overall(p, 'FC'))}${pill(overall(p, 'OD'))}${pill(overall(p, 'T20'))}</span><span class="hide-d">${pill(peakOvr(p))}</span><button class="btn sm" onclick="event.stopPropagation();openContract('${p.id}','sign')">Offer</button>` })).join('') || '<div class="empty">No free agents.</div>'}</div>${more}`, { flush: true })}`;
+    ${panel(`${total} available players`, `<div class="rows">${fas.map(p => playerRow(p, { all: true, wrap: true, sub: `${fitTag(p)}${ROLES[p.role].short} · ${p.age} · pot ${potGrade(p)} · ${overseasInterest(p)?'Overseas · ':''}asks ${money(askingSalary(p))}`, end: `<span class="hide-m flex" style="gap:4px">${pill(overall(p, 'FC'))}${pill(overall(p, 'OD'))}${pill(overall(p, 'T20'))}</span><span class="hide-d">${pill(peakOvr(p))}</span><button class="btn sm" onclick="event.stopPropagation();openContract('${p.id}','sign')">Offer</button>` })).join('') || '<div class="empty">No free agents.</div>'}</div>${more}`, { flush: true })}`;
 }
 function intlYearSelect(field, years) {
   const opts=[['ALL','All years'],...years.map(y=>[String(y),String(y)])];
@@ -12127,12 +12217,16 @@ function showPlayer(id, tab) {
   let body;
   if (tab === 'stats') {
     const t = src => `<div class="stats-scroll-note xs muted">Swipe across the table for bowling and fielding figures →</div><div class="tbl-wrap profile-stats-scroll" role="region" aria-label="Player statistics table, scroll horizontally for more columns" tabindex="0"><table class="tbl"><thead><tr><th></th><th>M</th><th>Inn</th><th>NO</th><th>Runs</th><th>Avg</th><th>SR</th><th>100/50</th><th>HS</th><th>W</th><th>Avg</th><th>Econ</th><th>BB</th><th>Ct</th></tr></thead><tbody>${FMT_LIST.map(f => { const s = src[f]; return `<tr><td>${compName(f)}</td><td>${s.m}</td><td>${s.inn}</td><td>${s.no}</td><td>${s.r}</td><td>${fmtNum(batAvgOf(s))}</td><td>${s.b ? fmtNum(srOf(s), 0) : '–'}</td><td>${s.c100}/${s.c50}</td><td>${hsStr(s)}</td><td>${s.w}</td><td>${fmtNum(bowlAvgOf(s))}</td><td>${fmtNum(econOf(s))}</td><td>${bbStr(s)}</td><td>${s.ct}${s.st ? '/' + s.st : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
-    body = `<div class="panel"><div class="ph"><h3>This season</h3></div>${t(p.stats.season)}</div><div style="height:8px"></div><div class="panel"><div class="ph"><h3>Domestic career</h3></div>${t(p.stats.career)}</div>${p.stats.intl ? `<div style="height:8px"></div><div class="panel"><div class="ph"><h3>International</h3>${p.realCareer ? `<span class="xs dim">Real record to ${p.realCareer}, then this career</span>` : ''}</div>${t(p.stats.intl).replace(/>Shield</, '>Test<').replace(/>One-Day</, '>ODI<').replace(/>T20</, '>T20I<')}</div>` : ''}`;
+    const has=src=>src&&FMT_LIST.some(f=>src[f]?.m||src[f]?.inn||src[f]?.w);
+    const os=p.overseasDomestic;
+    const dom=contractedInAustralia(p)||has(p.stats.career)||p.nat==='AUS';
+    const overseasPanel=os?`<div style="height:8px"></div><div class="panel"><div class="ph"><h3>Overseas domestic career</h3><span class="xs dim">Simulated</span></div><div class="pb s">${esc(os.club)} · ${esc(NATIONS[p.nat]||p.nat)}</div>${has(os.stats)?t(os.stats).replace(/>Shield</,'>First-class<'):''}</div>`:'';
+    body = `${dom?`<div class="panel"><div class="ph"><h3>This season</h3></div>${t(p.stats.season)}</div><div style="height:8px"></div><div class="panel"><div class="ph"><h3>Australian domestic career</h3></div>${t(p.stats.career)}</div>`:''}${overseasPanel}${has(p.stats.intl) ? `<div style="height:8px"></div><div class="panel"><div class="ph"><h3>International</h3>${p.realCareer ? `<span class="xs dim">Real record to ${p.realCareer}, then this career</span>` : ''}</div>${t(p.stats.intl).replace(/>Shield</, '>Test<').replace(/>One-Day</, '>ODI<').replace(/>T20</, '>T20I<')}</div>` : ''}`;
   } else if (tab === 'contract') {
     const value = askingSalary(p), salary = p.contract ? p.contract.salary : null;
-    body = `<div class="panel"><div class="rows"><div class="kv"><span>Nationality</span><span>${nationTag(p.nat)} ${esc(NATIONS[p.nat] || p.nat)}</span></div><div class="kv"><span>Club</span><span>${esc(p.teamId ? teamName(p.teamId) : 'Free agent')}</span></div><div class="kv"><span>Personality</span><span>${PERSONAS[ensurePersona(p)].label}</span></div><div class="kv"><span>Current deal</span><span>${salary == null ? 'Not contracted' : money(salary) + ' × ' + p.contract.years + ' yr'}</span></div><div class="kv"><span>Estimated market salary</span><span>${money(value)}</span></div>${salary != null ? `<div class="kv"><span>Annual contract value to club</span><span class="${value > salary ? 'win' : ''}">${value > salary ? money(value - salary) + ' below market' : value < salary ? money(salary - value) + ' above market' : 'Market rate'}</span></div>` : ''}<div class="kv"><span>Contract expectations</span><span>${contractConcern(p) ? 'Concerns raised' : 'No active grievance'}</span></div></div></div>`;
+    body = `<div class="panel"><div class="rows"><div class="kv"><span>Nationality</span><span>${nationTag(p.nat)} ${esc(NATIONS[p.nat] || p.nat)}</span></div><div class="kv"><span>Club</span><span>${esc(contractedInAustralia(p)?teamName(p.teamId):p.overseasDomestic?.club||'Free agent')}</span></div><div class="kv"><span>Personality</span><span>${PERSONAS[ensurePersona(p)].label}</span></div><div class="kv"><span>Current deal</span><span>${salary == null ? 'Not contracted' : money(salary) + ' × ' + p.contract.years + ' yr'}</span></div><div class="kv"><span>Estimated market salary</span><span>${money(value)}</span></div>${salary != null ? `<div class="kv"><span>Annual contract value to club</span><span class="${value > salary ? 'win' : ''}">${value > salary ? money(value - salary) + ' below market' : value < salary ? money(salary - value) + ' above market' : 'Market rate'}</span></div>` : ''}<div class="kv"><span>Contract expectations</span><span>${contractConcern(p) ? 'Concerns raised' : 'No active grievance'}</span></div></div></div>`;
   } else if (tab === 'hist') {
-    body = `${careerChart(p)}<div class="panel"><div class="rows"><div class="kv"><span>International caps</span><span>Tests ${p.caps.FC} · ODIs ${p.caps.OD} · T20Is ${p.caps.T20}</span></div></div></div>`;
+    body = `${careerChart(p)}${p.overseasDomestic?panel('Overseas club',`<div class="pb s">${esc(p.overseasDomestic.club)} · ${esc(NATIONS[p.nat]||p.nat)}</div>`):''}<div class="panel"><div class="rows"><div class="kv"><span>International caps</span><span>Tests ${p.caps.FC} · ODIs ${p.caps.OD} · T20Is ${p.caps.T20}</span></div></div></div>`;
   } else if (tab === 'awards') {
     body = playerAwardsPanel(p);
   } else {
@@ -12147,8 +12241,8 @@ function showPlayer(id, tab) {
     else acts.push(capBtn);
     more.push(`<button class="btn ghost danger" onclick="confirmRelease('${p.id}')">Release</button>`);
   }
-  if (!p.teamId && !p.retired && !p.prospect) acts.push(`<button class="btn pri" onclick="openContract('${p.id}','sign')">Offer contract</button>`);
-  if (p.teamId && !own && !p.retired) acts.push(`<button class="btn" onclick="ui.tradePartner='${p.teamId}';ui.tradeGet=['${p.id}'];ui.officeTab='trades';closeModal();go('office')">Explore trade</button>`);
+  if (recruitable(p)) acts.push(`<button class="btn pri" onclick="openContract('${p.id}','sign')">Offer contract</button>`);
+  if (contractedInAustralia(p) && !own && !p.retired) acts.push(`<button class="btn" onclick="ui.tradePartner='${p.teamId}';ui.tradeGet=['${p.id}'];ui.officeTab='trades';closeModal();go('office')">Explore trade</button>`);
   if (more.length) acts.push(`<button class="btn more-btn" aria-label="More actions" onclick="event.stopPropagation();this.nextElementSibling.classList.toggle('on')">More ▾</button><div class="more-pop">${more.join('')}</div>`);
   const headBtn = game.editor ? `<button class="x edit-x" aria-label="Edit player" title="Edit player" onclick="editPlayerSheet('${p.id}')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>` : '';
   if (sheetSwap('p:' + p.id, head + body, acts.join(''))) return;
@@ -12316,7 +12410,7 @@ const MATCHDAY_GROUND_FACTS={
  'GND_AUS_1':['The SCG staged a semi-final of the 2022 men’s T20 World Cup.'],
  'GND_AUS_2':['Adelaide Oval uses drop-in pitches and regularly hosts day/night cricket.'],
  'GND_AUS_3':['The Gabba was one of seven Australian host grounds at the 2022 men’s T20 World Cup.'],
- 'GND_AUS_4':['Perth Stadium was a venue for the 2022 men’s T20 World Cup.'],
+ 'GND_AUS_4':['Perth Stadium hosted its first Test in December 2018, between Australia and India.','The stadium hosted matches at the 2022 men’s T20 World Cup.'],
  'GND_AUS_5':['The Ricky Ponting Stand opened in 2015, in time for that year’s ODI World Cup.'],
  'GND_AUS_6':['Manuka Oval hosts international limited-overs cricket and floodlit matches.'],
  'GND_AUS_7':['Kardinia Park hosted the opening group of the 2022 men’s T20 World Cup.'],
@@ -12554,7 +12648,7 @@ function venueMeta(venue){
 }
 function matchDayVenueCapacity(venue){
  const n=venueMeta(venue).capacity;
- return Number.isFinite(n)?n.toLocaleString('en-AU')+(venueMeta(venue).capacityEstimated?' (estimated)':''):'';
+ return Number.isFinite(n)?n.toLocaleString('en-AU'):'';
 }
 // Build 193: Presentation-only stadium art profiles. These influence SVG geometry,
 // never playing conditions, weather, seeded RNG, player data, or saved fixtures.
@@ -12811,7 +12905,6 @@ function matchDayGroundPane(fx,pre){
   <div><span class="muted">Capacity</span><strong>${d.capacity||'Not available'}</strong></div>
   <div><span class="muted">Ground type</span><strong>${esc(d.type)}</strong></div>
  </div>
- ${d.capacityNote?`<div class="xs muted" style="margin-top:7px">Capacity: ${esc(d.capacityNote)}</div>`:''}
  ${groundSharedFactsHtml(d)}
  </div></section>`;
 }
@@ -14009,7 +14102,7 @@ function renderWorldCup() {
     ${pastWinners()}`;
 }
 function wcLeaderRows(bat, bowl) {
-  const row = x => { const p = P(x.id); return p ? `<div class="kv tap" onclick="showPlayer('${x.id}')"><span>${esc(pshort(p))} <span class="xs dim">${p.teamId && p.teamId.startsWith('X_') ? p.teamId.slice(2) : 'AUS'}</span></span><span><b>${x.v}</b> <span class="xs dim">${x.sub}</span></span></div>` : ''; };
+  const row = x => { const p = P(x.id); return p ? `<div class="kv tap" onclick="showPlayer('${x.id}')"><span>${esc(pshort(p))} <span class="xs dim">${p.nat}</span></span><span><b>${x.v}</b> <span class="xs dim">${x.sub}</span></span></div>` : ''; };
   return `<div class="lbl" style="padding:10px 14px 2px">Most runs</div><div class="rows">${bat.map(row).join('') || '<div class="empty">—</div>'}</div><div class="lbl" style="padding:10px 14px 2px">Most wickets</div><div class="rows">${bowl.map(row).join('') || '<div class="empty">—</div>'}</div>`;
 }
 function renderWCArchive(e) {
