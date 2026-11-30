@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.163 Build 240', title: 'Delegated Competition Experience', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.164 Build 241', title: 'Player Rating Integrity and Presentation Fixes', engine: 'C3.1J Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -1729,6 +1729,11 @@ function overall(p, fmt) {
   return clamp(Math.round(o), 1, 99);
 }
 function peakOvr(p) { return Math.max(overall(p, 'FC'), overall(p, 'OD'), overall(p, 'T20')); }
+// B241: potential is an integer ceiling on the displayed overall scale.
+function boundedPotential(p, value=p.pot) {
+  const peak=peakOvr(p), n=Number(value);
+  return clamp(Number.isFinite(n)?Math.round(n):peak,peak,99);
+}
 function potGrade(p) {
   let v = p.pot;
   if (typeof game !== 'undefined' && game && p.teamId !== U() && game.staff) v = Math.round(v + (hash01(p.id) - 0.5) * 2 * (100 - staffRating(U(), 'scout')) / 6);
@@ -1950,7 +1955,7 @@ function makePlayer(opts) {
   p.apt = genApt(p.style);
   const cur = peakOvr(p);
   const a = p.age;
-  p.pot = opts.pot != null ? opts.pot : clamp(Math.round(cur + (a <= 20 ? randInt(6, 16) : a <= 23 ? randInt(3, 10) : a <= 26 ? randInt(0, 5) : randInt(0, 2))), cur, 97);
+  p.pot = boundedPotential(p, opts.pot != null ? opts.pot : clamp(Math.round(cur + (a <= 20 ? randInt(6, 16) : a <= 23 ? randInt(3, 10) : a <= 26 ? randInt(0, 5) : randInt(0, 2))), cur, 97));
   if (p.teamId) p.contract = { salary: askingSalary(p), years: randInt(1, 3) };
   game.players[p.id] = p;
   return p;
@@ -3866,7 +3871,7 @@ function upgradeScale(g) {
     if (s.death == null) s.death = canBowl(p) && s.bowl > 35 ? lift((s.acc + s.vari) / 2 - 4 + randn() * 5, 0) : Math.min(30, lift(26 + randn() * 6, 0));
     if (p.style === undefined) { p.style = pickStyle(p.role, p.bowlType); applyStyle(p); }
     if (!p.apt) p.apt = genApt(p.style);
-    p.pot = clamp(Math.round((p.pot || 0) + RATING_SHIFT), peakOvr(p), 97);
+    p.pot = boundedPotential(p, Math.min(97, Math.round((p.pot || 0) + RATING_SHIFT)));
   });
   Object.values(g.staff || {}).forEach(st => { st.rating = clamp(st.rating + STAFF_SHIFT, 40, 97); if (st.mm != null) st.mm = clamp(st.mm + STAFF_SHIFT, 40, 99); });
   g.scaleV = 2;
@@ -3883,7 +3888,7 @@ function upgradePartTimers(g) {
   g.scaleV = 4;
 }
 function rebalanceIntl(g) {
-  Object.keys(NATION_STRENGTH).forEach(normaliseIntlSquad);
+  // B241: obsolete rating migration must not re-level existing players.
   g.scaleV = 3;
 }
 function migrateGame(g) {
@@ -3933,6 +3938,8 @@ function migrateGame(g) {
   if (!g.clashPreferenceV) { g.clashMode = 'ask'; g.clashPreferenceV = 1; }
   if (!['ask','intl','domestic'].includes(g.clashMode)) g.clashMode = 'ask';
   if (g.season) COMP_ORDER.forEach(c => Object.values(g.season.standings[c]).forEach(s => { if (s.NR == null) s.NR = 0; }));
+  // Repair only invalid potential; do not rewrite skills or career statistics.
+  Object.values(g.players).forEach(p=>{if(p.sk && (!Number.isFinite(p.pot)||p.pot>99||p.pot<0))p.pot=boundedPotential(p);});
   compactCareerStorage(g);
   return g;
 }
@@ -4005,8 +4012,8 @@ function ensureStaff() {
   game.staff = game.staff || {};
   TEAM_DEFS.forEach(t => STAFF_ORDER.filter(r=>r!=='contract').forEach(r => { if (!staffIn(t.id, r)) makeStaff(r, 58 + STAFF_SHIFT + randInt(-8, 10), t.id); }));
   ensureNationCoach();
-  // National squads do not develop like domestic players, so re-level them once a year.
-  Object.keys(NATION_STRENGTH).forEach(n => { ensureIntlSquad(n); normaliseIntlSquad(n); });
+  // B241: fill vacancies only. No second pass over established or authentic players.
+  Object.keys(NATION_STRENGTH).forEach(n => ensureIntlSquad(n));
   refreshStaffMarket();
 }
 function refreshStaffMarket() {
@@ -4249,15 +4256,17 @@ function ensureIntlSquad(nat) {
     else {p.intlIntake=true;if(game.phase!=='season')p.generatedYear=game.year+1;}
     ensureOverseasCareer(p);
   });
-  if (!sq.length) normaliseIntlSquad(nat);
+  // Only an entirely newly generated squad at initial world creation may be balanced.
+  if (!sq.length && !game.season && game.meta?.rosterMode === 'fictional') normaliseIntlSquad(nat);
 }
 // Target XI level for a nation, averaged over the three formats.
 function intlTarget(nat) { return INTL_BASE + 1 + (NATION_STRENGTH[nat] - 82); }
 // Shifts a national squad's skills so its best XI averages close to the nation's target.
 // Keeps the players and their relative order; only the overall level moves (by at most 8).
 function normaliseIntlSquad(nat) {
+  if (game.season || game.meta?.rosterMode !== 'fictional') return;
   const tid = 'X_' + nat, sq = Object.values(game.players).filter(p => nationalMember(p,tid));
-  if (sq.length < 11) return;
+  if (sq.length < 11 || sq.some(p=>p.isRealPlayer)) return;
   const lvl = mean(FMT_LIST.map(f => mean(autoXI(tid, f, sq).order.map(id => overall(P(id), f)))));
   const d = clamp(Math.round(intlTarget(nat) + randn() * 0.8 - lvl), -8, 8);
   if (!d) return;
@@ -4265,7 +4274,7 @@ function normaliseIntlSquad(nat) {
     ['tech','temp','power','rot','field'].forEach(k => p.sk[k] = clamp(Math.round(p.sk[k] + d), 15, 99));
     if (canBowl(p) && p.sk.bowl > 35) ['bowl','acc','vari','death'].forEach(k => p.sk[k] = clamp(Math.round(p.sk[k] + d), 15, 99));
     if (p.sk.keep > 40) p.sk.keep = clamp(Math.round(p.sk.keep + d), 15, 99);
-    p.pot = Math.max(peakOvr(p), p.pot + d);
+    p.pot = boundedPotential(p, p.pot + d);
   });
 }
 function initRankings() {
@@ -5945,7 +5954,7 @@ function editPlayerApply(id, data) {
   if (data.bowlType && BOWL_TYPES[data.bowlType]?.kind !== originalDiscipline) throw new Error('Bowling discipline cannot be changed');
   if (data.role && !editorRoleOptions(p).includes(data.role)) throw new Error('Incompatible role');
   if (data.style && !editorStyleOptions(data.role || p.role, data.bowlType || p.bowlType).includes(data.style)) data.style = null;
-  ['age','pot','form','fitness','morale'].forEach(k => { if (data[k] != null && !isNaN(data[k])) p[k] = clamp(Math.round(+data[k]), k === 'age' ? 15 : 0, k === 'age' ? 45 : 100); });
+  ['age','pot','form','fitness','morale'].forEach(k => { if (data[k] != null && !isNaN(data[k])) p[k] = clamp(Math.round(+data[k]), k === 'age' ? 15 : 0, k === 'age' ? 45 : k === 'pot' ? 99 : 100); });
   ['nat','role','hand','bowlType','persona'].forEach(k => { if (data[k]) p[k] = data[k]; });
   if(p.nat!==originalNat){delete p.intlMember;if(p.teamId?.startsWith('X_'))p.teamId=p.nat==='AUS'?null:'X_'+p.nat;}
   if (data.style !== undefined) p.style = data.style && STYLES[data.style] ? data.style : null;
@@ -5958,7 +5967,7 @@ function editPlayerApply(id, data) {
   if (p.contract && data.salary) p.contract.salary = clamp(Math.round(+data.salary / 5000) * 5000, MIN_SALARY, 2000000);
   if (p.contract && data.years) p.contract.years = clamp(+data.years, 1, 6);
   if (data.healInjury) p.injury = null;
-  p.pot = Math.max(p.pot, peakOvr(p));
+  p.pot = boundedPotential(p);
   game.edited = true;
 }
 function editorCreatePlayer(teamId) {
@@ -7106,6 +7115,8 @@ function createGame(gmName, teamId, year, nationGm, rosterMode) {
   replenishFreeAgentMarket(); // initial new-career market must contain specialists
   ensureClubCaptain();
   balanceLeague();
+  // Initial league balance can lift the current overall above the original ceiling.
+  Object.values(game.players).forEach(p=>{p.pot=boundedPotential(p);});
   ensureStaff(); ensureNationCoach();
   initGlobalDomestic(game);
   game.season = buildSeason(year);
@@ -9296,8 +9307,8 @@ function developPlayer(p) {
   if (grp === 'PACE' || grp === 'SPIN') { bowl.forEach(k => bump(k, g > 0 ? bowlM : 1)); if (isPace(p) && p.age >= 36 && g < -1.4) p.sk.bowl = clamp(p.sk.bowl - 1, 15, 99); }
   bump('field', 0.6);
   if (g < 0) p.sk.stamina = clamp(p.sk.stamina - randInt(0, 2), 15, 99);
-  if (p.age >= 27) p.pot = Math.max(peakOvr(p), p.pot - 1);
-  p.pot = Math.max(p.pot, peakOvr(p));
+  if (p.age >= 27) p.pot = boundedPotential(p, p.pot - 1);
+  p.pot = boundedPotential(p);
   return peakOvr(p) - cur;
 }
 // Build 167: retirement intentions are persistent, forward-looking and independent
@@ -10518,7 +10529,7 @@ function teamCrest(id, compact) { const src = DOMESTIC_CRESTS[id]; return src ? 
 function badge(id, lg) { const t=teamDef(id); if(!t) return '<span class="badge">?</span>'; if (!t.intl && DOMESTIC_CRESTS[id]) return `<span class="badge domestic-crest-badge ${lg ? 'lg' : ''}" title="${esc(t.name || id)}">${teamCrest(id, false)}</span>`; const nat=t.intl ? (id==='AUS' ? 'AUS' : id.slice(2)) : null; const symbol=t.intl ? `<span class="team-flag">${flagFor(nat)}</span>` : esc(t.short || t.id); return `<span class="badge ${lg ? 'lg' : ''} ${t.intl ? 'nation-badge' : ''}" style="${t.intl ? '' : 'border-color:'+t.color}" title="${esc(t.name || id)}">${symbol}</span>`; }
 function tdot(id) { const t=teamDef(id); if(!t) return '<span class="dim">FA</span>'; return t.intl ? `<span class="identity-inline">${nationTag(id==='AUS' ? 'AUS' : id.slice(2))}<span>${esc(t.short || id)}</span></span>` : DOMESTIC_CRESTS[id] ? `<span class="identity-inline">${teamCrest(id,true)}<span>${esc(t.short || id)}</span></span>` : `<span class="identity-inline"><span class="dot" style="background:${t.color}"></span><span>${esc(t.short || id)}</span></span>`; }
 function av(p) { return `<span class="av">${p.first[0]}${p.last[0]}</span>`; }
-function plink(p, txt) { return p ? `<span class="link" style="font-size:inherit;color:inherit" onclick="event.stopPropagation();showPlayer('${p.id}')">${natTag(p)} ${esc(txt || pname(p))}</span>` : '–'; }
+function plink(p, txt, flagMode) { return p ? `<span class="link" style="font-size:inherit;color:inherit" onclick="event.stopPropagation();showPlayer('${p.id}')">${flagMode==='international'?(p.nat?nationTag(p.nat):''):flagMode==='domestic'?(p.nat&&p.nat!=='AUS'?nationTag(p.nat):''):natTag(p)} ${esc(txt || pname(p))}</span>` : '–'; }
 // England's Unicode tag-sequence flag can display as a black flag in iOS Safari.
 // West Indies has no country-flag emoji. Render both as self-contained SVGs instead.
 // Other nations retain native flag emoji. These are presentation-only; nationality IDs never change.
@@ -11240,7 +11251,7 @@ function seasonTopFivePanel(title, list, domestic=false){
   const label=domestic?(x=>{const t=teamDef(x.team);return t ? (t.short||x.team) : (x.team||'');}):
     (x=>NATIONS[P(x.id)?.nat]||P(x.id)?.nat||'');
   return `<div class="day-sections" style="margin:0 0 10px"><div class="day-section-title">${esc(title)}</div>`+
-    (rows.length?rows.map((x,i)=>`<div class="day-session-row"><span style="display:flex;gap:7px;min-width:0;align-items:center"><span class="dim">${i+1}.</span><span style="min-width:0">${plink(P(x.id),pname(P(x.id)))}<span class="dim xs" style="display:block">${esc(label(x))} · ${x.matches||0} matches</span></span></span><b>${Number(x.value).toLocaleString('en-AU')}</b></div>`).join(''):
+    (rows.length?rows.map((x,i)=>`<div class="day-session-row"><span style="display:flex;gap:7px;min-width:0;align-items:center"><span class="dim">${i+1}.</span><span style="min-width:0">${plink(P(x.id),pname(P(x.id)),domestic?'domestic':'international')}<span class="dim xs" style="display:block">${esc(label(x))} · ${x.matches||0} matches</span></span></span><b>${Number(x.value).toLocaleString('en-AU')}</b></div>`).join(''):
     '<div class="empty">No recorded performances this season.</div>')+'</div>';
 }
 function domesticSeasonTopSections(top){
@@ -11250,7 +11261,7 @@ function domesticSeasonTopSections(top){
 }
 function intlSeasonAwardSections(a) {
   if (!a || !a.sampled) return [panel('International awards', '<div class="empty">No retained international match scorecards this season.</div>', {flush:true})];
-  const recipient=item=>item&&P(item.id)?`${nationTag(P(item.id).nat)} ${plink(P(item.id),pname(P(item.id)))}`:'<span class="dim">Not awarded</span>';
+  const recipient=item=>item&&P(item.id)?`${plink(P(item.id),pname(P(item.id)), 'international')}`:'<span class="dim">Not awarded</span>';
   const awardLabels=[['overall','International player of the year'],['FC','Test player of the year'],['OD','ODI player of the year'],['T20','T20I player of the year'],['young','Young international player'],['bat','International batter'],['bowl','International bowler']];
   const awards=awardLabels.map(([k,label])=>`<div class="kv"><span>${label}</span><span class="intl-award-recipient">${recipient(a.winners[k])}</span></div>`).join('');
   const leaders=['FC','OD','T20'].map(fmt=>[['runs','runs'],['wickets','wickets']].map(([k,label])=>{
