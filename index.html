@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.170 Build 247', title: 'Specialist Roles and Selection Intelligence', engine: 'C3.1O Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.172 Build 249', title: 'Neutral Venue Integrity and Ground Navigation', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2142,7 +2142,7 @@ function buildSeason(year) {
   const worldTours = addWorldFixtures(year, fixtures, windows, () => n++);
   // The championship final is resolved only after the two-season league finishes.
   if (year % 2 === 1) fixtures.push({ id:year+'-wtcf', comp:'TEST', round:'WTC Final', day:215,
-    home:null, away:null, venue:'X_ENG', stage:'wtcfinal', result:null });
+    home:null, away:null, venue:chooseWtcGround(year), wtcHostPolicy:249, stage:'wtcfinal', result:null });
   addAssociateQualificationFixtures(year, fixtures);
   addGlobalTournamentFixtures(year, fixtures);
   fixtures.sort((a, b) => a.day - b.day);
@@ -2365,6 +2365,28 @@ function fitAdj(p) { return (p.fitness < 82 ? -(82 - p.fitness) * 0.45 : 0) + fo
 // then guarantees five genuine bowling options. Returns ordered ids.
 const BOWL_OPTION = 50 + RATING_SHIFT;   // the bowling rating that counts as a genuine option in the XI
 // shape (optional): { spin, pace } specialist counts, e.g. two spinners on a turning pitch.
+// B248: batting preference is independent of primary duty. Stable modelled defaults
+// require no migration, random draws or added storage; only explicit editor overrides persist.
+const BAT_PREF_LABELS={OPEN:'Opener',TOP:'Top order',MID:'Middle order',LOW:'Lower order',TAIL:'Tailender'};
+function battingPreference(p,fmt){
+  const override=p.batPref?.[fmt];if(Object.hasOwn(BAT_PREF_LABELS,override))return override;
+  if(['OPEN','TOP','MID'].includes(p.role))return p.role;
+  if(p.role==='BWAR')return 'LOW';
+  if(p.role!=='WK'&&p.role!=='BAR')return 'TAIL';
+  // Deterministic modelled distribution, not asserted historical batting positions.
+  let h=0;for(const c of String(p.id||p.first||'')+'|batpref')h=(Math.imul(h,31)+c.charCodeAt(0))>>>0;
+  const r=h%100;
+  if(p.role==='WK'){
+    if(fmt==='FC')return r<15?'OPEN':r<30?'TOP':r<92?'MID':'LOW';
+    if(fmt==='OD')return r<35?'OPEN':r<55?'TOP':r<96?'MID':'LOW';
+    return r<45?'OPEN':r<65?'TOP':'MID';
+  }
+  if(fmt==='FC')return r<15?'TOP':r<85?'MID':'LOW';
+  return r<8?'OPEN':r<28?'TOP':r<90?'MID':'LOW';
+}
+function battingCoverage(p,fmt){return ['BAT','WK','AR'].includes(group(p))?battingPreference(p,fmt):null;}
+function openingFit(p,fmt){return ['OPEN','TOP'].includes(battingCoverage(p,fmt));}
+function battingPrefDetail(p,fmt){return ['WK','AR'].includes(group(p))||p.batPref?.[fmt]?` · ${BAT_PREF_LABELS[battingPreference(p,fmt)]}`:'';}
 function autoXI(teamId, fmt, poolIn, shape) {
   let pool = (poolIn || availablePlayers(teamId)).slice();
   const xi = [];
@@ -2382,8 +2404,8 @@ function autoXI(teamId, fmt, poolIn, shape) {
   for (let i = 0; i < nSpin; i++) take(best(p => isSpin(p) && group(p) !== 'BAT', bowlS));
   for (let i = 0; i < nPace; i++) take(best(p => isPace(p) && group(p) !== 'BAT', bowlS));
   // Two specialist openers first (a top-order batter covers if the squad is short), then three more batters.
-  const openPair = [];
-  for (let i = 0; i < 2; i++) { const o = best(p => ['OPEN','TOP'].includes(p.role), p => batS(p) + (p.role === 'OPEN' ? openerPreference(fmt) : 0)); if (o) openPair.push(o); take(o); }
+  const openPair = xi.filter(p=>battingCoverage(p,fmt)==='OPEN').slice(0,2);
+  for (let i = openPair.length; i < 2; i++) { const o = best(p => openingFit(p,fmt), p => batS(p) + (battingPreference(p,fmt) === 'OPEN' ? openerPreference(fmt) : 0)); if (o) openPair.push(o); take(o); }
   for (let i = 0; i < 3; i++) take(best(p => ['BAT','WK','AR'].includes(group(p)), batS));
   while (xi.length < 11 && pool.some(ok)) take(best(() => true, allS));
 
@@ -2423,13 +2445,13 @@ function battingOrder(xi, fmt) {
   const byBat = (a, b) => batRating(b, fmt) - batRating(a, fmt);
   // Anchors suit the Shield, aggressors suit white-ball cricket.
   const styleOpen = p => p.style === 'anchor' ? (fmt === 'FC' ? 3 : -1) : p.style === 'aggressor' ? (fmt === 'FC' ? -1 : 3) : 0;
-  const openScore = p => batRating(p, fmt) + (p.role === 'OPEN' ? openerPreference(fmt) : 0) + styleOpen(p);
-  const openers = xi.filter(p => ['OPEN','TOP'].includes(p.role)).sort((a, b) => openScore(b) - openScore(a)).slice(0, 2);
+  const openScore = p => batRating(p, fmt) + (battingPreference(p,fmt) === 'OPEN' ? openerPreference(fmt) : 0) + styleOpen(p);
+  const openers = xi.filter(p => openingFit(p,fmt)).sort((a, b) => openScore(b) - openScore(a)).slice(0, 2);
   const fill = list => { list.forEach(p => { if (openers.length < 2 && !openers.includes(p)) openers.push(p); }); };
   if (openers.length < 2) fill(xi.filter(p => ['BAT','WK','AR'].includes(group(p))).sort((a, b) => b.sk.tech - a.sk.tech));
   if (openers.length < 2) fill(xi.slice().sort(byBat));
   // Within a tier, finishers and enforcers drop below the others in white-ball cricket.
-  const tierOf = p => ORDER_TIER[p.role] + (fmt !== 'FC' && ['finisher','enforcer'].includes(p.style) ? 0.5 : 0);
+  const tierOf = p => ({OPEN:0,TOP:0,MID:1,LOW:3,TAIL:4}[battingPreference(p,fmt)] ?? ORDER_TIER[p.role]) + (fmt !== 'FC' && ['finisher','enforcer'].includes(p.style) ? 0.5 : 0);
   const rest = xi.filter(p => !openers.includes(p)).sort((a, b) => (tierOf(a) - tierOf(b)) || byBat(a, b));
   return [...openers, ...rest];
 }
@@ -3060,12 +3082,12 @@ function whiteBallEdge(M, inn, batter, bowler, context) {
 function battingPositionPenalty(fmt,role,position){
   if(position<0)return 0;
   const factor=fmt==='FC'?1:fmt==='OD'?.6:.4;
-  if(position<2)return ({OPEN:0,TOP:2,MID:5,WK:3,BAR:6,BWAR:6}[role]||0)*factor;
-  if(position===2)return ({MID:2,BAR:3,BWAR:3}[role]||0)*factor;
+  if(position<2)return ({OPEN:0,TOP:2,MID:5,LOW:6,TAIL:0,WK:3,BAR:6,BWAR:6}[role]||0)*factor;
+  if(position===2)return ({MID:2,LOW:3,BAR:3,BWAR:3}[role]||0)*factor;
   return 0;
 }
 function positionalBattingContext(M,inn,batter,sc,ctx){
-  const position=inn.card.indexOf(sc),base=battingPositionPenalty(M.fmt,batter.role,position);
+  const position=inn.card.indexOf(sc),base=battingPositionPenalty(M.fmt,battingPreference(batter,M.fmt),position);
   if(!base)return ctx;
   const horizon=M.fmt==='FC'?60:M.fmt==='OD'?36:24;
   const exposure=Math.max(.20,1-(sc.b||0)/horizon);
@@ -4463,9 +4485,10 @@ function updateRanking(opp, score) {
 const NAT_ROLE_LABELS={OPEN:'Openers',TOP:'Top order',MID:'Middle order',WK:'Keepers',AR:'All-rounders',PACE:'Pace',SPIN:'Spin'};
 const NAT_ROLE_OPTS=[['ALL','All roles'],...Object.entries(NAT_ROLE_LABELS)];
 function nationalRole(p){return ['OPEN','TOP','MID'].includes(p.role)?p.role:group(p);}
-function nationalBalance(players){const c={OPEN:0,TOP:0,MID:0,WK:0,AR:0,PACE:0,SPIN:0};players.forEach(p=>{const k=nationalRole(p);if(k in c)c[k]++;});return c;}
+function nationalBalance(players,fmt='FC'){const c={OPEN:0,TOP:0,MID:0,WK:0,AR:0,PACE:0,SPIN:0};players.forEach(p=>{const duty=nationalRole(p),bat=battingCoverage(p,fmt);if(['WK','AR','PACE','SPIN'].includes(duty))c[duty]++;if(['OPEN','TOP','MID'].includes(bat))c[bat]++;});return c;}
+function nationalRoleMatches(p,k,fmt){return ['OPEN','TOP','MID'].includes(k)?battingCoverage(p,fmt)===k:nationalRole(p)===k;}
 function nationalSelectionTargets(fmt){return fmt==='FC'?{OPEN:3,TOP:1,MID:3,WK:2,AR:1,PACE:4,SPIN:1}:fmt==='OD'?{OPEN:2,TOP:2,MID:3,WK:2,AR:2,PACE:3,SPIN:1}:{OPEN:2,TOP:2,MID:2,WK:2,AR:3,PACE:3,SPIN:1};}
-function nationalBalanceWarnings(players,fmt){const c=nationalBalance(players),warnings=[];if(c.OPEN<2)warnings.push(`Only ${c.OPEN} specialist opener${c.OPEN===1?'':'s'} selected; staff recommend at least two.`);if(!players.some(p=>p.sk.keep>=45))warnings.push('No qualified wicketkeeper selected.');else if(c.WK<2)warnings.push('Consider a reserve wicketkeeper.');if(c.PACE<3)warnings.push('Consider at least three pace bowlers.');if(!c.SPIN)warnings.push('No specialist spinner selected.');if(players.filter(p=>canBowl(p)&&bowlRating(p,fmt)>=BOWL_OPTION).length<5)warnings.push('Fewer than five credible bowling options.');return warnings;}
+function nationalBalanceWarnings(players,fmt){const c=nationalBalance(players,fmt),warnings=[];if(c.OPEN<2)warnings.push(`Only ${c.OPEN} specialist opener${c.OPEN===1?'':'s'} selected; staff recommend at least two.`);if(!players.some(p=>p.sk.keep>=45))warnings.push('No qualified wicketkeeper selected.');else if(c.WK<2)warnings.push('Consider a reserve wicketkeeper.');if(c.PACE<3)warnings.push('Consider at least three pace bowlers.');if(!c.SPIN)warnings.push('No specialist spinner selected.');if(players.filter(p=>canBowl(p)&&bowlRating(p,fmt)>=BOWL_OPTION).length<5)warnings.push('Fewer than five credible bowling options.');return warnings;}
 function recommendSquad(w) {
   const pool = nationEligible().filter(p=>!p.injury),fmt=w.fmt;
   const chosen=[],targets=nationalSelectionTargets(fmt);
@@ -4476,12 +4499,15 @@ function recommendSquad(w) {
   const take=(n,filter)=>pool.filter(p=>!chosen.includes(p)&&filter(p)).sort((a,b)=>score(b)-score(a)).slice(0,Math.max(0,Math.min(n,w.size-chosen.length))).forEach(p=>chosen.push(p));
   // Essential coverage first; the remaining places follow format and coach preferences.
   take(1,p=>p.sk.keep>=45&&nationalRole(p)==='WK');if(!chosen.length)take(1,p=>p.sk.keep>=45);
-  take(2,p=>p.role==='OPEN');take(3,p=>nationalRole(p)==='PACE');take(1,p=>nationalRole(p)==='SPIN');
-  for(const k of ['OPEN','WK','AR','PACE','SPIN','TOP','MID'])take(targets[k]-nationalBalance(chosen)[k],p=>nationalRole(p)===k);
+  take(3,p=>nationalRole(p)==='PACE');take(1,p=>nationalRole(p)==='SPIN');
+  take(targets.WK-nationalBalance(chosen,fmt).WK,p=>nationalRole(p)==='WK'&&p.sk.keep>=45);
+  take(2-nationalBalance(chosen,fmt).OPEN,p=>nationalRoleMatches(p,'OPEN',fmt));
+  for(const k of ['AR','PACE','SPIN','OPEN','TOP','MID'])take(targets[k]-nationalBalance(chosen,fmt)[k],p=>nationalRoleMatches(p,k,fmt));
   // Cover missing batting slots with other batters before adding surplus bowlers.
   const battingTarget=targets.OPEN+targets.TOP+targets.MID;
-  take(battingTarget-chosen.filter(p=>group(p)==='BAT').length,p=>group(p)==='BAT');
-  // Scarce roles never cause an incomplete squad when eligible players remain.
+  take(battingTarget-chosen.filter(p=>group(p)==='BAT'||(['WK','AR'].includes(group(p))&&['OPEN','TOP','MID'].includes(battingCoverage(p,fmt)))).length,p=>group(p)==='BAT');
+  // Dual coverage frees places: prefer extra genuine batting or bowling depth, not surplus keepers.
+  take(w.size-chosen.length,p=>nationalRole(p)!=='WK');
   take(w.size-chosen.length,p=>true);
   return chosen.map(p=>p.id);
 }
@@ -4844,6 +4870,7 @@ function fixtureGround(f,year) {
 function fixtureVenueId(f){
  if(!f)return null;
  const current=String(f.venue||'').trim();
+ if(f.stage==='wtcfinal'&&!f.result)return wtcPendingVenue(f);
  if(worldGroundDef(current))return current;
  const named=canonicalGroundRecordVenue(current);
  if(worldGroundDef(named))return named;
@@ -4856,8 +4883,6 @@ function fixtureVenueId(f){
   return `GND_${nat}_0`;
  }
  if(['VIC','NSW','SA','QLD','WA','TAS'].includes(home))return canonicalGroundRecordVenue(home);
- // The World Test Championship final is scheduled in England.
- if(f.stage==='wtcfinal')return 'GND_ENG_0';
  // Domestic knockout placeholders receive a provisional real ground. Once the
  // finalists are known the match is assigned to the higher seed's home ground.
  if(COMP_ORDER.includes(f.comp)&&f.stage!=='league')return 'GND_AUS_0';
@@ -4872,7 +4897,8 @@ function assignPhysicalGrounds(fixtures,onlyPending=false,day=-Infinity,liveId=n
   if(onlyPending&&(f.result||f.id===liveId||f.day<day))continue;
   const target=fixtureVenueId(f);
   if(!target){unresolved.push(String(f.id));continue;}
-  if(f.venue!==target){f.venue=target;assigned++;}
+  if(f.venue!==target){f.venue=target;if(f.stage==='wtcfinal')delete f.pre;assigned++;}
+  if(f.stage==='wtcfinal'&&!f.result)f.wtcHostPolicy=249;
  }
  return {assigned,unresolved};
 }
@@ -4880,7 +4906,8 @@ function assertPhysicalGroundForMatch(f){
  if(!f||f.result)return true;
  const id=fixtureVenueId(f);
  if(!id||!worldGroundDef(id))throw new Error(`No physical ground for match ${f.id}`);
- if(f.venue!==id)f.venue=id;
+ if(f.venue!==id){f.venue=id;if(f.stage==='wtcfinal')delete f.pre;}
+ if(f.stage==='wtcfinal')f.wtcHostPolicy=249;
  return true;
 }
 // Preserve existing results, in-progress matches and historical scorecards.
@@ -5069,6 +5096,41 @@ function trackWtcResult(fx) {
   else if (fx.result.tie) { A.t++;B.t++;A.pts+=6;B.pts+=6; }
   else { A.d++;B.d++;A.pts+=4;B.pts+=4; }
 }
+// B249: choose a provisional host from the lower championship contenders,
+// rotate away from recent hosts and revalidate against the actual finalists.
+// Ground selection is deterministic and does not consume the match RNG.
+const WTC_FINAL_GROUNDS={AUS:[0,1,2,3,4],ENG:[0,1,2,3,4,5,6],IND:[1,2,3,4,5],NZ:[1,2,3,4],PAK:[0,1,2,3],SA:[0,1,2,3,4],SL:[2,4],WI:[0,1,2,3,5],BAN:[0,1,2]};
+function wtcGroundNation(id){return /^GND_([A-Z]+)_\d+$/.exec(String(id||''))?.[1]||null;}
+function chooseWtcGround(year,finalists=[]){
+ const excluded=new Set(finalists.filter(Boolean).map(teamNat));
+ const rankings=game?.nation?.formatRankings?.FC||game?.nation?.rankings||initRankings();
+ const table=game?.wtc?.start===wtcCycle(year)?game.wtc.teams:null;
+ const useTable=Object.keys(WTC_FINAL_GROUNDS).every(n=>table?.[n]?.max>0);
+ const ranked=Object.keys(WTC_FINAL_GROUNDS).sort((a,b)=>{
+  const A=table?.[a],B=table?.[b];
+  const ap=A?.max?A.pts/A.max:null,bp=B?.max?B.pts/B.max:null;
+  if(useTable&&ap!==bp)return bp-ap;
+  if(useTable&&A.pts!==B.pts)return B.pts-A.pts;
+  return (rankings[b]||0)-(rankings[a]||0)||a.localeCompare(b);
+ });
+ const eligible=ranked.slice(2).filter(n=>!excluded.has(n));
+ const pool=eligible.slice(-4);
+ const candidates=pool.length?pool:ranked.filter(n=>!excluded.has(n));
+ const history=game?.wtcHistory||[];
+ const last=n=>Math.max(-Infinity,...history.filter(h=>wtcGroundNation(h.venue)===n).map(h=>h.end||0));
+ const cycle=Math.floor((year-2027)/2);
+ const rotated=candidates.map((_,i)=>candidates[((i+cycle)%candidates.length+candidates.length)%candidates.length]);
+ rotated.sort((a,b)=>last(a)===last(b)?0:last(a)-last(b));
+ const host=rotated[0],grounds=WTC_FINAL_GROUNDS[host];
+ const idx=grounds[((cycle%grounds.length)+grounds.length)%grounds.length];
+ return `GND_${host}_${idx}`;
+}
+function wtcPendingVenue(f){
+ const host=wtcGroundNation(f.venue),finalists=[f.home,f.away].filter(Boolean);
+ if(f.wtcHostPolicy===249&&worldGroundDef(f.venue)&&WTC_FINAL_GROUNDS[host]?.includes(Number(f.venue.split('_').pop()))&&!finalists.some(t=>teamNat(t)===host))return f.venue;
+ const year=Number(String(f.id||'').slice(0,4))||game?.year||2027;
+ return chooseWtcGround(year,finalists);
+}
 function prepareWtcFinal() {
   if (game.year%2!==1) return;
   const fx=game.season.fixtures.find(f=>f.stage==='wtcfinal');
@@ -5077,7 +5139,8 @@ function prepareWtcFinal() {
   if (qualified.length<2) { fx.result={winner:null,noResult:true,text:'WTC final not contested'};return; }
   fx.home=qualified[0].nat==='AUS'?'AUS':'X_'+qualified[0].nat;
   fx.away=qualified[1].nat==='AUS'?'AUS':'X_'+qualified[1].nat;
-  addNews('World','World Test Championship final',`${NATIONS[qualified[0].nat]} v ${NATIONS[qualified[1].nat]} · ${dateStr(fx.day)}.`);
+  assertPhysicalGroundForMatch(fx);
+  addNews('World','World Test Championship final',`${NATIONS[qualified[0].nat]} v ${NATIONS[qualified[1].nat]} · ${dateStr(fx.day)} · ${groundDisplay(fx.venue)}.`);
 }
 function wtcWinners(x) {
   if (!x) return [];
@@ -5090,7 +5153,7 @@ function archiveWtcFinal(fx) {
   // B156: ICC playing conditions: a drawn, tied or abandoned final makes both teams joint winners.
   const joint=!winner;
   w.final={home:fx.home,away:fx.away,winner,joint,year:game.year};
-  game.wtcHistory.unshift({start:w.start,end:game.year,home:fx.home,away:fx.away,winner,joint,
+  game.wtcHistory.unshift({start:w.start,end:game.year,home:fx.home,away:fx.away,winner,joint,venue:fx.venue,
     rows:wtcRows().map(r=>({nat:r.nat,p:r.p,pts:r.pts,max:r.max,pct:Math.round(r.pct*10)/10}))});
   game.wtcHistory=game.wtcHistory.slice(0,12);
   addNews('World','World Test Championship completed',winner?`${internationalTeamName(winner)} win the championship.`:`${internationalTeamName(fx.home)} and ${internationalTeamName(fx.away)} are joint winners after the final ends ${fx.result&&fx.result.tie?'in a tie':'in a draw'}.`);
@@ -6150,6 +6213,9 @@ function editPlayerApply(id, data) {
   if (p.contract && data.salary) p.contract.salary = clamp(Math.round(+data.salary / 5000) * 5000, MIN_SALARY, 2000000);
   if (p.contract && data.years) p.contract.years = clamp(+data.years, 1, 6);
   if (data.healInjury) p.injury = null;
+  for(const f of FMT_LIST){const v=data['batpref_'+f];if(v===undefined)continue;if(v==='AUTO'){if(p.batPref)delete p.batPref[f];}else if(Object.hasOwn(BAT_PREF_LABELS,v)){(p.batPref ||= {})[f]=v;}}
+  if(p.batPref&&!Object.keys(p.batPref).length)delete p.batPref;
+  _fitCache=null;
   p.pot = boundedPotential(p);
   game.edited = true;
 }
@@ -6175,7 +6241,7 @@ function naturalSlot(p) { return p.role === 'OPEN' ? 'opener' : p.role === 'WK' 
 function slotScore(p, slot, fmt) {
   const g = group(p), bat = ['BAT','WK','AR'].includes(g);
   switch (slot) {
-    case 'opener': return bat ? batRating(p, fmt) + (p.role === 'OPEN' ? OPENER_PREF : p.role === 'TOP' ? 3 : 0) : -1e9;
+    case 'opener': return bat ? batRating(p, fmt) + (battingPreference(p,fmt) === 'OPEN' ? openerPreference(fmt) : battingPreference(p,fmt) === 'TOP' ? 3 : 0) : -1e9;
     case 'three': case 'middle': return bat ? batRating(p, fmt) : -1e9;
     case 'keeper': return p.sk.keep >= 45 ? keeperScore(p, fmt) : -1e9;
     case 'allrounder': return g === 'AR' ? overall(p, fmt) : canBowl(p) && bat ? (batRating(p, fmt) + bowlRating(p, fmt)) / 2 - 4 : -1e9;
@@ -6204,7 +6270,7 @@ function depthChart(teamId, fmt) {
   const reserves = bench.map(p => ({ p, covers: covers[p.id] ? [...covers[p.id]] : [] }));
   const cnt = f => all.filter(f).length;
   const summary = [
-    ['Openers', cnt(p => p.role === 'OPEN'), 3],
+    ['Openers', cnt(p => battingCoverage(p,fmt) === 'OPEN'), 3],
     ['Keepers', cnt(p => p.sk.keep >= 45), 2],
     ['Quicks', cnt(p => canBowl(p) && isPace(p) && ['PACE','AR'].includes(group(p)) && bowlRating(p, fmt) >= 50), 5],
     ['Spinners', cnt(p => canBowl(p) && isSpin(p) && ['SPIN','AR'].includes(group(p)) && bowlRating(p, fmt) >= 50), 2],
@@ -11788,7 +11854,7 @@ function fixtureRow(f, isNext) {
   } else if (isNext) end = chip('warn', 'Next');
   const intl = !!COMPS[f.comp]?.intl || !!f.event || f.stage === 'intl' || f.stage === 'world';
   const teams = f.home ? (mine && ui.fxMine ? `${intl && me === 'AUS' ? 'AUS ' : ''}${fixtureVsWord(f, me)} ${intl ? internationalTeamName(me === f.home ? f.away : f.home) : teamName(me === f.home ? f.away : f.home)}` : `${intl ? internationalTeamName(f.home) : teamDef(f.home).nick} v ${intl ? internationalTeamName(f.away) : teamDef(f.away).nick}`) : 'Teams to be decided';
-  const sub = f.result ? esc(displayInternationalSummary(f.result.summary)) : f.home ? teamDef(f.venue || f.home).ground : '';
+  const sub = f.result ? esc(displayInternationalSummary(f.result.summary)) : f.home ? teamDef(f.venue || f.home).ground : f.stage==='wtcfinal'&&worldGroundDef(f.venue)?'Provisional host: '+groundDisplay(f.venue):'';
   const card = f.result && game.scorecards[f.id];
   return `<div class="row ${card ? 'tap' : ''}" ${card ? `onclick="showScorecard('${f.id}')"` : ''}><div class="center" style="width:34px;flex:none"><div class="b" style="line-height:1">${d.getUTCDate()}</div><div class="xs dim">${d.toLocaleDateString('en-AU', { month:'short', timeZone:'UTC' })}</div></div>
     <div class="stack"><div class="main-t ell">${teams}</div><div class="sub-t ell">${fixtureCompetitionMarkup(f)}</div>${sub ? `<div class="sub-t ell">${sub}</div>` : ''}</div><div class="end">${end}</div></div>`;
@@ -12163,9 +12229,9 @@ function renderClubPage() {
   return `${pageTitle('Club', teamName(U()))}${seg([['overview','Finances'],['facilities','Facilities'],['staff','Staff'],['philosophy','Philosophy']], t, '(v=>{ui.clubTab=v;render();})')}<div style="height:10px"></div>${body}`;
 }
 function renderIntl() {
-  const t = ui.intlTab || 'aus';
-  const body = t === 'grounds' ? groundRecordsHtml() : t === 'wc' ? renderTournaments() : t === 'world' ? renderWorld() : renderNational();
-  return `${pageTitle('International', 'Australia and world cricket')}${seg([['aus','Australia'],['wc','Tournaments'],['world','World'],['grounds','Grounds']], t, '(v=>{ui.intlTab=v;render();})')}<div style="height:10px"></div>${body}`;
+  const t = ['aus','wc','world'].includes(ui.intlTab)?ui.intlTab:'aus';
+  const body = t === 'wc' ? renderTournaments() : t === 'world' ? renderWorld() : renderNational();
+  return `${pageTitle('International', 'Australia and world cricket')}${seg([['aus','Australia'],['wc','Tournaments'],['world','World']], t, '(v=>{ui.intlTab=v;render();})')}<div style="height:10px"></div>${body}`;
 }
 function renderLegacy() {
   const t = ui.legacyTab || 'career';
@@ -12603,6 +12669,7 @@ function profileOverview(p, own) {
   const plan = p.focus && p.focus !== 'none' ? DEV_FOCUS[p.focus].label : 'Balanced';
   const training = own ? `<div class="kv tap" onclick="closeModal();ui.squadTab='training';go('squad')"><span>Training</span><span>${esc(plan)} <span class="xs dim">· ${p.focusBy === 'gm' ? 'your call' : 'coach'} ▸</span></span></div>` : '';
   return `${status}${formChart(p)}
+    <div class="panel" style="margin-bottom:10px"><div class="ph"><h3>Batting preference</h3></div><div class="rows">${FMT_LIST.map(f=>`<div class="kv"><span>${compName(f)}</span><span>${BAT_PREF_LABELS[battingPreference(p,f)]} <span class="xs dim">· ${p.batPref?.[f]?'Edited':'Modelled'}</span></span></div>`).join('')}</div></div>
     <div class="panel"><div class="ph"><h3>Skills</h3></div><div class="pb">${groups}</div></div>
     <div class="panel" style="margin-top:10px"><div class="ph"><h3>Strengths and weaknesses</h3>${own ? '' : '<div class="end xs dim">scouting</div>'}</div><div class="pb s">${scoutingHtml(p)}</div></div>
     <div class="panel" style="margin-top:10px"><div class="rows">
@@ -12615,8 +12682,7 @@ function profileOverview(p, own) {
 // §24 MATCH DAY + LIVE MATCH ---------------------------------------------------------------
 // The GM sets the brief and watches. The coach and captain make the on-field calls.
 // Build 026: label the competition and venue separately from the regular match format.
-// The championship final is played at a neutral venue even when a participant
-// has the same nation code as the venue; never infer home advantage from fx.home.
+// B249: future championship finals use a third-nation venue; historic results are preserved.
 function fixtureContextLabel(fx) {
   if (!fx) return '';
   if (fx.event === 'ODIWC' || (fx.comp === 'ODI' && fx.win === 'WC' && /^(wcsuper|wcgroup|wcsemi|wcfinal)/.test(fx.stage || ''))) {
@@ -12685,7 +12751,9 @@ function bilateralSeriesHtml(fx) {
 }
 function fixtureNeutralLabel(fx) {
   if (!fx) return '';
-  return fx.stage === 'wtcfinal' ? 'Neutral venue · Championship Final' : '';
+  if(fx.stage!=='wtcfinal')return '';
+  const host=wtcGroundNation(fx.venue);
+  return host&&[fx.home,fx.away].filter(Boolean).some(t=>teamNat(t)===host)?'':'Neutral venue · Championship Final';
 }
 function matchContextForLive(M) {
   if (!M) return '';
@@ -13610,8 +13678,8 @@ function setMatchDayHistoryComp(comp){
 function openMatchDayGroundRecords(venue,comp){
  ui.groundVenue=canonicalGroundRecordVenue(venue);
  ui.groundComp=comp;
- ui.intlTab='grounds';
- go('intl');
+ ui.leagueTab='grounds';
+ go('league');
 }
 // Build 214: display verified ground record holders, not just numbers.
 // This reads the already-persisted top-five record arrays; older saves need no migration.
@@ -14565,13 +14633,13 @@ function renderNatSel() {
   const fmt = w.fmt;
   const picked = w.pick.map(P).filter(Boolean);
   if(ui.natGroup==='BAT')ui.natGroup='ALL';
-  const pool = sortPlayers(nationEligible().filter(p => !w.pick.includes(p.id) && (ui.natGroup === 'ALL' || !ui.natGroup || nationalRole(p) === ui.natGroup || (ui.natGroup==='BAT'&&group(p)==='BAT'))), 'ovr', fmt).slice(0, 40);
+  const pool = sortPlayers(nationEligible().filter(p => !w.pick.includes(p.id) && (ui.natGroup === 'ALL' || !ui.natGroup || nationalRoleMatches(p,ui.natGroup,fmt) || (ui.natGroup==='BAT'&&group(p)==='BAT'))), 'ovr', fmt).slice(0, 40);
   const n = picked.length, ok = n === w.size;
-  const comp=nationalBalance(picked), warnings=nationalBalanceWarnings(picked,fmt);
+  const comp=nationalBalance(picked,fmt), warnings=nationalBalanceWarnings(picked,fmt);
   return `${pageTitle('National selection', `${w.label} v ${NATIONS[w.opp]} · from ${dateStr(w.start)}`, `<button class="btn sm ghost" onclick="ui.officeTab='national';go('office')">Back</button>`)}
-    <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">${Object.keys(comp).map(g=>`<div class="kpi"><div class="v${g==='OPEN'&&comp[g]<2?' draw':''}">${comp[g]}</div><div class="l">${NAT_ROLE_LABELS[g]}</div></div>`).join('')}</div>${warnings.length?`<div class="panel" style="margin-top:8px"><div class="pb"><div class="b draw">Squad balance</div>${warnings.map(t=>`<div class="s muted" style="margin-top:4px">${esc(t)}</div>`).join('')}<div class="xs dim" style="margin-top:6px">Advisory only. You may confirm any full squad.</div></div></div>`:''}<div style="height:8px"></div>
-    <div class="grid g2">${panel(`Squad · ${n}/${w.size}`, `<div class="rows">${picked.map(p => playerRow(p, { team: true, fmt, sub: `${ROLES[p.role].short} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps${p.teamId === U() ? ' · <span class="draw">your player</span>' : ''}`, end: `${pill(overall(p, fmt))}<button class="btn icon sm ghost" onclick="event.stopPropagation();natDrop('${p.id}')">✕</button>` })).join('')}</div>`, { flush: true, end: `<label class="staff-picks-switch"><span>Staff picks</span><input type="checkbox" role="switch" aria-label="Staff picks" ${w.staffAuto ? 'checked' : ''} onchange="natStaffPicks(this.checked)"><span class="staff-switch-track"></span></label>` })}
-      ${panel('Available', `<div class="pb" style="padding-bottom:0">${sel(NAT_ROLE_OPTS, ui.natGroup === 'BAT' ? 'ALL' : ui.natGroup || 'ALL', "ui.natGroup=this.value;render()")}</div><div class="rows">${pool.map(p => playerRow(p, { team: true, fmt, sub: `${ROLES[p.role].short} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps`, end: `${statusChip(p)}${pill(overall(p, fmt))}<button class="btn sm" ${n >= w.size ? 'disabled' : ''} onclick="event.stopPropagation();natAdd('${p.id}')">Add</button>` })).join('')}</div>`, { flush: true })}</div>
+    <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">${Object.keys(comp).map(g=>`<div class="kpi"><div class="v${g==='OPEN'&&comp[g]<2?' draw':''}">${comp[g]}</div><div class="l">${NAT_ROLE_LABELS[g]}</div></div>`).join('')}</div><div class="xs muted" style="margin-top:6px">Batting coverage includes keepers and all-rounders. Categories overlap; squad places are counted once.</div>${warnings.length?`<div class="panel" style="margin-top:8px"><div class="pb"><div class="b draw">Squad balance</div>${warnings.map(t=>`<div class="s muted" style="margin-top:4px">${esc(t)}</div>`).join('')}<div class="xs dim" style="margin-top:6px">Advisory only. You may confirm any full squad.</div></div></div>`:''}<div style="height:8px"></div>
+    <div class="grid g2">${panel(`Squad · ${n}/${w.size}`, `<div class="rows">${picked.map(p => playerRow(p, { team: true, fmt, sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps${p.teamId === U() ? ' · <span class="draw">your player</span>' : ''}`, end: `${pill(overall(p, fmt))}<button class="btn icon sm ghost" onclick="event.stopPropagation();natDrop('${p.id}')">✕</button>` })).join('')}</div>`, { flush: true, end: `<label class="staff-picks-switch"><span>Staff picks</span><input type="checkbox" role="switch" aria-label="Staff picks" ${w.staffAuto ? 'checked' : ''} onchange="natStaffPicks(this.checked)"><span class="staff-switch-track"></span></label>` })}
+      ${panel('Available', `<div class="pb" style="padding-bottom:0">${sel(NAT_ROLE_OPTS, ui.natGroup === 'BAT' ? 'ALL' : ui.natGroup || 'ALL', "ui.natGroup=this.value;render()")}</div><div class="rows">${pool.map(p => playerRow(p, { team: true, fmt, sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps`, end: `${statusChip(p)}${pill(overall(p, fmt))}<button class="btn sm" ${n >= w.size ? 'disabled' : ''} onclick="event.stopPropagation();natAdd('${p.id}')">Add</button>` })).join('')}</div>`, { flush: true })}</div>
     <div style="height:8px"></div><button class="btn pri block" ${ok ? '' : 'disabled'} onclick="natConfirm()">${ok ? 'Confirm squad' : `Select exactly ${w.size} players`}</button>
     <div class="xs dim" style="margin-top:6px">Called-up players miss state matches.</div>`;
 }
@@ -14905,6 +14973,7 @@ function editPlayerSheet(id) {
     ${sec('Role', `<div class="xs muted" style="margin-bottom:8px">Bowling disciplines are locked to protect career records. Role, bowling type and style options remain compatible.</div><div class="grid ed-g ed-g2">${dd('role', 'Role', editorRoleOptions(p).map(r => [r, ROLES[r].label]), p.role)}${dd('bowlType', 'Bowling', editorBowlOptions(p,p.role).map(b => [b, BOWL_TYPES[b].label]), p.bowlType)}
       ${dd('team', 'Team', teams, p.teamId || '')}${dd('persona', 'Personality', Object.keys(PERSONAS).map(k => [k, PERSONAS[k].label]), ensurePersona(p))}</div>
       <div class="ed-g">${dd('style', 'Style', [['', 'None'], ...editorStyleOptions(p.role,p.bowlType).map(k => [k, STYLES[k].label])], p.style || '')}</div>`)}
+    ${sec('Batting preference', `<div class="grid ed-g ed-g2">${FMT_LIST.map(f=>dd('batpref_'+f,compName(f),[['AUTO','Auto ('+BAT_PREF_LABELS[battingPreference({...p,batPref:null},f)]+')'],...Object.entries(BAT_PREF_LABELS)],p.batPref?.[f]||'AUTO')).join('')}</div>`, 'Independent of wicketkeeping and bowling duties. Auto preferences are modelled, not historical records.')}
     ${sec('Format fit', `<div class="grid ed-g ed-g3">${FMT_LIST.map(step).join('')}</div>`, 'Raises or lowers his rating in each format, from −12 to +12.')}
     ${sec('Skills', skills)}
     ${sec('Status', `<div class="grid ed-g ed-g2">${num('pot', 'Potential', p.pot, 15, 99)}${num('form', 'Form', p.form, 0, 100)}${num('fitness', 'Fitness', p.fitness, 0, 100)}${num('morale', 'Morale', p.morale || 65, 0, 100)}</div>
@@ -15124,10 +15193,9 @@ function legacyRecordNote(row, set) {
 }
 // Legacy > Records: real all-time tables with this save's players ranked among them, or this save's own book.
 function renderLegacyRecords() {
-  const mode = ui.rrMode || 'all';
-  const top = seg([['all','All-time'],['save','This save'],['ground','Grounds'],['miles','Milestones']], mode, '(v=>{ui.rrMode=v;render();})');
+  const mode = ['all','save','miles'].includes(ui.rrMode)?ui.rrMode:'all';
+  const top = seg([['all','All-time'],['save','This save'],['miles','Milestones']], mode, '(v=>{ui.rrMode=v;render();})');
   if (mode === 'save') return `${top}<div style="height:8px"></div>${renderRecords()}`;
-  if (mode === 'ground') return `${top}<div style="height:8px"></div>${groundRecordsHtml()}`;
   if (mode === 'miles') return `${top}<div style="height:8px"></div>${renderMilestones()}`;
   const set = ui.rrSet || 'TEST', aus = set !== 'SHIELD' && ui.rrScope === 'aus';
   const tabs = REAL_RECORDS[set][aus ? 'aus' : 'world'];
