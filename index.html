@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.168 Build 245', title: 'Elite Player Performance Differentiation', engine: 'C3.1M Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.169 Build 246', title: 'White-Ball Captaincy and Coaching Intelligence', engine: 'C3.1N Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -3058,7 +3058,7 @@ function whiteBallEdge(M, inn, batter, bowler, context) {
 function ballContext(M, inn, batter, bowler, sc) {
   const base = ENGINE_EXPERIMENT_C3 ? ballContextC3(M, inn, batter, bowler, sc) : ballContextC23(M, inn, batter, bowler, sc);
   const styled = generationalBallEdge(M, inn, batter, bowler, sc, base);
-  let out=whiteBallEdge(M, inn, batter, bowler, styled);
+  let out=whiteBallFinishing(M,inn,batter,bowler,sc,whiteBallEdge(M, inn, batter, bowler, styled));
   // Only established FC batters consciously playing for time receive a modest
   // additional survival benefit. No score floors or automatic outcomes.
   if(fcSavingMatch(M,inn)&&tacticsFor(M,inn.bat).bat!=='aggressive'&&sc.b>=12){
@@ -3081,44 +3081,102 @@ function sampleRuns(w) {
   return 0;
 }
 
+// B246: tactical intelligence uses the actual selected captain, coach and GM philosophy.
+// No permanent skill changes, no extra RNG, no new career fields.
+function whiteBallLeadership(M, team) {
+  const c=P(M.captain?.[team]), h=staffIn(team,'head');
+  const games=c?FMT_LIST.reduce((n,f)=>n+(Number(c.stats?.career?.[f]?.m)||0)+(Number(c.stats?.intl?.[f]?.m)||0),0):0;
+  const persona=c?.persona;
+  const experience=clamp(Math.log2(1+games)/8,0,1);
+  const captain=clamp(.40+.22*experience+.12*clamp(((c?.sk?.temp||60)-40)/60,0,1)+(persona==='leader'?.12:persona==='professional'?.06:persona==='volatile'?-.08:0),.32,.90);
+  const gm=isUserTeam(team)?(PHILOSOPHY[(game.philosophy||{})[M.fmt]||'balanced']||PHILOSOPHY.balanced).lean:0;
+  const lean=clamp(gm+(STYLE_LEAN[h?.style||'balanced']||0)+(persona==='volatile'?.08:persona==='professional'?-.04:0),-.8,.8);
+  const q=h?clamp(.45+(h.rating-STAFF_SHIFT)/180,.5,.95)*(isUserTeam(team)&&(game.coachRel??60)<35?.8:1):coachQuality(team);
+  return {quality:clamp(.55*q+.45*captain,.4,.95),lean};
+}
+function whiteBallManual(M,team){return M.override?.[team]?.inn===M.innings.length;}
+function whiteBallFinishing(M,inn,batter,bowler,sc,ctx){
+  if(!whiteBallMatch(M)||!inn.target)return ctx;
+  const left=mOvers(M)*6-inn.balls, need=inn.target-inn.runs;
+  if(left<=0||left>18||need<=0)return ctx;
+  const bat=whiteBallLeadership(M,inn.bat), bowl=whiteBallLeadership(M,inn.bowl);
+  const skill=clamp((.45*(batter.sk.rot||60)+.35*(batter.sk.tech||60)+.20*(batter.sk.temp||60)-35)/65,0,1);
+  const settled=clamp(sc.b/(M.fmt==='OD'?35:18),0,1);
+  const execution=clamp(.35+.40*skill+.15*settled+.10*bat.quality,.35,1);
+  const urgency=clamp((19-left)/12,.25,1);
+  const w=ctx.weights.slice();
+  const manualBat=whiteBallManual(M,inn.bat),manualBowl=whiteBallManual(M,inn.bowl);
+  const intent=manualBat?TACTICS.bat[tacticsFor(M,inn.bat).bat].intent:bat.lean;
+  const q=execution*urgency*clamp(1+.12*intent,.85,1.15);
+  // A small target calls for rotation, not a speculative boundary. Dots and wickets remain possible.
+  if(need<=3 && need<=left){
+    const pressure=left<=6?1:.65;
+    const contain=manualBowl?0:clamp(.10+.14*bowl.quality-.05*bowl.lean,0,.25);
+    w[0]*=1-.48*q*pressure; w[1]*=1+1.15*q*pressure*(1-contain);
+    w[2]*=1+.32*q; w[4]*=1-.22*q; w[5]*=1-.40*q;
+  }else if(need<=left){
+    w[0]*=1-.23*q;w[1]*=1+.38*q;w[2]*=1+.28*q;
+  }else if(need/left>=1.5){
+    w[0]*=1-.18*q;w[4]*=1+.24*q;w[5]*=1+.38*q;
+    // A quality defending captain protects boundaries when the rate demands them.
+    if(!manualBowl){w[4]*=1-.09*bowl.quality;w[5]*=1-.11*bowl.quality;}
+  }
+  // Last delivery: attempt to score even if a single is insufficient; no guaranteed result.
+  if(left===1){w[0]*=.72; if(need===1)w[1]*=1.28;else if(need<=3)w[2]*=1.25;else {w[4]*=1.18;w[5]*=1.25;}}
+  return {...ctx,weights:w};
+}
 function chooseBowler(M, inn) {
   if (M.fmt === 'FC') return chooseBowlerFC(M, inn);
-  const F = FORMATS[M.fmt], fmt = M.fmt;
-  const ids = M.xi[inn.bowl];
-  const tac = TACTICS.bowl[tacticsFor(M, inn.bowl).bowl];
-  const ph = phaseOf(fmt, inn.overNo, mOvers(M));
-  const quota = mQuota(M);
-  const keeper = M.keeper[inn.bowl];
-  const prev2 = inn.overBowlers[inn.overNo - 2];
-  let best = null, bestS = -1e9;
-  for (const id of ids) {
-    if (id === inn.lastBowler || id === keeper) continue;
-    const p = P(id);
-    const fig = inn.bw[id];
-    const bowled = fig ? Math.floor(fig.balls / 6) : 0;
-    if (quota && bowled >= quota) continue;
-    let s = bowlerEffective(M, inn, p);
-    if (!canBowl(p)) s -= 25;
-    const spell = prev2 === id ? (inn.spell[id] || 0) : 0;
-    const lim = isSpin(p) ? (fmt === 'FC' ? 12 : 5) : (fmt === 'FC' ? 7 : 4);
-    {
-      const rem = quota - bowled;
-      const top = M.bowlRank[inn.bowl].includes(id);
-      if (ph === 'pp' && isPace(p)) s += 3;
-      if (ph === 'middle' && isSpin(p)) s += 4;
-      if (ph === 'death' && isPace(p)) s += 4;
-      if (ph === 'death' && canBowl(p)) s += ((p.sk.death || 50) - 60 - RATING_SHIFT) * 0.15;
-      if (ph === 'pp' && (styleOf(p) || {}).newBall) s += 2;
-      if (ph === 'middle' && top) s -= 3;
-      s += rem * 0.9;
-      if (ph === 'death' && top) s += 3;
+  const fmt=M.fmt, ids=M.xi[inn.bowl], quota=mQuota(M), total=mOvers(M);
+  const tac=TACTICS.bowl[tacticsFor(M,inn.bowl).bowl];
+  const ph=phaseOf(fmt,inn.overNo,total), keeper=M.keeper[inn.bowl];
+  const lead=whiteBallLeadership(M,inn.bowl), remaining=total-inn.overNo;
+  const manual=whiteBallManual(M,inn.bowl);
+  const used=id=>Math.floor((inn.bw[id]?.balls||0)/6);
+  const rem=id=>Math.max(0,quota-used(id));
+  const eligible=ids.filter(id=>id!==keeper&&id!==inn.lastBowler&&rem(id)>0&&P(id));
+  const specialists=ids.filter(id=>id!==keeper&&P(id)&&canBowl(P(id))&&!isPartTimer(P(id)));
+  const deathScore=id=>{const p=P(id);return .60*matchBowlSkill(p,fmt)+.25*(p.sk.death||50)+.10*(p.sk.acc||60)+.05*(p.sk.vari||60)-Math.max(0,80-p.fitness)*.25;};
+  const closers=specialists.slice().sort((a,b)=>deathScore(b)-deathScore(a)||String(a).localeCompare(String(b))).slice(0,2);
+  const reserve=Math.min(quota,fmt==='OD'?Math.max(2,Math.round(total*.06+lead.quality*.7-lead.lean*.5)):Math.max(1,Math.round(total*.08+lead.quality*.5-lead.lean*.35)));
+  const reserveWindow=Math.min(total,2*reserve);
+  // Protect the two closing options where alternatives can cover the intervening overs.
+  // In the final window prefer the appropriate alternate, so the best closer is eligible for the last over.
+  const preferred=closers.length===2?closers[(remaining-1)%2]:closers[0];
+  const otherCapacity=eligible.filter(id=>!closers.includes(id)).reduce((n,id)=>n+rem(id),0);
+  const unreserved=eligible.filter(id=>!closers.includes(id)||rem(id)>reserve);
+  const planned=remaining>reserveWindow&&unreserved.length?unreserved:eligible;
+  const availableSpecialist=eligible.some(id=>specialists.includes(id));
+  let best=null,bestS=-Infinity;
+  for(const id of planned){
+    const p=P(id), fig=inn.bw[id], r=rem(id), part=!specialists.includes(id);
+    let score=bowlerEffective(M,inn,p);
+    if(!canBowl(p))score-=25;
+    if(part)score-=ph==='death'&&availableSpecialist?28:8;
+    if(ph==='pp'&&isPace(p))score+=3;
+    if(ph==='middle'&&isSpin(p))score+=4;
+    if(ph==='pp'&&(styleOf(p)||{}).newBall)score+=2;
+    if(ph==='death')score+=((p.sk.death||50)-66)*.25+(isPace(p)?2:0);
+    score+=r*.9;
+    if(fig&&fig.balls>=12)score+=clamp((fig.w||0)*1.2-(fig.r/fig.balls*6-FORMATS[fmt].baseRR)*.65,-5,5);
+    if(isPace(p))score+=tac.pace;if(isSpin(p))score+=tac.spin;
+    if(remaining>reserveWindow&&closers.includes(id)&&r<=reserve&&otherCapacity>0){
+      const cover=otherCapacity>=remaining-reserveWindow;
+      score-=(cover?45:18)*(manual?.8:1);
     }
-    if (isPace(p)) s += tac.pace; if (isSpin(p)) s += tac.spin;
-    s += rand() * 3;
-    if (s > bestS) { bestS = s; best = id; }
+    if(remaining<=reserveWindow&&closers.includes(id)){
+      score+=8+lead.quality*5;
+      if(id===preferred)score+=remaining<=2?60:26;
+      else if(remaining===2&&rem(preferred)===0)score-=12;
+    }
+    if(remaining===1&&availableSpecialist&&part)score-=100;
+    // A single remaining wicket can justify spending a closing option early, but not abandoning the reserve.
+    if(inn.wkts>=8&&remaining>reserveWindow&&closers.includes(id)&&r>reserve)score+=3+lead.lean*2;
+    score+=rand()*3;
+    if(score>bestS){bestS=score;best=id;}
   }
-  if (!best) best = ids.filter(id => id !== inn.lastBowler && id !== keeper).sort((a, b) => bowlRating(P(b), fmt) - bowlRating(P(a), fmt))[0] || ids.find(id => id !== inn.lastBowler);
-  return best;
+  // Preserve legacy emergency fallback only for a malformed XI with no legal candidate.
+  return best||ids.filter(id=>id!==inn.lastBowler&&id!==keeper).sort((a,b)=>bowlRating(P(b),fmt)-bowlRating(P(a),fmt))[0]||ids.find(id=>id!==inn.lastBowler);
 }
 
 function shouldDeclare(M, inn) {
