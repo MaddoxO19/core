@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.172 Build 249', title: 'Neutral Venue Integrity and Ground Navigation', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.173 Build 250', title: 'National Squad Organisation and Selection Balance', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -4488,7 +4488,7 @@ function nationalRole(p){return ['OPEN','TOP','MID'].includes(p.role)?p.role:gro
 function nationalBalance(players,fmt='FC'){const c={OPEN:0,TOP:0,MID:0,WK:0,AR:0,PACE:0,SPIN:0};players.forEach(p=>{const duty=nationalRole(p),bat=battingCoverage(p,fmt);if(['WK','AR','PACE','SPIN'].includes(duty))c[duty]++;if(['OPEN','TOP','MID'].includes(bat))c[bat]++;});return c;}
 function nationalRoleMatches(p,k,fmt){return ['OPEN','TOP','MID'].includes(k)?battingCoverage(p,fmt)===k:nationalRole(p)===k;}
 function nationalSelectionTargets(fmt){return fmt==='FC'?{OPEN:3,TOP:1,MID:3,WK:2,AR:1,PACE:4,SPIN:1}:fmt==='OD'?{OPEN:2,TOP:2,MID:3,WK:2,AR:2,PACE:3,SPIN:1}:{OPEN:2,TOP:2,MID:2,WK:2,AR:3,PACE:3,SPIN:1};}
-function nationalBalanceWarnings(players,fmt){const c=nationalBalance(players,fmt),warnings=[];if(c.OPEN<2)warnings.push(`Only ${c.OPEN} specialist opener${c.OPEN===1?'':'s'} selected; staff recommend at least two.`);if(!players.some(p=>p.sk.keep>=45))warnings.push('No qualified wicketkeeper selected.');else if(c.WK<2)warnings.push('Consider a reserve wicketkeeper.');if(c.PACE<3)warnings.push('Consider at least three pace bowlers.');if(!c.SPIN)warnings.push('No specialist spinner selected.');if(players.filter(p=>canBowl(p)&&bowlRating(p,fmt)>=BOWL_OPTION).length<5)warnings.push('Fewer than five credible bowling options.');return warnings;}
+function nationalBalanceWarnings(players,fmt){const c=nationalBalance(players,fmt),warnings=[];if(c.WK>2)warnings.push(`${c.WK} wicketkeepers selected; two usually provide sufficient coverage.`);if(c.OPEN<2)warnings.push(`Only ${c.OPEN} specialist opener${c.OPEN===1?'':'s'} selected; staff recommend at least two.`);if(!players.some(p=>p.sk.keep>=45))warnings.push('No qualified wicketkeeper selected.');else if(c.WK<2)warnings.push('Consider a reserve wicketkeeper.');if(c.PACE<3)warnings.push('Consider at least three pace bowlers.');if(!c.SPIN)warnings.push('No specialist spinner selected.');if(players.filter(p=>canBowl(p)&&bowlRating(p,fmt)>=BOWL_OPTION).length<5)warnings.push('Fewer than five credible bowling options.');return warnings;}
 function recommendSquad(w) {
   const pool = nationEligible().filter(p=>!p.injury),fmt=w.fmt;
   const chosen=[],targets=nationalSelectionTargets(fmt);
@@ -4496,7 +4496,11 @@ function recommendSquad(w) {
   const lean=(STYLE_LEAN[h?.style]||0)+(game.nation?.gm?(PHILOSOPHY[game.philosophy?.[fmt]||'balanced']?.lean||0):0);
   const sc=p=>overall(p,fmt)+formMod(p)*1.3+(p.caps?.[fmt]>0?1.5:0)+lean*(p.style==='aggressor'||p.style==='finisher'?3:p.style==='anchor'?-3:0);
   const score=p=>nationalRole(p)==='WK'?keeperScore(p,fmt)+formMod(p):['PACE','SPIN'].includes(nationalRole(p))?bowlRating(p,fmt)+formMod(p)*1.3:group(p)==='BAT'?batRating(p,fmt)+formMod(p)*1.3+lean*(p.style==='aggressor'?3:p.style==='anchor'?-3:0):sc(p);
-  const take=(n,filter)=>pool.filter(p=>!chosen.includes(p)&&filter(p)).sort((a,b)=>score(b)-score(a)).slice(0,Math.max(0,Math.min(n,w.size-chosen.length))).forEach(p=>chosen.push(p));
+  const take=(n,filter,allowExtraKeeper=false)=>{
+    const candidates=pool.filter(p=>!chosen.includes(p)&&filter(p)).sort((a,b)=>score(b)-score(a));
+    let left=Math.max(0,Math.min(n,w.size-chosen.length));
+    for(const p of candidates){if(!left)break;if(!allowExtraKeeper&&nationalRole(p)==='WK'&&chosen.filter(x=>nationalRole(x)==='WK').length>=targets.WK)continue;chosen.push(p);left--;}
+  };
   // Essential coverage first; the remaining places follow format and coach preferences.
   take(1,p=>p.sk.keep>=45&&nationalRole(p)==='WK');if(!chosen.length)take(1,p=>p.sk.keep>=45);
   take(3,p=>nationalRole(p)==='PACE');take(1,p=>nationalRole(p)==='SPIN');
@@ -4508,7 +4512,7 @@ function recommendSquad(w) {
   take(battingTarget-chosen.filter(p=>group(p)==='BAT'||(['WK','AR'].includes(group(p))&&['OPEN','TOP','MID'].includes(battingCoverage(p,fmt)))).length,p=>group(p)==='BAT');
   // Dual coverage frees places: prefer extra genuine batting or bowling depth, not surplus keepers.
   take(w.size-chosen.length,p=>nationalRole(p)!=='WK');
-  take(w.size-chosen.length,p=>true);
+  take(w.size-chosen.length,p=>true,true);
   return chosen.map(p=>p.id);
 }
 function nationEligible() { return Object.values(game.players).filter(p => !p.retired && p.teamId && !p.teamId.startsWith('X_') && p.nat === 'AUS'); }
@@ -11716,11 +11720,11 @@ function renderPlayerList(toggle) {
   if (ui.squadSort === 'ovr') {
     const score = p => sortFmt === 'BEST' ? peakOvr(p) : overall(p, sortFmt);
     sq = sq.slice().sort((a,b) => score(b) - score(a) || pname(a).localeCompare(pname(b)));
-  } else sq = sortPlayers(sq, ui.squadSort, sortFmt === 'BEST' ? 'FC' : sortFmt);
+  } else if(ui.squadSort==='position') sq=positionSorted(sq,sortFmt==='BEST'?'FC':sortFmt); else sq = sortPlayers(sq, ui.squadSort, sortFmt === 'BEST' ? 'FC' : sortFmt);
   const ratingHead = `<div class="squad-rating-head"><span>Player</span><span>Shield</span><span>One-Day</span><span>T20</span></div>`;
   const ratingCells = p => FMT_LIST.map(f => `<span class="squad-rating-number ${overall(p,f)>=90?'elite':''}" title="${compName(f)} ${overall(p,f)}">${overall(p,f)}</span>`).join('');
-  const tools = `<div class="squad-filters">${toggle||''}${sel([['BEST','Best format'],['FC','Shield'],['OD','One-Day'],['T20','T20']],sortFmt,"ui.squadRatingSort=this.value;render()")}${sel(GROUP_OPTS,ui.squadGroup,"ui.squadGroup=this.value;render()")}${sel([['ovr','Rating'],['form','Form'],['fit','Fitness'],['age','Age'],['pot','Potential'],['role','Role'],['sal','Salary']],ui.squadSort,"ui.squadSort=this.value;render()")}</div>`;
-  const rows = sq.map(p => `<div class="squad-rating-row tap" onclick="showPlayer('${p.id}')"><div class="squad-rating-player"><div class="main-t">${esc(pname(p))}${p.id===game.captain?' <span class="dim xs">(c)</span>':''}</div><div class="sub-t">${ROLES[p.role].short} · ${p.age}${p.natDuty?' · National duty':''}${p.injury?' · Injured':''}</div></div>${ratingCells(p)}</div>`).join('');
+  const tools = `<div class="squad-filters">${toggle||''}${sel([['BEST','Best format'],['FC','Shield'],['OD','One-Day'],['T20','T20']],sortFmt,"ui.squadRatingSort=this.value;render()")}${sel(GROUP_OPTS,ui.squadGroup,"ui.squadGroup=this.value;render()")}${sel([['ovr','Rating'],['form','Form'],['fit','Fitness'],['age','Age'],['pot','Potential'],['role','Role'],['position','Position'],['sal','Salary']],ui.squadSort,"ui.squadSort=this.value;render()")}</div>`;
+  const rows = sq.map(p => `<div class="squad-rating-row tap" onclick="showPlayer('${p.id}')"><div class="squad-rating-player"><div class="main-t">${esc(pname(p))}${p.id===game.captain?' <span class="dim xs">(c)</span>':''}</div><div class="sub-t">${ROLES[p.role].short}${ui.squadSort==='position'?' · '+BAT_PREF_LABELS[battingPreference(p,sortFmt==='BEST'?'FC':sortFmt)]:''} · ${p.age}${p.natDuty?' · National duty':''}${p.injury?' · Injured':''}</div></div>${ratingCells(p)}</div>`).join('');
   const count90 = FMT_LIST.map(f=>sq.filter(p=>overall(p,f)>=90).length);
   return `${tools}<div style="height:8px"></div>${panel(`Squad ratings · ${sq.length}`,`${ratingHead}<div class="squad-ratings-table">${rows}</div>`,{flush:true})}<div class="xs dim" style="margin-top:8px">90+ ratings: Shield ${count90[0]} · One-Day ${count90[1]} · T20 ${count90[2]}. Gold indicates 90+. Tap a player for their profile.</div><div class="xs dim role-legend" style="margin-top:6px">${Object.values(ROLES).map(r => `<b>${r.short}</b> ${esc(r.label)}`).join(' · ')}</div>`;
 }
@@ -14625,6 +14629,17 @@ function predictNextBat(M) {
   return null;
 }
 // §24b NATIONAL SELECTION + STAFF ----------------------------------------------------------
+// B250: read-only selection presentation, shared format-specific batting order sorting.
+const NAT_POSITION_GROUPS=['OPEN','TOP','MID','LOW','TAIL'];
+function positionSorted(players,fmt){return players.slice().sort((a,b)=>NAT_POSITION_GROUPS.indexOf(battingPreference(a,fmt))-NAT_POSITION_GROUPS.indexOf(battingPreference(b,fmt))||overall(b,fmt)-overall(a,fmt)||pname(a).localeCompare(pname(b)));}
+function nationalListHeading(label){return `<div class="xs b muted" style="padding:10px 12px;background:var(--panel2,#1b222d);border-bottom:1px solid var(--line,#293542)">${esc(label)}</div>`;}
+function nationalPreviewRows(picked,fmt,row){
+  const eligible=picked.filter(p=>!p.injury&&!p.retired);
+  const ids=eligible.length>=11?autoXI('AUS',fmt,eligible).order:battingOrder(eligible,fmt).map(p=>p.id);
+  const xi=ids.map(id=>eligible.find(p=>p.id===id)).filter(Boolean);
+  const reserves=positionSorted(picked.filter(p=>!ids.includes(p.id)),fmt);
+  return nationalListHeading(`Preferred playing XI · ${xi.length}/11`)+xi.map((p,i)=>row(p,i+1)).join('')+nationalListHeading(`Squad reserves · ${reserves.length}`)+reserves.map(p=>row(p)).join('');
+}
 function renderNatSel() {
   const w = game.season.windows.find(x => x.selecting) || game.season.windows.find(x => !x.squad.length);
   if (!w || !game.nation.gm) { ui.page = 'office'; ui.officeTab = 'national'; return renderOffice(); }
@@ -14633,13 +14648,17 @@ function renderNatSel() {
   const fmt = w.fmt;
   const picked = w.pick.map(P).filter(Boolean);
   if(ui.natGroup==='BAT')ui.natGroup='ALL';
-  const pool = sortPlayers(nationEligible().filter(p => !w.pick.includes(p.id) && (ui.natGroup === 'ALL' || !ui.natGroup || nationalRoleMatches(p,ui.natGroup,fmt) || (ui.natGroup==='BAT'&&group(p)==='BAT'))), 'ovr', fmt).slice(0, 40);
+  const available=nationEligible().filter(p=>!w.pick.includes(p.id)&&(!ui.natGroup||ui.natGroup==='ALL'||nationalRoleMatches(p,ui.natGroup,fmt)));
+  const sort=ui.natSort||'position';
+  const pool=sort==='position'?positionSorted(available,fmt):sortPlayers(available,sort,fmt);
+  const availableRow=p=>playerRow(p,{team:true,fmt,sub:`${ROLES[p.role].short} · ${BAT_PREF_LABELS[battingPreference(p,fmt)]} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps`,end:`${statusChip(p)}${pill(overall(p,fmt))}<button class="btn sm" ${w.pick.length>=w.size?'disabled':''} onclick="event.stopPropagation();natAdd('${p.id}')">Add</button>`});
+  const availableHtml=sort==='position'?NAT_POSITION_GROUPS.map(k=>{const list=pool.filter(p=>battingPreference(p,fmt)===k);return list.length?nationalListHeading(`${BAT_PREF_LABELS[k]} · ${list.length}`)+list.map(availableRow).join(''):'';}).join(''):pool.map(availableRow).join('');
   const n = picked.length, ok = n === w.size;
   const comp=nationalBalance(picked,fmt), warnings=nationalBalanceWarnings(picked,fmt);
   return `${pageTitle('National selection', `${w.label} v ${NATIONS[w.opp]} · from ${dateStr(w.start)}`, `<button class="btn sm ghost" onclick="ui.officeTab='national';go('office')">Back</button>`)}
     <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">${Object.keys(comp).map(g=>`<div class="kpi"><div class="v${g==='OPEN'&&comp[g]<2?' draw':''}">${comp[g]}</div><div class="l">${NAT_ROLE_LABELS[g]}</div></div>`).join('')}</div><div class="xs muted" style="margin-top:6px">Batting coverage includes keepers and all-rounders. Categories overlap; squad places are counted once.</div>${warnings.length?`<div class="panel" style="margin-top:8px"><div class="pb"><div class="b draw">Squad balance</div>${warnings.map(t=>`<div class="s muted" style="margin-top:4px">${esc(t)}</div>`).join('')}<div class="xs dim" style="margin-top:6px">Advisory only. You may confirm any full squad.</div></div></div>`:''}<div style="height:8px"></div>
-    <div class="grid g2">${panel(`Squad · ${n}/${w.size}`, `<div class="rows">${picked.map(p => playerRow(p, { team: true, fmt, sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps${p.teamId === U() ? ' · <span class="draw">your player</span>' : ''}`, end: `${pill(overall(p, fmt))}<button class="btn icon sm ghost" onclick="event.stopPropagation();natDrop('${p.id}')">✕</button>` })).join('')}</div>`, { flush: true, end: `<label class="staff-picks-switch"><span>Staff picks</span><input type="checkbox" role="switch" aria-label="Staff picks" ${w.staffAuto ? 'checked' : ''} onchange="natStaffPicks(this.checked)"><span class="staff-switch-track"></span></label>` })}
-      ${panel('Available', `<div class="pb" style="padding-bottom:0">${sel(NAT_ROLE_OPTS, ui.natGroup === 'BAT' ? 'ALL' : ui.natGroup || 'ALL', "ui.natGroup=this.value;render()")}</div><div class="rows">${pool.map(p => playerRow(p, { team: true, fmt, sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps`, end: `${statusChip(p)}${pill(overall(p, fmt))}<button class="btn sm" ${n >= w.size ? 'disabled' : ''} onclick="event.stopPropagation();natAdd('${p.id}')">Add</button>` })).join('')}</div>`, { flush: true })}</div>
+    <div class="grid g2">${panel(`Squad · ${n}/${w.size}`, `<div class="rows">${nationalPreviewRows(picked,fmt,(p,number) => playerRow(p, { n:number, team: true, fmt, sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps${p.teamId === U() ? ' · <span class="draw">your player</span>' : ''}`, end: `${pill(overall(p, fmt))}<button class="btn icon sm ghost" onclick="event.stopPropagation();natDrop('${p.id}')">✕</button>` }))}</div>`, { flush: true, end: `<label class="staff-picks-switch"><span>Staff picks</span><input type="checkbox" role="switch" aria-label="Staff picks" ${w.staffAuto ? 'checked' : ''} onchange="natStaffPicks(this.checked)"><span class="staff-switch-track"></span></label>` })}
+      ${panel(`Available · ${pool.length}`, `<div class="pb" style="padding-bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px">${sel(NAT_ROLE_OPTS,ui.natGroup||'ALL',"ui.natGroup=this.value;render()")}${sel([['position','Position'],['ovr','Rating'],['form','Form'],['age','Age']],sort,"ui.natSort=this.value;render()")}</div><div class="rows">${availableHtml||'<div class="empty">No eligible players in this group.</div>'}</div>`, {flush:true})}</div>
     <div style="height:8px"></div><button class="btn pri block" ${ok ? '' : 'disabled'} onclick="natConfirm()">${ok ? 'Confirm squad' : `Select exactly ${w.size} players`}</button>
     <div class="xs dim" style="margin-top:6px">Called-up players miss state matches.</div>`;
 }
