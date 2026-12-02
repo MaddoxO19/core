@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.178 Build 255', title: 'Flag Presentation Consistency', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.181 Build 258', title: 'Long-Term Financial Sustainability', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2075,6 +2075,67 @@ function roundRobin(ids) {
 }
 function blankStanding() { return { P:0, W:0, L:0, D:0, T:0, NR:0, Pts:0, rf:0, bf:0, ra:0, ba:0, wl:0, wt:0 }; }
 
+function australiaTourPlan(year){
+ const n=year-2026, mod=(a,b)=>((a%b)+b)%b;
+ const rivals=['IND','SA','NZ','PAK','SL','WI','BAN'];
+ const early=rivals[mod(n*2,7)],late=rivals[mod(n*2+3,7)];
+ const ashes=mod(n,2)===0;
+ const summer=ashes?'ENG':rivals[mod(n*2+5,7)];
+ const summerHome=!ashes||mod(Math.floor(n/2),2)===0;
+ // Most Australian summers are at home; reciprocal Ashes are five Tests.
+ // One secondary series comes home in shorter summers or away Ashes years.
+ const secondaryHome=!summerHome||(!ashes&&australiaTestSeriesLength(summer)<4);
+ const earlyHome=secondaryHome&&mod(Math.floor(n/2),2)===0;
+ const lateHome=secondaryHome&&!earlyHome;
+ const whiteRivals=['NZ','SA','IND','PAK','WI','SL','ENG','BAN','IRE','ZIM','AFG'];
+ const whiteIndex=Math.floor(n/2);
+ const wb=whiteRivals[mod(whiteIndex,whiteRivals.length)];
+ const whiteHome=mod(whiteIndex,2)===0;
+ return {TEST_EARLY:{opp:early,host:earlyHome?'AUS':early,label:'Early-season Test series'},TEST:{opp:summer,host:summerHome?'AUS':summer,label:ashes?'Ashes':summerHome?'Test summer':'Test tour'},TEST_LATE:{opp:late,host:lateHome?'AUS':late,label:'Late-season Test series'},WB:{opp:wb,host:whiteHome?'AUS':wb,label:'White-ball tour'}};
+}
+function australiaTourGrounds(host,fmt,year,windowId){
+ const pool=WORLD_GROUNDS[host]||WORLD_GROUNDS.AUS;
+ const testPools={AUS:[0,1,2,3,4,5],ENG:[0,1,2,3,4,5,6,8],IND:[0,1,2,3,4,5,6,7,9],SA:[0,1,2,3,4,5],NZ:[0,1,2,3,4,5],PAK:[0,1,2,3,4],SL:[2,4],WI:[0,1,2,3,4,5,6],BAN:[0,1,2]};
+ const indices=fmt==='FC'&&testPools[host]?testPools[host]:pool.map((_,i)=>i);
+ const offset=((year-2026+(windowId==='TEST_LATE'?2:windowId==='WB'?3:0))%indices.length+indices.length)%indices.length;
+ return indices.map((_,i)=>`GND_${host}_${indices[(i+offset)%indices.length]}`);
+}
+// B256: prevent opposition teams playing overlapping bilateral fixtures. The
+// simulated T20 World Cup has a protected window; WTC final follows bilateral Tests.
+function scheduleWorldToursAroundAustralia(year,fixtures,tours){
+ const occupied=new Map();
+ const busy=t=>{if(!occupied.has(t))occupied.set(t,new Set());return occupied.get(t);};
+ const days=f=>f.comp==='TEST'?5:1;
+ const reserve=(t,start,end)=>{for(let d=start;d<=end;d++)busy(t).add(d);};
+ for(const f of fixtures.filter(f=>f.stage==='intl'))for(const t of [f.home,f.away])reserve(t,f.day,f.day+days(f)-1);
+ if(isWorldCupYear(year))for(const n of Object.keys(NATION_STRENGTH))reserve('X_'+n,118,156);
+ const lookup=new Map(fixtures.map(f=>[f.id,f]));
+ for(const tour of tours){
+  const fs=tour.fixtures.map(id=>lookup.get(id)),original=fs.map(f=>f.day),a=busy(tour.home),b=busy(tour.away);
+  const free=(d,len)=>{if(d<1||d+len-1>214)return false;for(let i=0;i<len;i++)if(a.has(d+i)||b.has(d+i))return false;return true;};
+  let best=null,bestCost=Infinity;
+  // Search all starting days; retain match order and normal rest intervals.
+  for(let start=1;start<=214;start++){
+   const dates=[];let lastEnd=0;
+   for(let i=0;i<fs.length;i++){
+    let d=i?Math.max(start+original[i]-original[0],lastEnd+1):start;
+    while(d+days(fs[i])-1<=214&&!free(d,days(fs[i])))d++;
+    if(!free(d,days(fs[i])))break;
+    dates.push(d);lastEnd=d+days(fs[i]);
+   }
+   if(dates.length!==fs.length)continue;
+   const cost=dates.reduce((sum,d,i)=>sum+Math.abs(d-original[i]),0)+Math.max(0,dates.at(-1)-dates[0]-(original.at(-1)-original[0]))*2;
+   if(cost<bestCost){bestCost=cost;best=dates;}
+  }
+  if(!best)throw Error('Unable to schedule international tour '+tour.id);
+  fs.forEach((f,i)=>{f.day=best[i];for(const t of [f.home,f.away])reserve(t,f.day,f.day+days(f)-1);});
+  tour.start=best[0];tour.end=best.at(-1)+days(fs.at(-1));
+ }
+}
+function australiaTourLocation(w){
+ const f=(w.fx||[]).map(fixtureById).find(x=>x&&x.home&&x.away);
+ return w.wc||w.wtcFinal?'':(w.host|| (f?teamNat(f.home):'AUS'))==='AUS'?'Home':'Away';
+}
 function buildSeason(year) {
   const ids = TEAM_DEFS.map(t => t.id);
   const fixtures = [];
@@ -2102,23 +2163,11 @@ function buildSeason(year) {
   fixtures.sort((a, b) => a.day - b.day);
   const standings = {};
   COMP_ORDER.forEach(c => { standings[c] = {}; ids.forEach(id => standings[c][id] = blankStanding()); });
-  // Australia's series opponents come from the full members only; associates play the World Cup and world tours.
-  const opps = shuffle(Object.keys(NATION_STRENGTH).filter(n => !['SCO','NED','NEP','USA','CAN','NAM','OMA','UAE'].includes(n)));
-  // Reserve three different established Test opponents, then a separate white-ball
-  // rival. This keeps 3+2..5+3 Tests in the annual calendar without repeating a
-  // Test opponent within the same season.
-  const assigned=[];
-  const nextOpponent=(testOnly)=>{
-    const candidates=(testOnly ? opps.filter(n=>WTC_TEAMS.includes(n)) : opps);
-    const chosen=candidates.find(n=>!assigned.includes(n))||candidates[0];
-    assigned.push(chosen);
-    return chosen;
-  };
-  const windows = CAL.WINDOWS.map(w => Object.assign({}, w, {
-    opp: nextOpponent(w.fmt==='FC'), squad: [], result: null, fx: []
-  }));
+  // B256: rotating bilateral calendar, independent of player or match RNG.
+  const tourPlan=australiaTourPlan(year);
+  const windows=CAL.WINDOWS.map(w=>Object.assign({},w,tourPlan[w.id],{squad:[],result:null,fx:[]}));
   windows.forEach(w => {
-    const venues = shuffle(ids);
+    const venues = australiaTourGrounds(w.host,w.fmt,year,w.id);
     const isTestTour = w.fmt === 'FC';
     const dates = w.id === 'TEST_EARLY' ? [10,18,26]
       : w.id === 'TEST_LATE' ? [175,183,191]
@@ -2137,9 +2186,10 @@ function buildSeason(year) {
       // rather than for the unused remainder of the old five-Test window.
       w.end = Math.min(w.end, plan[plan.length - 1][0] + 5);
     }
-    plan.forEach(([d, c], i) => { const id = year + '-i' + (n++); w.fx.push(id); fixtures.push({ id, comp: c, round: `${COMPS[c].short} ${plan.filter((x, j) => j <= i && x[1] === c).length}`, day: d, home: 'AUS', away: 'X_' + w.opp, venue: venues[i % venues.length], stage: 'intl', win: w.id, result: null }); });
+    plan.forEach(([d, c], i) => { const id = year + '-i' + (n++); w.fx.push(id); fixtures.push({ id, comp: c, round: `${COMPS[c].short} ${plan.filter((x, j) => j <= i && x[1] === c).length}`, day: d, home: w.host==='AUS'?'AUS':'X_'+w.opp, away: w.host==='AUS'?'X_'+w.opp:'AUS', venue: venues[i % venues.length], stage: 'intl', win: w.id, result: null }); });
   });
   const worldTours = addWorldFixtures(year, fixtures, windows, () => n++);
+  scheduleWorldToursAroundAustralia(year,fixtures,worldTours);
   // The championship final is resolved only after the two-season league finishes.
   if (year % 2 === 1) fixtures.push({ id:year+'-wtcf', comp:'TEST', round:'WTC Final', day:215,
     home:null, away:null, venue:chooseWtcGround(year), wtcHostPolicy:249, stage:'wtcfinal', result:null });
@@ -4491,7 +4541,9 @@ function nationalSelectionTargets(fmt){return fmt==='FC'?{OPEN:3,TOP:1,MID:3,WK:
 function nationalBalanceWarnings(players,fmt){const c=nationalBalance(players,fmt),warnings=[];if(c.WK>2)warnings.push(`${c.WK} wicketkeepers selected; two usually provide sufficient coverage.`);if(c.OPEN<2)warnings.push(`Only ${c.OPEN} specialist opener${c.OPEN===1?'':'s'} selected; staff recommend at least two.`);if(!players.some(p=>p.sk.keep>=45))warnings.push('No qualified wicketkeeper selected.');else if(c.WK<2)warnings.push('Consider a reserve wicketkeeper.');if(c.PACE<3)warnings.push('Consider at least three pace bowlers.');if(!c.SPIN)warnings.push('No specialist spinner selected.');if(players.filter(p=>canBowl(p)&&bowlRating(p,fmt)>=BOWL_OPTION).length<5)warnings.push('Fewer than five credible bowling options.');return warnings;}
 function recommendSquad(w) {
   const pool = nationEligible().filter(p=>!p.injury),fmt=w.fmt;
-  const chosen=[],targets=nationalSelectionTargets(fmt);
+  const chosen=[],targets={...nationalSelectionTargets(fmt)};
+  const host=w.host||'AUS';
+  if(fmt==='FC'&&['IND','SL','BAN','PAK'].includes(host)&&targets.PACE>3){targets.PACE--;targets.SPIN++;}
   const h=staffIn('AUS','head');
   const lean=(STYLE_LEAN[h?.style]||0)+(game.nation?.gm?(PHILOSOPHY[game.philosophy?.[fmt]||'balanced']?.lean||0):0);
   const sc=p=>overall(p,fmt)+formMod(p)*1.3+(p.caps?.[fmt]>0?1.5:0)+lean*(p.style==='aggressor'||p.style==='finisher'?3:p.style==='anchor'?-3:0);
@@ -4520,12 +4572,12 @@ function nationEligible() { return Object.values(game.players).filter(p => !p.re
 
 // ---- Personalities + morale ----
 const PERSONAS = {
-  professional: { label:'Professional', desc:'Steady and diligent. Develops faster and rarely sulks.', w:3 },
-  leader:       { label:'Leader',       desc:'Lifts the dressing room, especially as captain.', w:1.4 },
-  ambitious:    { label:'Ambitious',    desc:'Wants to play and win. Unhappy on the bench or in a losing side.', w:2 },
-  loyal:        { label:'Loyal',        desc:'Attached to the club. Takes less to re-sign and stays settled.', w:1.6 },
-  volatile:     { label:'Temperamental',desc:'Big form swings and quick to fall out.', w:1.3 },
-  easygoing:    { label:'Easy-going',   desc:'Not bothered by selection or results.', w:1.7 }
+ professional:{label:'Professional',desc:'Dependable training and conduct; responds well to coaching and promotional duties.',w:30},
+ leader:{label:'Leader',desc:'Natural captaincy and mentoring potential; supports squad cohesion.',w:10},
+ ambitious:{label:'Ambitious',desc:'Motivated by development, selection, success and fair career opportunities.',w:18},
+ loyal:{label:'Loyal',desc:'Values continuity and fair treatment; more receptive to club renewals.',w:15},
+ volatile:{label:'Temperamental',desc:'More sensitive to genuine setbacks; coaching and maturity help manage frustration.',w:5},
+ easygoing:{label:'Easy-going',desc:'Adaptable and cooperative; generally accepts rotation and changing duties.',w:22}
 };
 // Build 181: optional, career-local commissioner preferences; absent in older saves.
 function careerRules() {
@@ -4547,7 +4599,35 @@ function commissionerSetting(key,value) {
   });
   autosave(); openMenu();
 }
-function ensurePersona(p) { if (!p.persona) p.persona = weightedPick(Object.keys(PERSONAS), k => PERSONAS[k].w); if (p.morale == null) p.morale = 68; return p.persona; }
+function ensurePersona(p) {
+ if(!PERSONAS[p.persona]){let r=hash01(`persona257:${game?.meta?.seed||0}:${p.id}`)*100;for(const [k,v] of Object.entries(PERSONAS)){r-=v.w;if(r<0){p.persona=k;break;}}p.persona=p.persona||'easygoing';}
+ if(p.morale==null)p.morale=68;return p.persona;
+}
+function personaMaturity(p){return clamp((p.age-20)/14,0,1);}
+function personaTraining(p){const k=ensurePersona(p);return k==='professional'?1.12:k==='ambitious'?1.07:1;}
+function disciplineRisk(p,mm,leader){
+ if(!p||p.retired||p.injury||p.natDuty||p.morale>=55)return 0;
+ const persona=ensurePersona(p),base={professional:.12,leader:.18,ambitious:.32,loyal:.18,volatile:.65,easygoing:.14}[persona];
+ return clamp(base*(55-p.morale)/35*(1-.35*personaMaturity(p))*(1-clamp((mm-45)/100,0,.5))*(leader?.8:1),0,.8);
+}
+function disciplineStamp(){return game.year*400+game.day;}
+function disciplineCandidate(){
+ if(careerRules().morale==='off')return null;
+ const h=staffIn(U(),'head'),mm=h?.mm||45,cap=P(game.captain),leader=cap&&ensurePersona(cap)==='leader';
+ const eligible=squadOf(U()).filter(p=>disciplineRisk(p,mm,leader)>0&&(p.disciplineDay==null||disciplineStamp()-p.disciplineDay>=150)&&!(game.inbox||[]).some(m=>!m.done&&m.kind==='discipline'&&m.pid===p.id));
+ // Fair chance across eligible players, not always the first volatile player.
+ for(const p of shuffle(eligible)){
+  if(rand()>=disciplineRisk(p,mm,leader))continue;
+  p.disciplineDay=disciplineStamp();
+  if(p.morale>=35||rand()<clamp((mm-40)/80+(leader?.12:0),.15,.8)){
+   p.morale=clamp(p.morale+Math.round(3+(mm-40)/20),5,100);
+   addNews('Locker',`${pname(p)} supported by coaching staff`,'The coach has addressed a minor training concern. No GM decision is required.');
+   return null;
+  }
+  return p;
+ }
+ return null;
+}
 function moodLabel(m) { return m >= 78 ? 'Delighted' : m >= 62 ? 'Content' : m >= 45 ? 'Unsettled' : m >= 30 ? 'Unhappy' : 'Wants out'; }
 function moodClass(m) { return m >= 62 ? 'good' : m >= 45 ? 'warn' : 'bad'; }
 // Build 078: expectations are assessed against eligible matches in the player's
@@ -4615,8 +4695,8 @@ function reviewContractExpectation(p) {
   if (gap < threshold * 0.90 || p.contract.years > 2) { p.contractConcern = false; return; }
   // At most one consideration per ~season, not a weekly punishment. Shorter contracts
   // and volatile/ambitious personalities make a reasonable request more likely.
-  if (p.contractReviewDay != null && game.day - p.contractReviewDay < 120) return;
-  p.contractReviewDay = game.day;
+  if (p.contractReviewDay != null && p.contractReviewYear===game.year && game.day - p.contractReviewDay < 120) return;
+  p.contractReviewDay = game.day; p.contractReviewYear=game.year;
   const chance = { loyal:0.025, professional:0.035, easygoing:0.04, leader:0.07, ambitious:0.16, volatile:0.22 }[per];
   if (rand() < chance * (p.contract.years <= 1 ? 1.5 : 1)) p.contractConcern = true;
 }
@@ -4633,7 +4713,8 @@ function weeklyMorale() {
     const w = recent.filter(f => f.result.winner === t.id).length, l = recent.filter(f => f.result.winner && f.result.winner !== t.id).length;
     const h = staffIn(t.id, 'head'); const mm = h ? (h.mm || 60) : 45;
     const cap = t.id === U() ? P(game.captain) : null;
-    res[t.id] = { form: (w - l), mm, leader: !!(cap && ensurePersona(cap) === 'leader') };
+    const mentors=squadOf(t.id).some(p=>p.age>=27&&ensurePersona(p)==='leader'&&p.morale>=62);
+    res[t.id] = { form: (w - l), mm, leader: !!(cap && ensurePersona(cap) === 'leader'), mentors };
   });
   Object.values(game.players).forEach(p => {
     if (p.retired || !p.teamId || !res[p.teamId]) return;
@@ -4649,9 +4730,11 @@ function weeklyMorale() {
     reviewContractExpectation(p);
     if (contractConcern(p)) d -= (per === 'volatile' ? 1.5 : per === 'ambitious' ? 1 : 0.25)*moraleWeight;
     d += (r.mm - 60 - STAFF_SHIFT) / 20;
-    if (r.leader) d += 1;
+    if (r.leader) d += .65;
+    if(p.age<=24&&r.mentors)d+=.35;
+    if(per==='professional'&&r.mm>=65)d+=.25;
     if (p.promise && game.day > p.promise.until) { if (selectionProgress(p).opportunities >= 4 && selectionProgress(p).fraction < 0.4) { d -= 15; p.letDown = game.day; addNews('Locker', `${pname(p)} feels let down`, 'He was promised more cricket and has not had it.'); } p.promise = null; }
-    if (per === 'volatile') d *= mode==='balanced'?1.12:1.5; if (per === 'professional') d *= 0.7;
+    if(per==='volatile')d*=1+(mode==='balanced'?.18:.35)*(1-.5*personaMaturity(p)); if(per==='professional')d*=.75; if(per==='loyal'&&d<0&&!p.letDown&&!p.contractConcern)d*=.85; if(per==='easygoing'&&d<0)d*=.85;
     d += (67 - p.morale) * 0.09;
     // The head coach looks after everyday mood: unsettled players (45-61) get a weekly lift from his man-management.
     if (p.morale >= 45 && p.morale < 62 && !p.wantsOut && !(p.letDown && game.day - p.letDown >= 0 && game.day - p.letDown < 42)) d += clamp((r.mm - 50) / 14, 0.3, 2.5);
@@ -4790,7 +4873,7 @@ function monthlyDevelopment() {
     const f = DEV_FOCUS[p.focus || 'none'];
     const team = p.teamId;
     const coach = k => ['tech','temp','power','keep','rot'].includes(k) ? staffEff(team, 'bat') : ['bowl','acc','vari','death'].includes(k) ? staffEff(team, 'bowl') : staffEff(team, 'physio');
-    const prof = ensurePersona(p) === 'professional' ? 1.2 : 1;
+    const prof = personaTraining(p);
     const before = peakOvr(p);
     const keys = f.skills.length ? f.skills : [];
     keys.forEach(k => { const gain = ageF * prof * (0.4 + coach(k) / 100) * (0.6 + rand() * 0.8); applyDevelopmentGain(p,k,gain); });
@@ -5056,7 +5139,7 @@ function addWorldFixtures(year, fixtures, windows, nextId) {
   if (isWorldCupYear(year)) {
     const wb = windows.find(w => w.id === 'WB');
     if (wb) {
-      wb.id = 'WC'; wb.label = 'T20 World Cup'; wb.fmt = 'T20'; wb.wc = true; wb.opp = 'IND';
+      wb.id = 'WC'; wb.label = 'T20 World Cup'; wb.fmt = 'T20'; wb.wc = true; wb.opp = 'IND'; delete wb.host;
       for (let i=fixtures.length-1;i>=0;i--) if (fixtures[i].win === 'WB') fixtures.splice(i,1);
       wb.fx = [];
     }
@@ -6355,7 +6438,7 @@ function upgradeCost(k) { return facLevel(k) * 400000; }
 function income(L) { return L.gate + L.sponsor + L.tv + (L.members||0) + L.prize + L.other; }
 function spend(L) { return L.wages + L.staff + L.upkeep + L.upgrades + L.events; }
 function finBook(key, amt) { const f = game.fin; f.ledger[key] = (f.ledger[key]||0) + Math.abs(amt); f.cash += (['gate','sponsor','tv','members','prize','other'].includes(key) ? 1 : -1) * Math.abs(amt); }
-function sponsorRate() { return FIN.sponsorBase * (0.6 + game.gm.rep / 100) * (0.7 + game.fin.fans / 150); }
+function sponsorRate() { const rep=game.gm.rep,fans=game.fin.fans;return FIN.sponsorBase*(.6+Math.min(rep,65)/100+Math.max(0,rep-65)/200)*(.7+Math.min(fans,80)/150+Math.max(0,fans-80)/300); }
 function membershipRate() { return 350000 * (0.5 + game.fin.fans / 100) * (1 + 0.15 * (facLevel('stadium') - 1)); }
 function payMonth() {
   const f = game.fin; if (!f || f.ledger.months >= 6) return;
@@ -6400,8 +6483,14 @@ function renderClubInvestments(){
 }
 function facilityPolicy(k,policy){if(!FAC_POLICIES[policy]||!game.fin||!Object.hasOwn(FACILITIES,k))return;game.fin.facPolicy=game.fin.facPolicy||{};game.fin.facPolicy[k]=policy;autosave();render();}
 function facilityCondition(k){const f=game.fin;return Math.round((f.facCondition||{})[k]??100)}
+function facilityAnnualCost(k){const lvl=facLevel(k),pol=FAC_POLICIES[(game.fin.facPolicy||{})[k]]||FAC_POLICIES.standard;return Math.round((lvl*FIN.upkeep+20000*(lvl-1)**2)*pol.factor);}
 function facilitySeasonUpkeep(){const f=game.fin;f.facCondition=f.facCondition||{};let cost=0;
- Object.keys(FACILITIES).forEach(k=>{let lvl=f.fac[k],pol=FAC_POLICIES[(f.facPolicy||{})[k]]||FAC_POLICIES.standard;cost+=lvl*FIN.upkeep*pol.factor;f.facCondition[k]=clamp(facilityCondition(k)+pol.delta,40,100);});return Math.round(cost);}
+ Object.keys(FACILITIES).forEach(k=>{const lvl=f.fac[k],pol=FAC_POLICIES[(f.facPolicy||{})[k]]||FAC_POLICIES.standard;cost+=facilityAnnualCost(k);f.facCondition[k]=clamp(facilityCondition(k)+pol.delta-(lvl>=4?4:0),40,100);});return Math.round(cost);}
+function refurbishmentCost(k){return Math.round((100-facilityCondition(k))*facLevel(k)*5000);}
+function refurbishFacility(k){const f=game.fin;if(!f||!Object.hasOwn(FACILITIES,k)||facLevel(k)<4||facilityCondition(k)>=95)return {ok:false,reason:'Refurbishment is not required.'};const cost=refurbishmentCost(k);if(f.cash-cost<CLUB_OPERATING_RESERVE)return {ok:false,reason:'Keep the protected operating reserve.'};finBook('upgrades',cost);f.facCondition=f.facCondition||{};f.facCondition[k]=100;logTx(`Refurbished ${FACILITIES[k].label.toLowerCase()} (${money(cost)}).`);return {ok:true};}
+function confirmRefurbishment(k){confirmSheet('Facility refurbishment',`Restore ${FACILITIES[k].label.toLowerCase()} to full condition for ${money(refurbishmentCost(k))}?`,'Refurbish',`const r=refurbishFacility('${k}');flash(r.ok?'Facility refurbished.':r.reason);autosave();render()`);}
+function facilityBenefit(k){return clamp(facilityCondition(k)/100,.4,1);}
+
 function settleSeasonFinances() {
   const f = game.fin; if (!f) return;
   while (f.ledger.months < 6) payMonth();
@@ -6411,7 +6500,8 @@ function settleSeasonFinances() {
 }
 // Build 230: preserve the original 12k demand baseline and level progression,
 // but use the actual registered venue as the attendance ceiling, not extra seats.
-function stadiumDemandMultiplier(level){return 1+(clamp(Number(level)||1,1,5)-1)*0.5;}
+function stadiumDemandMultiplier(level){return 1+(clamp(Number(level)||1,1,5)-1)*0.40;}
+function gateRetention(level){return 1-.0375*(clamp(Number(level)||1,1,5)-1);}
 function stadiumAttendanceCapacity(venue){
  const cap=Number(venueMeta(venue).capacity);
  return Number.isFinite(cap)&&cap>0?Math.floor(cap):12000;
@@ -6434,8 +6524,9 @@ function gateTakings(M) {
   const big = M.stage !== 'league' ? 1.5 : 1;
   const community = investmentActive('community') ? 1.12 : 1;
   const hospitality = investmentActive('hospitality') ? 1.15 : 1;
-  const crowd = stadiumExpectedCrowd(cap,facLevel('stadium'),base * TICKET[f.ticket].demand * (0.5 + f.fans / 100) * opp * rain * big * community);
-  const take = Math.round(crowd * price * days * hospitality);
+  const crowd = stadiumExpectedCrowd(cap,1+(facLevel('stadium')-1)*facilityBenefit('stadium'),base * TICKET[f.ticket].demand * (0.5 + f.fans / 100) * opp * rain * big * community);
+  // Net receipts: increasing matchday service/venue share at higher infrastructure levels.
+  const take = Math.round(crowd * price * days * hospitality * gateRetention(facLevel('stadium')));
   finBook('gate', take);
   M.crowd = crowd; // daily attendance, including FC; older scorecards keep their original historical values
   M.crowdDays = days;
@@ -6529,10 +6620,11 @@ function upgradeFacility(k) {
 // Each event builder returns null if it does not fit the current state.
 const EVENTS = {
   sponsor() {
-    const amt = randInt(12, 30) * 10000, cap = P(game.captain);
+    const cap = P(game.captain), persona=cap?ensurePersona(cap):'easygoing';
+    const amt = Math.round(randInt(12,30)*10000*(persona==='professional'||persona==='leader'?1.04:1));
     const brand = pick(['Southern Cross Energy', 'Harbourline Insurance', 'Outback Motors', 'Coastal Bank', 'Summit Telecom', 'Redgum Brewing']);
     return { title: `${brand} offer a sponsorship`, body: `${brand} will pay ${money(amt)} for a sleeve deal. They want ${cap ? cap.last : 'your captain'} at three promotional events during the season.`,
-      choices: [['Accept the deal', { cash: amt, morale: cap ? { id: cap.id, v: -4 } : null, fans: 0 }], ['Decline', {}]] };
+      choices: [['Accept the deal', { cash: amt, morale: cap ? { id: cap.id, v: ['professional','leader','easygoing'].includes(persona)?-1:persona==='volatile'?-5:-3 } : null, fans: 0 }], ['Decline', {}]] };
   },
   rest() {
     const p = squadOf(U()).filter(x => isPace(x) && !x.injury && !x.natDuty && x.fitness < 82).sort((a, b) => a.fitness - b.fitness)[0];
@@ -6541,9 +6633,9 @@ const EVENTS = {
       choices: [['Rest him', { rest: p.id, morale: { id: p.id, v: 5 } }], ['He plays', { morale: { id: p.id, v: -6 }, fitness: { id: p.id, v: -5 } }]] };
   },
   discipline() {
-    const p = careerRules().morale==='off' ? null : squadOf(U()).filter(x => ensurePersona(x) === 'volatile' || x.morale < 50)[0];
+    const p = disciplineCandidate();
     if (!p) return null;
-    return { title: `${pname(p)} late for training again`, body: 'The coaching staff want to know how you will handle it. The rest of the squad is watching.', pid: p.id,
+    return { title: `${pname(p)}: training conduct concern`, body: 'The player is seriously unsettled and the coaching staff need a GM decision on how to address his conduct.', pid: p.id,
       choices: [['Fine him', { morale: { id: p.id, v: -8 }, team: 1 }], ['Quiet word', { morale: { id: p.id, v: 2 } }], ['Let it go', { team: -1 }]] };
   },
   media() {
@@ -6571,7 +6663,7 @@ const EVENTS = {
   }
 };
 // Limits: board and government asks come once a season at most, and no event type repeats within 60 days.
-const EVENT_PER_SEASON = { grant: 1, community: 1, sponsor: 2 };
+const EVENT_PER_SEASON = { grant: 1, community: 1, sponsor: 2, discipline: 2 };
 const EVENT_COOLDOWN = 60;
 function eventAllowed(k) {
   const log = game.evLog = game.evLog || {};
@@ -6654,7 +6746,7 @@ function negotiationSuspension(p) {
 function contractNegotiationDemand(p,mode) {
   const b=p.negBreakdown;
   const ag=agentOf(p),per=ensurePersona(p),own=p.teamId===U();
-  let ask=askingSalary(p)*AGENT_STYLES[ag.style].mult*(per==='ambitious'?1.08:1)*(per==='loyal'&&own?0.9:1)*(own&&p.morale<45?1.12:1)*(1-(game.gm.rep-40)/500);
+  let ask=askingSalary(p)*AGENT_STYLES[ag.style].mult*(per==='ambitious'?(own&&p.morale>=70&&selectionProgress(p).fraction>=.5?1.03:1.08):1)*(per==='loyal'&&own?0.9:1)*(own&&p.morale<45?1.12:1)*(1-(game.gm.rep-40)/500);
   if(mode==='resign'&&game.offseason){const e=game.offseason.expiring?.find(x=>x.id===p.id);if(e)ask=Math.max(ask,e.ask*0.95);}
   const penalty=b?.count?1+Math.min(0.20,b.count*0.04):1;
   return Math.max(MIN_SALARY,Math.round(ask*penalty/5000)*5000);
@@ -6734,7 +6826,7 @@ function closeNegotiation() {
 
 // ---- Youth academy ----
 function academyIntake() {
-  const lvl = facLevel('academy'), n = academyGraduateCount(lvl) + (investmentActive('pathways') ? 1 : 0);
+  const lvl = facLevel('academy'), n = academyGraduateCount(Math.max(1,Math.floor(1+(lvl-1)*facilityBenefit('academy')+.25))) + (investmentActive('pathways') ? 1 : 0);
   const ids = [];
   for (let i = 0; i < n; i++) {
     const needs=groupNeeds(U());
@@ -7543,7 +7635,7 @@ function matchWear(M, inXI) {
     // Keep workload, physio and medical facilities meaningful while moderating incidence.
     risk *= 0.65;
     risk *= 1.3 - staffEff(p.teamId, 'physio') / 200;
-    if (p.teamId === U()) risk *= 1 - (facLevel('medical') - 1) * FACILITY_MEDICAL_RISK_STEP;
+    if (p.teamId === U()) risk *= 1 - (facLevel('medical') - 1) * FACILITY_MEDICAL_RISK_STEP * facilityBenefit('medical');
     if (!p.injury && rand() < risk*(careerRules().injuries==='reduced'?0.35:careerRules().injuries==='off'?0:1)) injure(p);
     p.form = clamp(Math.round(p.form * 0.75 + matchPerformance(M, id) * 0.25), 15, 92);
   });
@@ -7710,7 +7802,7 @@ function nextDay() {
   let stop = !!prepareWtcFinal();
   const rec = game.training === 'fitness' ? 1.25 : 1;
   const phys = {}; TEAM_DEFS.forEach(t => phys[t.id] = 0.85 + staffEff(t.id, 'physio') / 300);
-  phys[U()] *= 1 + (facLevel('medical') - 1) * FACILITY_MEDICAL_RECOVERY_STEP;
+  phys[U()] *= 1 + (facLevel('medical') - 1) * FACILITY_MEDICAL_RECOVERY_STEP * facilityBenefit('medical');
   for (const p of Object.values(game.players)) {
     if (p.retired) continue;
     if (p.injury) {
@@ -9561,7 +9653,7 @@ function developPlayer(p) {
     // Strong facilities still speed younger players, but their effect declines
     // for established older players and never compounds without limit.
     const ageWeight = p.age <= 23 ? 1 : p.age <= 27 ? .82 : p.age <= 31 ? .58 : .35;
-    g *= 1 + (facLevel('training') - 1) * FACILITY_TRAINING_STEP * ageWeight;
+    g *= 1 + (facLevel('training') - 1) * FACILITY_TRAINING_STEP * ageWeight * facilityBenefit('training');
   }
   // B176: a player already rated 90+ should not improve at the same rate as
   // an emerging prospect. Preserve natural superstars while reducing the
@@ -9580,7 +9672,7 @@ function developPlayer(p) {
   }
   const grp = group(p);
   const focus = DEV_FOCUS[p.focus || 'none'].skills;
-  const prof = ensurePersona(p) === 'professional' && g > 0 ? 1.1 : 1;
+  const prof = g>0?personaTraining(p):1;
   const bs = staffSpec(p.teamId, 'bat'), ws = staffSpec(p.teamId, 'bowl');
   const specK = k => g <= 0 ? 1 : ((bs === 'technique' && (k === 'tech' || k === 'temp')) || (bs === 'power' && k === 'power') ? 1.1 : 1) * (['bowl','acc','vari','death'].includes(k) && ws ? (ws === (isSpin(p) ? 'spin' : 'pace') ? 1.12 : 0.92) : 1);
   const bump = (k, m) => {
@@ -12576,7 +12668,7 @@ function renderNational(){
  if(t==='series')return `${tabs}<div style="height:10px"></div>${australiaSeriesRecords()}`;
  const selw=game.season.windows.find(w=>w.selecting);
  const role=n.gm?`<div class="kv"><span>Your role</span><span class="win">National selector</span></div><div class="kv"><span>National board confidence</span><b>${n.conf}</b></div>${selw?`<div class="pb"><button class="btn pri block" onclick="go('natsel')">Pick the ${esc(selw.label)} squad ▸</button></div>`:''}<div class="pb"><button class="btn sm ghost" onclick="confirmSheet('Step down','Step down as national selector? Selectors will pick squads from now on.','Step down','game.nation.gm=false;autosave();render()')">Step down</button></div>`:`<div class="pb"><p class="s muted">Manage national selection alongside your state club.</p><button class="btn pri" onclick="game.nation.gm=true;game.nation.conf=60;autosave();render()">Become national selector</button></div>`;
- const tours=game.season.windows.filter(w=>!w.wc).map(w=>panel(`${esc(w.label)} v ${esc(NATIONS[w.opp]||w.opp)}`,`<div class="kv"><span>${dateStr(w.start)} – ${dateStr(w.end)}</span><span>${w.result?`${w.result.wins}–${w.result.losses}${w.result.draws?' ('+w.result.draws+'D)':''}`:w.size+' players'}</span></div><div class="rows">${(w.fx||[]).map(id=>fixtureById(id)).filter(Boolean).map(f=>fixtureRow(f,false)).join('')}</div>`,{flush:true})).join('');
+ const tours=game.season.windows.filter(w=>!w.wc).map(w=>panel(`${esc(w.label)} v ${esc(NATIONS[w.opp]||w.opp)}${australiaTourLocation(w)?' · '+australiaTourLocation(w):''}`,`<div class="kv"><span>${dateStr(w.start)} – ${dateStr(w.end)}</span><span>${w.result?`${w.result.wins}–${w.result.losses}${w.result.draws?' ('+w.result.draws+'D)':''}`:w.size+' players'}</span></div><div class="rows">${(w.fx||[]).map(id=>fixtureById(id)).filter(Boolean).map(f=>fixtureRow(f,false)).join('')}</div>`,{flush:true})).join('');
  const capped=squadOf(U()).filter(p=>p.caps && (p.caps.FC+p.caps.OD+p.caps.T20)>0);
  return `${tabs}<div style="height:10px"></div>${panel('Australia',`<div class="rows">${role}</div>`,{flush:true})}<div style="height:9px"></div>${tours||panel('Tours','<div class="empty">No current tour fixtures.</div>')}<div style="height:9px"></div>${panel('Your international players',`<div class="rows">${capped.map(p=>playerRow(p,{end:`<span class="xs">T ${p.caps.FC} · ODI ${p.caps.OD} · T20I ${p.caps.T20}</span>`})).join('')||'<div class="empty">No capped club players.</div>'}</div>`,{flush:true})}`;
 }
@@ -14682,7 +14774,7 @@ function renderNatSel() {
   const availableHtml=sort==='position'?NAT_POSITION_GROUPS.map(k=>{const list=pool.filter(p=>battingPreference(p,fmt)===k);return list.length?nationalListHeading(`${BAT_PREF_LABELS[k]} · ${list.length}`)+list.map(availableRow).join(''):'';}).join(''):pool.map(availableRow).join('');
   const n = picked.length, ok = n === w.size;
   const comp=nationalBalance(picked,fmt), warnings=nationalBalanceWarnings(picked,fmt);
-  return `${pageTitle('National selection', `${w.label} v ${NATIONS[w.opp]} · from ${dateStr(w.start)}`, `<button class="btn sm ghost" onclick="ui.officeTab='national';go('office')">Back</button>`)}
+  return `${pageTitle('National selection', `${w.label} v ${NATIONS[w.opp]}${australiaTourLocation(w)?' · '+australiaTourLocation(w):''} · from ${dateStr(w.start)}`, `<button class="btn sm ghost" onclick="ui.officeTab='national';go('office')">Back</button>`)}
     <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">${Object.keys(comp).map(g=>`<div class="kpi"><div class="v${g==='OPEN'&&comp[g]<2?' draw':''}">${comp[g]}</div><div class="l">${NAT_ROLE_LABELS[g]}</div></div>`).join('')}</div><div class="xs muted" style="margin-top:6px">Batting coverage includes keepers and all-rounders. Categories overlap; squad places are counted once.</div>${warnings.length?`<div class="panel" style="margin-top:8px"><div class="pb"><div class="b draw">Squad balance</div>${warnings.map(t=>`<div class="s muted" style="margin-top:4px">${esc(t)}</div>`).join('')}<div class="xs dim" style="margin-top:6px">Advisory only. You may confirm any full squad.</div></div></div>`:''}<div style="height:8px"></div>
     <div class="grid g2">${panel(`Squad · ${n}/${w.size}`, `<div class="rows">${nationalPreviewRows(picked,fmt,(p,number) => playerRow(p, { n:number, team: true, fmt, flagMode:'none', sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps${p.teamId === U() ? ' · <span class="draw">your player</span>' : ''}`, end: `${pill(overall(p, fmt))}<button class="btn icon sm ghost" onclick="event.stopPropagation();natDrop('${p.id}')">✕</button>` }))}</div>`, { flush: true, end: `<label class="staff-picks-switch"><span>Staff picks</span><input type="checkbox" role="switch" aria-label="Staff picks" ${w.staffAuto ? 'checked' : ''} onchange="natStaffPicks(this.checked)"><span class="staff-switch-track"></span></label>` })}
       ${panel(`Available · ${pool.length}`, `<div class="pb" style="padding-bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px">${sel(NAT_ROLE_OPTS,ui.natGroup||'ALL',"ui.natGroup=this.value;render()")}${sel([['position','Position'],['ovr','Rating'],['form','Form'],['age','Age']],sort,"ui.natSort=this.value;render()")}</div><div class="rows">${availableHtml||'<div class="empty">No eligible players in this group.</div>'}</div>`, {flush:true})}</div>
@@ -15115,10 +15207,10 @@ function renderFacilities() {
   const rows = Object.keys(FACILITIES).map(k => { const lv = f.fac[k], F = FACILITIES[k], max = lv >= 5, cost = upgradeCost(k), credit = facilityGrantCredit(k), due = facilityNetCost(k);
     return `<div class="fac-row ${can.includes(k) ? 'can' : ''}"><div class="fac-top"><div><div class="main-t">${F.label}</div><div class="sub-t">${F.desc}</div></div><div class="fac-lv">${lv}<span>/5</span></div></div>
       <div class="fac-pips">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('')}</div>
-      <div class="fac-now"><span>Now: ${F.eff(lv)}</span>${max ? `<span class="muted">Condition ${facilityCondition(k)}% · Level 5</span>` : `<span class="muted">Next: ${F.eff(lv + 1)}</span>`}</div>
+      <div class="fac-now"><span>${lv>=4?'At full condition':'Now'}: ${F.eff(lv)}</span>${max ? `<span class="muted">Condition ${facilityCondition(k)}% · Level 5</span>` : `<span class="muted">Next: ${F.eff(lv + 1)}</span>`}</div>
       ${credit && !max ? `<div class="note" style="margin:8px 0"><div class="b" style="color:var(--gold)">Government funded upgrade</div><div class="kv"><span>Full upgrade cost</span><b>${money(cost)}</b></div><div class="kv"><span>Reserved funding (government + club)</span><b>${money(credit)}</b></div><div class="kv"><span>Remaining payable</span><b>${money(due)}</b></div></div>` : ''}
-      ${max ? `<div class="xs muted" style="margin:8px 0 4px">Annual maintenance policy</div>${sel(Object.entries(FAC_POLICIES).map(([id,v])=>[id,v.name]),(f.facPolicy||{})[k]||'standard',`facilityPolicy('${k}',this.value)`,'full')}` : `<button class="btn block" onclick="doUpgrade('${k}')" ${f.cash < due ? 'disabled' : ''}>Upgrade to level ${lv + 1} · ${money(due)}${credit ? ' remaining' : ''}</button>`}</div>`; }).join('');
-  return `<div class="note" style="margin-bottom:8px">Bank <b>${money(f.cash)}</b>${can.length ? ` · enough for ${can.length === 1 ? 'one upgrade' : `any one of ${can.length} upgrades`} with a buffer left` : ''}.<div class="xs muted" style="margin-top:6px">Training benefits developing players, not fixed annual rating increases. Medical reduces risk but cannot prevent every injury. Academy graduates must still be signed and fit within the salary cap. Stadium revenue depends on actual attendance.</div></div><div class="fac-grid">${rows}</div>`;
+      ${lv>=4 ? `<div class="xs muted" style="margin:8px 0 4px">Condition ${facilityCondition(k)}% · Annual upkeep ${money(facilityAnnualCost(k))}</div>${sel(Object.entries(FAC_POLICIES).map(([id,v])=>[id,v.name]),(f.facPolicy||{})[k]||'standard',`facilityPolicy('${k}',this.value)`,'full')}${facilityCondition(k)<95?`<button class="btn block" style="margin-top:8px" ${f.cash-refurbishmentCost(k)<CLUB_OPERATING_RESERVE?'disabled':''} onclick="confirmRefurbishment('${k}')">Refurbish · ${money(refurbishmentCost(k))}</button>`:''}`:''}${max?'':`<button class="btn block" onclick="doUpgrade('${k}')" ${f.cash < due ? 'disabled' : ''}>Upgrade to level ${lv + 1} · ${money(due)}${credit ? ' remaining' : ''}</button>`}</div>`; }).join('');
+  return `<div class="note" style="margin-bottom:8px">Bank <b>${money(f.cash)}</b>${can.length ? ` · enough for ${can.length === 1 ? 'one upgrade' : `any one of ${can.length} upgrades`} with a buffer left` : ''}.<div class="xs muted" style="margin-top:6px">Training benefits developing players, not fixed annual rating increases. Medical reduces risk but cannot prevent every injury. Academy graduates must still be signed and fit within the salary cap. Stadium revenue depends on actual attendance. Higher-level facilities require more upkeep; condition reduces incremental facility benefits. Refurbishment restores condition.</div></div><div class="fac-grid">${rows}</div>`;
 }
 function renderClub() {
   const f = game.fin, L = f.ledger, prof = income(L) - spend(L);
@@ -15126,8 +15218,8 @@ function renderClub() {
   const avgCrowd = homeGames.length ? Math.round(mean(homeGames.map(x => game.scorecards[x.id].crowd)) ) : 0;
   const row = (l, v, neg) => Math.round(v) ? `<div class="kv"><span>${l}</span><span class="${neg ? 'loss' : ''}">${neg ? '−' : ''}${money(Math.round(v))}</span></div>` : '';
   return `<div class="kpis" style="grid-template-columns:repeat(4,1fr)"><div class="kpi"><div class="v ${f.cash < 0 ? 'loss' : ''}">${money(f.cash)}</div><div class="l">Bank</div></div><div class="kpi"><div class="v ${prof < 0 ? 'loss' : 'win'}">${prof >= 0 ? '+' : ''}${money(Math.round(prof))}</div><div class="l">Season profit</div></div><div class="kpi"><div class="v">${f.fans}</div><div class="l">Fan support</div></div><div class="kpi"><div class="v">${avgCrowd ? (avgCrowd / 1000).toFixed(1) + 'k' : '–'}</div><div class="l">Daily crowd</div></div></div><div style="height:8px"></div>
-    <div class="grid g2">${panel('Income', `<div class="rows">${row('Gate takings', L.gate)}${row('Sponsorship', L.sponsor)}${row('Broadcast share', L.tv)}${row('Membership', L.members||0)}${row('Prize money', L.prize)}${row('Other', L.other)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.government||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} government facility grants in Other income.</div>`:''})()}<div class="kv b"><span>Total</span><span>${money(Math.round(income(L)))}</span></div></div>`, { flush: true })}
-      ${panel('Spending', `<div class="rows">${row('Player wages', L.wages, 1)}${row('Staff wages', L.staff, 1)}${row('Facility upkeep', L.upkeep, 1)}${row('Upgrades', L.upgrades, 1)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.total||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} reserved grant-project funding in Upgrades.</div>`:''})()}${row('Other', L.events, 1)}<div class="kv b"><span>Total</span><span class="loss">${spend(L) ? '−' : ''}${money(Math.round(spend(L)))}</span></div></div><div class="pb xs dim">Wages and membership income are booked monthly. Upkeep is charged at season end. Upgrades are capital spending.</div>`, { flush: true })}
+    <div class="grid g2">${panel('Income', `<div class="rows">${row('Net gate takings', L.gate)}${row('Sponsorship', L.sponsor)}${row('Broadcast share', L.tv)}${row('Membership', L.members||0)}${row('Prize money', L.prize)}${row('Other', L.other)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.government||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} government facility grants in Other income.</div>`:''})()}<div class="kv b"><span>Total</span><span>${money(Math.round(income(L)))}</span></div></div>`, { flush: true })}
+      ${panel('Spending', `<div class="rows">${row('Player wages', L.wages, 1)}${row('Staff wages', L.staff, 1)}${row('Facility upkeep', L.upkeep, 1)}${row('Upgrades', L.upgrades, 1)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.total||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} reserved grant-project funding in Upgrades.</div>`:''})()}${row('Other', L.events, 1)}<div class="kv b"><span>Total</span><span class="loss">${spend(L) ? '−' : ''}${money(Math.round(spend(L)))}</span></div></div><div class="pb xs dim">Wages and membership income are booked monthly. Net gate receipts reflect matchday operating costs. Upkeep is charged at season end. Upgrades and refurbishment are capital spending. Operating result before capital spending: ${money(Math.round(prof+L.upgrades))}.</div>`, { flush: true })}
       ${panel('Ticketing', `<div class="rows">${Object.keys(TICKET).map(k => `<div class="row tap ${f.ticket === k ? 'me' : ''}" onclick="game.fin.ticket='${k}';autosave();render()"><div class="stack"><div class="main-t">${TICKET[k].label}</div><div class="sub-t">${k === 'low' ? 'Bigger crowds, lower takings per head, fans warm to the club' : k === 'premium' ? 'Higher takings per head, smaller crowds, fans cool off' : 'Middle of the road'}</div></div><div class="end">${f.ticket === k ? '<span class="tag good">Active</span>' : ''}</div></div>`).join('')}</div>`, { flush: true })}
       ${panel('Government infrastructure grants', renderGovernmentGrants(), {cls:'span2'})}
       ${panel('Annual investments', renderClubInvestments(), {cls:'span2'})}
