@@ -1500,7 +1500,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.177 Build 254', title: 'Historic Venue Artwork Completion', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.178 Build 255', title: 'Flag Presentation Consistency', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -10821,7 +10821,8 @@ function teamCrest(id, compact) { const src = DOMESTIC_CRESTS[id]; return src ? 
 function badge(id, lg) { const t=teamDef(id); if(!t) return '<span class="badge">?</span>'; if (!t.intl && DOMESTIC_CRESTS[id]) return `<span class="badge domestic-crest-badge ${lg ? 'lg' : ''}" title="${esc(t.name || id)}">${teamCrest(id, false)}</span>`; const nat=t.intl ? (id==='AUS' ? 'AUS' : id.slice(2)) : null; const symbol=t.intl ? `<span class="team-flag">${flagFor(nat)}</span>` : esc(t.short || t.id); return `<span class="badge ${lg ? 'lg' : ''} ${t.intl ? 'nation-badge' : ''}" style="${t.intl ? '' : 'border-color:'+t.color}" title="${esc(t.name || id)}">${symbol}</span>`; }
 function tdot(id) { const t=teamDef(id); if(!t) return '<span class="dim">FA</span>'; return t.intl ? `<span class="identity-inline">${nationTag(id==='AUS' ? 'AUS' : id.slice(2))}<span>${esc(t.short || id)}</span></span>` : DOMESTIC_CRESTS[id] ? `<span class="identity-inline">${teamCrest(id,true)}<span>${esc(t.short || id)}</span></span>` : `<span class="identity-inline"><span class="dot" style="background:${t.color}"></span><span>${esc(t.short || id)}</span></span>`; }
 function av(p) { return `<span class="av">${p.first[0]}${p.last[0]}</span>`; }
-function plink(p, txt, flagMode) { return p ? `<span class="link" style="font-size:inherit;color:inherit" onclick="event.stopPropagation();showPlayer('${p.id}')">${flagMode==='international'?(p.nat?nationTag(p.nat):''):flagMode==='domestic'?(p.nat&&p.nat!=='AUS'?nationTag(p.nat):''):natTag(p)} ${esc(txt || pname(p))}</span>` : '–'; }
+function playerFlag(p, mode) { if (!p || !p.nat || mode==='none') return ''; if (mode==='international') return nationTag(p.nat); if (mode==='domestic') return p.nat!=='AUS'?nationTag(p.nat):''; return natTag(p); }
+function plink(p, txt, flagMode) { return p ? `<span class="link" style="font-size:inherit;color:inherit" onclick="event.stopPropagation();showPlayer('${p.id}')">${playerFlag(p,flagMode)} ${esc(txt || pname(p))}</span>` : '–'; }
 // England's Unicode tag-sequence flag can display as a black flag in iOS Safari.
 // West Indies has no country-flag emoji. Render both as self-contained SVGs instead.
 // Other nations retain native flag emoji. These are presentation-only; nationality IDs never change.
@@ -11544,7 +11545,7 @@ function playerRow(p, o) {
   const f = o.fmt || ui.listFmt;
   const sub = o.sub || identityLine(p);
   return `<div class="row tap ${p.teamId === U() && o.markMine ? 'me' : ''}" onclick="${o.click || `showPlayer('${p.id}')`}">${o.n != null ? `<span class="n">${o.n}</span>` : ''}
-    <div class="stack"><div class="main-t ell">${natTag(p)} ${esc(pname(p))} ${cricketRoleIcon(p)}${p.id === game.captain && p.teamId === U() ? ' <span class="dim xs">(c)</span>' : ''}${o.team ? ' <span class="dim xs">' + (p.teamId === 'X_' + p.nat || p.teamId === 'AUS' && p.nat === 'AUS' ? esc(p.nat) : tdot(p.teamId)) + '</span>' : ''}</div><div class="sub-t ${o.wrap ? 'wrap2' : 'ell'}">${sub}</div></div>
+    <div class="stack"><div class="main-t ell">${playerFlag(p,o.flagMode)} ${esc(pname(p))} ${cricketRoleIcon(p)}${p.id === game.captain && p.teamId === U() ? ' <span class="dim xs">(c)</span>' : ''}${o.team ? ' <span class="dim xs">' + (p.teamId === 'X_' + p.nat || p.teamId === 'AUS' && p.nat === 'AUS' ? esc(p.nat) : tdot(p.teamId)) + '</span>' : ''}</div><div class="sub-t ${o.wrap ? 'wrap2' : 'ell'}">${sub}</div></div>
     <div class="end">${o.end != null ? o.end : `${p.teamId === U() && p.morale < 45 ? `<span class="tag bad">${p.wantsOut ? 'Wants out' : 'Unhappy'}</span>` : ''}${o.noStatus ? '' : statusChip(p)}${o.all ? `<span class="hide-m flex" style="gap:4px">${pill(overall(p, 'FC'))}${pill(overall(p, 'OD'))}${pill(overall(p, 'T20'))}</span><span class="hide-d">${pill(overall(p, f))}</span>` : pill(o.val != null ? o.val : overall(p, f))}`}</div></div>`;
 }
 
@@ -11962,7 +11963,7 @@ function scorecardHtml(S, k, fnName, noWorm) {
   if (!S.innings.length) return '<div class="empty">No play.</div>';
   k = k == null || k >= S.innings.length ? S.innings.length - 1 : k;
   const inn = S.innings[k];
-  const scorecardFlagMode=COMPS[S.comp]?.intl?'international':'domestic';
+  const scorecardFlagMode=COMPS[S.comp]?.intl?'none':'domestic';
   const bw = Array.isArray(inn.bw) ? inn.bw : Object.keys(inn.bw).map(id => Object.assign({ id }, inn.bw[id]));
   const batted = inn.card.filter(c => c.in);
   // Build 013: filter remaining batters by player identity, preventing duplicate
@@ -12043,7 +12044,7 @@ function renderLeaders() {
   const f = ui.leadFmt, st = LEAD_STATS[ui.leadStat];
   const rows = Object.values(game.players).filter(p => p.stats.season[f].m > 0 && st.f(p.stats.season[f]) > -1).sort((a, b) => st.f(b.stats.season[f]) - st.f(a.stats.season[f])).slice(0, 25);
   return `<div class="flex wrap">${fmtSeg(f, 'setLeadFmt')}<span class="grow"></span>${sel(Object.keys(LEAD_STATS).map(k => [k, LEAD_STATS[k].label]), ui.leadStat, "ui.leadStat=this.value;render()")}</div><div style="height:8px"></div>
-    ${panel(`${compName(f)} · ${st.label}`, `<div class="rows">${rows.map((p, i) => playerRow(p, { n: i + 1, team: true, markMine: true, sub: `${ROLES[p.role].short} · ${p.stats.season[f].m} matches`, end: `<span class="b">${st.show(p.stats.season[f])}</span>` })).join('') || '<div class="empty">No data yet.</div>'}</div>`, { flush: true })}`;
+    ${panel(`${compName(f)} · ${st.label}`, `<div class="rows">${rows.map((p, i) => playerRow(p, { n: i + 1, team: true, markMine: true, flagMode:'domestic', sub: `${ROLES[p.role].short} · ${p.stats.season[f].m} matches`, end: `<span class="b">${st.show(p.stats.season[f])}</span>` })).join('') || '<div class="empty">No data yet.</div>'}</div>`, { flush: true })}`;
 }
 // Build 162: Honours has a Domestic and an International roll.
 function renderHistory() {
@@ -12075,7 +12076,7 @@ function renderIntlHonours() {
     return `<div class="row tap" onclick="openInternationalSeriesReview('${r.id}')"><div class="stack"><div class="main-t">${seasonSpan(r.year)} · ${esc(fmtName[r.fmt] || r.fmt)} v ${nm(oppNat)}</div>${pos ? `<div class="sub-t">${esc(pos)}</div>` : ''}</div><div class="end ${!r.winner ? '' : r.winner === 'AUS' ? 'win' : 'loss'} b">${res}</div></div>`;
   }).join('');
   const aw = (game.intlSeasonHonours || []).slice().sort((a, b) => b.year - a.year).map(a => {
-    const who = k => { const it = a.winners && a.winners[k], pl = it && P(it.id); return pl ? `${nationTag(pl.nat)} ${plink(pl, pname(pl))}` : '<span class="dim">Not awarded</span>'; };
+    const who = k => { const it = a.winners && a.winners[k], pl = it && P(it.id); return pl ? `${plink(pl,pname(pl),'international')}` : '<span class="dim">Not awarded</span>'; };
     return `<div class="hon-season"><div class="hon-season-h">${seasonSpan(a.year)}</div><div class="kv"><span>Player of the year</span><span>${who('overall')}</span></div><div class="kv"><span>Young player</span><span>${who('young')}</span></div></div>`;
   }).join('');
   return `<div class="grid g2">${panel('Global titles', titleHtml || '<div class="empty">No global tournament completed yet in this save.</div>', { flush: true })}
@@ -13807,7 +13808,7 @@ function renderMatchday() {
   if(ui.matchDayFixture!==fx.id){ui.matchDayFixture=fx.id;ui.matchDayTab='match';ui.matchDayHistoryComp=fx.comp;ui.matchDayPlayerView='ground';}
   const fmt=COMPS[fx.comp].fmt,me=myTeamIn(fx),opp=me===fx.home?fx.away:fx.home,v=teamDef(fx.venue||fx.home);
   const mine=selectXI(me,fmt),theirs=selectXI(opp,fmt),pre=previewConditions(fx);
-  const xi=s=>`<table class="tbl clean"><tbody>${s.order.map((id,i)=>{const p=P(id);return `<tr class="tap" onclick="showPlayer('${id}')"><td class="l"><span class="dim xs" style="display:inline-block;width:16px">${i+1}</span>${natTag(p)} ${esc(pshort(p))} ${cricketRoleIcon(p)}${id===s.captain?' <span class="dim xs">(c)</span>':''}${id===s.keeper?' <span class="dim xs">wk</span>':''}</td><td>${overall(p,fmt)}</td></tr>`;}).join('')}</tbody></table>`;
+  const xi=s=>`<table class="tbl clean"><tbody>${s.order.map((id,i)=>{const p=P(id);return `<tr class="tap" onclick="showPlayer('${id}')"><td class="l"><span class="dim xs" style="display:inline-block;width:16px">${i+1}</span>${playerFlag(p,COMPS[fx.comp].intl?'none':'domestic')} ${esc(pshort(p))} ${cricketRoleIcon(p)}${id===s.captain?' <span class="dim xs">(c)</span>':''}${id===s.keeper?' <span class="dim xs">wk</span>':''}</td><td>${overall(p,fmt)}</td></tr>`;}).join('')}</tbody></table>`;
   const avgO=s=>Math.round(mean(s.order.map(id=>overall(P(id),fmt))));
   const scouted=game.scoutedFx[fx.id];
   const main=`${panel('',`<div class="hero matchday-hero ${isNationalFixture(fx)?'matchday-national':''}"><span class="matchday-crest" onclick="showTeam('${fx.home}')">${badge(fx.home,true)}</span><div class="mid"><div class="comp">${fixtureContextLabel(fx)||matchKind(fx.comp)} · ${fmt==='FC'?(fx.comp==='TEST'?'5 days':'4 days'):(pre.overs||FORMATS[fmt].overs)+' overs'}</div><div class="vs matchday-name">${esc(teamDef(fx.home).nick)} v ${esc(teamDef(fx.away).nick)}</div><div class="meta">${esc(venueMeta(fx.venue||fx.home).name)}${fx.dayNight?' · Day/night':''}</div>${fixtureNeutralLabel(fx)?`<div class="neutral-venue">${esc(fixtureNeutralLabel(fx))}</div>`:''}</div><span class="matchday-crest" onclick="showTeam('${fx.away}')">${badge(fx.away,true)}</span></div>
@@ -14677,13 +14678,13 @@ function renderNatSel() {
   const available=nationEligible().filter(p=>!w.pick.includes(p.id)&&(!ui.natGroup||ui.natGroup==='ALL'||nationalRoleMatches(p,ui.natGroup,fmt)));
   const sort=ui.natSort||'position';
   const pool=sort==='position'?positionSorted(available,fmt):sortPlayers(available,sort,fmt);
-  const availableRow=p=>playerRow(p,{team:true,fmt,sub:`${ROLES[p.role].short} · ${BAT_PREF_LABELS[battingPreference(p,fmt)]} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps`,end:`${statusChip(p)}${pill(overall(p,fmt))}<button class="btn sm" ${w.pick.length>=w.size?'disabled':''} onclick="event.stopPropagation();natAdd('${p.id}')">Add</button>`});
+  const availableRow=p=>playerRow(p,{team:true,fmt,flagMode:'none',sub:`${ROLES[p.role].short} · ${BAT_PREF_LABELS[battingPreference(p,fmt)]} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps`,end:`${statusChip(p)}${pill(overall(p,fmt))}<button class="btn sm" ${w.pick.length>=w.size?'disabled':''} onclick="event.stopPropagation();natAdd('${p.id}')">Add</button>`});
   const availableHtml=sort==='position'?NAT_POSITION_GROUPS.map(k=>{const list=pool.filter(p=>battingPreference(p,fmt)===k);return list.length?nationalListHeading(`${BAT_PREF_LABELS[k]} · ${list.length}`)+list.map(availableRow).join(''):'';}).join(''):pool.map(availableRow).join('');
   const n = picked.length, ok = n === w.size;
   const comp=nationalBalance(picked,fmt), warnings=nationalBalanceWarnings(picked,fmt);
   return `${pageTitle('National selection', `${w.label} v ${NATIONS[w.opp]} · from ${dateStr(w.start)}`, `<button class="btn sm ghost" onclick="ui.officeTab='national';go('office')">Back</button>`)}
     <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">${Object.keys(comp).map(g=>`<div class="kpi"><div class="v${g==='OPEN'&&comp[g]<2?' draw':''}">${comp[g]}</div><div class="l">${NAT_ROLE_LABELS[g]}</div></div>`).join('')}</div><div class="xs muted" style="margin-top:6px">Batting coverage includes keepers and all-rounders. Categories overlap; squad places are counted once.</div>${warnings.length?`<div class="panel" style="margin-top:8px"><div class="pb"><div class="b draw">Squad balance</div>${warnings.map(t=>`<div class="s muted" style="margin-top:4px">${esc(t)}</div>`).join('')}<div class="xs dim" style="margin-top:6px">Advisory only. You may confirm any full squad.</div></div></div>`:''}<div style="height:8px"></div>
-    <div class="grid g2">${panel(`Squad · ${n}/${w.size}`, `<div class="rows">${nationalPreviewRows(picked,fmt,(p,number) => playerRow(p, { n:number, team: true, fmt, sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps${p.teamId === U() ? ' · <span class="draw">your player</span>' : ''}`, end: `${pill(overall(p, fmt))}<button class="btn icon sm ghost" onclick="event.stopPropagation();natDrop('${p.id}')">✕</button>` }))}</div>`, { flush: true, end: `<label class="staff-picks-switch"><span>Staff picks</span><input type="checkbox" role="switch" aria-label="Staff picks" ${w.staffAuto ? 'checked' : ''} onchange="natStaffPicks(this.checked)"><span class="staff-switch-track"></span></label>` })}
+    <div class="grid g2">${panel(`Squad · ${n}/${w.size}`, `<div class="rows">${nationalPreviewRows(picked,fmt,(p,number) => playerRow(p, { n:number, team: true, fmt, flagMode:'none', sub: `${ROLES[p.role].short}${battingPrefDetail(p,fmt)} · ${p.age} · ${formArrow(p.form)} · ${p.caps[fmt]} caps${p.teamId === U() ? ' · <span class="draw">your player</span>' : ''}`, end: `${pill(overall(p, fmt))}<button class="btn icon sm ghost" onclick="event.stopPropagation();natDrop('${p.id}')">✕</button>` }))}</div>`, { flush: true, end: `<label class="staff-picks-switch"><span>Staff picks</span><input type="checkbox" role="switch" aria-label="Staff picks" ${w.staffAuto ? 'checked' : ''} onchange="natStaffPicks(this.checked)"><span class="staff-switch-track"></span></label>` })}
       ${panel(`Available · ${pool.length}`, `<div class="pb" style="padding-bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px">${sel(NAT_ROLE_OPTS,ui.natGroup||'ALL',"ui.natGroup=this.value;render()")}${sel([['position','Position'],['ovr','Rating'],['form','Form'],['age','Age']],sort,"ui.natSort=this.value;render()")}</div><div class="rows">${availableHtml||'<div class="empty">No eligible players in this group.</div>'}</div>`, {flush:true})}</div>
     <div style="height:8px"></div><button class="btn pri block" ${ok ? '' : 'disabled'} onclick="natConfirm()">${ok ? 'Confirm squad' : `Select exactly ${w.size} players`}</button>
     <div class="xs dim" style="margin-top:6px">Called-up players miss state matches.</div>`;
@@ -14910,7 +14911,7 @@ function renderWorldCup() {
     ${pastWinners()}`;
 }
 function wcLeaderRows(bat, bowl) {
-  const row = x => { const p = P(x.id); return p ? `<div class="kv tap" onclick="showPlayer('${x.id}')"><span>${esc(pshort(p))} <span class="xs dim">${p.nat}</span></span><span><b>${x.v}</b> <span class="xs dim">${x.sub}</span></span></div>` : ''; };
+  const row = x => { const p = P(x.id); return p ? `<div class="kv tap" onclick="showPlayer('${x.id}')"><span>${playerFlag(p,'international')} ${esc(pshort(p))} <span class="xs dim">${p.nat}</span></span><span><b>${x.v}</b> <span class="xs dim">${x.sub}</span></span></div>` : ''; };
   return `<div class="lbl" style="padding:10px 14px 2px">Most runs</div><div class="rows">${bat.map(row).join('') || '<div class="empty">—</div>'}</div><div class="lbl" style="padding:10px 14px 2px">Most wickets</div><div class="rows">${bowl.map(row).join('') || '<div class="empty">—</div>'}</div>`;
 }
 function renderWCArchive(e) {
@@ -15306,7 +15307,7 @@ function renderRecords() {
       if (cat === 'cb') return `${countNum(s2.w)} wickets · ${m}`;
       if (cat === 'cd') return `${countNum(s2.ct || 0)} catches${s2.st ? ` · ${countNum(s2.st)} stumpings` : ''} · ${m}`;
       return `${countNum(s2.r)} runs · ${countNum(s2.w)} wkts`; };
-    rows = careerLeaders(f, scope, stat, aus ? 5000 : 15).filter(x => !aus || x.p.nat === 'AUS').slice(0, 15).map((x, i) => `<tr class="tap" onclick="showPlayer('${x.p.id}')"><td class="n2">${i + 1}</td><td class="l"><b>${scope === 'intl' && NATIONS[x.p.nat] ? nationTag(x.p.nat) + ' ' : ''}${esc(pname(x.p))}</b>${x.p.retired ? ' <span class="dim xs">retired</span>' : ''}<div class="xs dim">${sub(x)}</div></td><td class="b big">${val(x)}</td><td></td></tr>`).join('');
+    rows = careerLeaders(f, scope, stat, aus ? 5000 : 15).filter(x => !aus || x.p.nat === 'AUS').slice(0, 15).map((x, i) => `<tr class="tap" onclick="showPlayer('${x.p.id}')"><td class="n2">${i + 1}</td><td class="l"><b>${playerFlag(x.p,scope==='intl'?'international':'domestic')} ${esc(pname(x.p))}</b>${x.p.retired ? ' <span class="dim xs">retired</span>' : ''}<div class="xs dim">${sub(x)}</div></td><td class="b big">${val(x)}</td><td></td></tr>`).join('');
   }
   return `<div class="tool-row">${seg([['dom','Domestic'],['intl','Intl']], scope, 'setRecScope')}${seg(FMT_LIST.map(x => [x, scope === 'intl' ? { FC:'Test', OD:'ODI', T20:'T20I' }[x] : compName(x)]), f, 'setRecFmt')}</div>${scope === 'intl' ? `<div style="height:8px"></div>${seg([['all','World'],['aus','Australia']], aus ? 'aus' : 'all', '(v=>{ui.recAus=v===\'aus\';render();})')}` : ''}
     <div style="height:8px"></div>${sel(cats, cat, "ui.recCat=this.value;render()", 'full')}<div style="height:8px"></div>
