@@ -1504,7 +1504,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.186 Build 263', title: 'Pitch & Playing Conditions Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.187 Build 264', title: 'Follow-on Rules & Test Captaincy', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2853,8 +2853,6 @@ const TEST_CAL_242 = Object.freeze({
   earlyPushIntent: 0.15,      // smaller push while more time remains
   bigLeadLongOvers: 150, bigLeadLong: 480,   // declare on a huge lead: 480 with more than 150 overs left,
   bigLeadVeryLongOvers: 180, bigLeadVeryLong: 540, // 540 with more than 180 overs left (otherwise 420, as Build 241)
-  followOnAlways: 350,        // enforce at 350+; at 260-349 only if the opposition innings lasted under 80 overs;
-  followOnMidLead: 260, followOnMidOvers: 80, followOnShortOvers: 55, // at 200-259 only if under 55 overs
   thirdSaveIntent: -0.45,     // third innings: a side behind or barely ahead that cannot set a winnable target bats for time
   thirdSaveRiskLead: 120, thirdSaveBuildOvers: 75, thirdSaveTargetLead: 200, thirdSaveRate: 3.3,
   saveDotMul: 1.30, saveSingleMul: 0.85, saveBoundaryMul: 0.60 // scoring shape while batting for time (wicket chance unchanged)
@@ -2926,11 +2924,32 @@ function testSavingScoring(M, inn, out) {
   w[4] *= TEST_CAL_242.saveBoundaryMul; w[5] *= TEST_CAL_242.saveBoundaryMul;
   return { ...out, weights: w };
 }
+// B264: ICC clause 14. Eligibility is separate from tactical preference.
+// The weather model has fixed daily playing allocations; the first nonzero
+// allocation is the actual opening playing day once both innings are complete.
+function followOnMinimum(M) {
+  const scheduled=M.comp==='TEST'?5:4;
+  const opd=dayOpd(M), days=M.cond?.days||[];
+  let opening=0;
+  while(opening<days.length && (days[opening].reserve ? !(days[opening].recover>0) : days[opening].lost>=opd)) opening++;
+  const remaining=M.stage==='wtcfinal' ? (opening<2?5:Math.max(1,6-opening)) : Math.max(1,scheduled-opening);
+  return remaining>=5?200:remaining>=3?150:remaining===2?100:75;
+}
+function followOnEligible(M,lead,last) {
+  return M.fmt==='FC' && M.innings.length===2 && !!last?.closed && !!M.innings[0]?.closed && lead>=followOnMinimum(M);
+}
 function enforceFollowOn(M, lead, last, ballsLeft) {
-  if (ballsLeft <= 600) return false;
-  if (M.comp !== 'TEST') return lead >= 200;
-  const C = TEST_CAL_242;
-  return lead >= C.followOnAlways || (lead >= C.followOnMidLead && last.balls < C.followOnMidOvers * 6) || (lead >= 200 && last.balls < C.followOnShortOvers * 6);
+  if(!followOnEligible(M,lead,last)||ballsLeft<=0)return false;
+  const overs=ballsLeft/6, bowled=last.balls/6;
+  const margin=lead-followOnMinimum(M);
+  // When time is scarce, taking wickets now is preferable to spending an
+  // innings extending a substantial lead. Remaining balls already include rain.
+  if(overs<=100)return true;
+  // Longer matches allow recovery for a heavily worked attack. These are
+  // tactical heuristics, not additional legal requirements.
+  if(overs<=150)return margin>=40||bowled<=85;
+  if(lead>=350)return bowled<=150||lead>=425;
+  return margin>=60&&bowled<=85 || margin>=0&&bowled<=55;
 }
 function bigLeadDeclaration(M, available) {
   if (M.comp !== 'TEST') return 420;
@@ -3597,7 +3616,11 @@ function nextInnings(M) {
   if (n === 2) {
     const lead = M.innings[0].runs - last.runs;
     const ballsLeft = mMaxBalls(M) - M.balls;
-    if (enforceFollowOn(M, lead, last, ballsLeft)) return startInnings(M, last.bat, last.bowl, { followOn: true });
+    if (enforceFollowOn(M, lead, last, ballsLeft)) {
+      const next=startInnings(M,last.bat,last.bowl,{followOn:true});
+      if(M.live)M.log.unshift({cls:'sys',text:`${teamName(last.bowl)} enforce the follow-on with a lead of ${lead} runs.`});
+      return next;
+    }
     return startInnings(M, M.innings[0].bat, M.innings[0].bowl, {});
   }
   if (n === 3) {
@@ -14286,7 +14309,7 @@ function inningsSummary(M, inn) {
   if (M.fmt === 'FC') {
     const lead = teamRuns(M, inn.bat) - teamRuns(M, inn.bowl);
     if (n >= 2) t += ` ${teamName(lead >= 0 ? inn.bat : inn.bowl)} ${n === 3 ? 'lead' : 'lead'} by ${Math.abs(lead)}.`;
-    if (n === 2 && M.innings[0].runs - inn.runs >= 200) t += ' The follow-on is available.';
+    if (n === 2 && followOnEligible(M,M.innings[0].runs-inn.runs,inn) && mMaxBalls(M)>M.balls) t += ' The follow-on is available.';
   }
   return t;
 }
@@ -14579,7 +14602,7 @@ function inningsRecap(M, inn) {
   else if (M.fmt === 'FC') {
     const lead = teamRuns(M, inn.bat) - teamRuns(M, inn.bowl);
     if (n === 1) sit = `First innings. ${teamName(inn.bowl)} reply next.`;
-    else if (n === 2) sit = nb === inn.bat ? `${teamName(inn.bowl)} lead by ${-lead} and enforce the follow-on.` : `${teamName(lead >= 0 ? inn.bat : inn.bowl)} lead by ${Math.abs(lead)} on first innings.`;
+    else if (n === 2) sit = nb && nb === inn.bat ? `${teamName(inn.bowl)} lead by ${-lead} and enforce the follow-on.` : `${teamName(lead >= 0 ? inn.bat : inn.bowl)} lead by ${Math.abs(lead)} on first innings.`;
     else if (n === 3) sit = nb ? `${teamName(nb)} need ${teamRuns(M, inn.bat) - teamRuns(M, nb) + 1} to win with ${Math.round((mMaxBalls(M) - M.balls) / 6)} overs left.` : '';
   }
   const me = liveMyTeam(M);
@@ -14895,9 +14918,9 @@ function setPhilosophy(fmt, v) { game.philosophy = game.philosophy || {}; game.p
 function predictNextBat(M) {
   const n = M.innings.length, last = curInn(M);
   if (M.fmt !== 'FC') return n === 1 ? last.bowl : null;
-  if (M.timeUp) return null;
+  if (M.timeUp || M.balls>=mMaxBalls(M)) return null;
   if (n === 1) return last.bowl;
-  if (n === 2) { const lead = M.innings[0].runs - last.runs; return (lead >= 200 && mMaxBalls(M) - M.balls > 600) ? last.bat : M.innings[0].bat; }
+  if (n === 2) { const lead = M.innings[0].runs - last.runs; return enforceFollowOn(M,lead,last,mMaxBalls(M)-M.balls) ? last.bat : M.innings[0].bat; }
   if (n === 3) { const bat = last.bowl; return teamRuns(M, last.bat) - teamRuns(M, bat) + 1 > 0 ? bat : null; }
   return null;
 }
