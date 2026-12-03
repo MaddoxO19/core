@@ -1504,7 +1504,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.189 Build 266', title: 'Global Cricket & Release Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.190 Build 267', title: 'Historical Records & Release Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -4276,6 +4276,7 @@ function migrateGame(g) {
   // B126: preserve legacy combined ratings but introduce independent format Elo tables.
   ensureWorldRankingState(g);
   g.worldSeriesHistory = g.worldSeriesHistory || [];
+  reconcileAustraliaSeriesLedger();
   g.globalTournamentHistory = g.globalTournamentHistory || [];
   g.associateQualificationHistory = g.associateQualificationHistory || [];
   g.wtcHistory = g.wtcHistory || [];
@@ -5489,6 +5490,7 @@ function recordInternationalSeriesReview(fx) {
   if (fx.home!=='AUS' && fx.away!=='AUS') return null;
   const all=(game.season.fixtures||[]).filter(f=>seriesReviewKey(f)===id).sort((a,b)=>a.day-b.day||String(a.id).localeCompare(String(b.id)));
   if (!all.length || all.some(f=>!f.result)) return null;
+  recordAustraliaSeriesFixtures(all,id);
   const store=ensureSeriesReviewStore();
   const existing=store.find(r=>r.id===id);
   if (existing) {
@@ -9816,6 +9818,7 @@ function endSeason() {
   game.intlSeasonHonours = game.intlSeasonHonours.slice(0, 30);
   const board = evaluateBoard();
   const finish = {}, outcome = {}; COMP_ORDER.forEach(c => { finish[c] = ladderPos(c, U()); outcome[c] = compOutcome(c, U()); });
+  reconcileAustraliaSeriesLedger();
   archiveClubOpponentResults();
   game.history.unshift({ year: game.year, label: game.season.label, champions: Object.assign({}, game.season.champions), awards, awardAudit:lpiDiagnostic(), team: U(), finish, outcome, record: [game.season.userWins, game.season.userLosses] });
   game.gm.seasons++;
@@ -10290,6 +10293,7 @@ function runDraftUntilUser(autoUser) {
 }
 
 function startNewSeason() {
+  reconcileAustraliaSeriesLedger();
   Object.values(game.players).forEach(p => { p.stats.season = blankStats3(); p.natDuty = null; delete p.b266Busy; delete p.b266Duty; });
   game.year++;
   initGlobalDomestic(game);
@@ -12711,19 +12715,73 @@ function careerClubMatches() {
   }));
   return ledger.concat(current);
 }
-function careerNationSeries() {
-  return (game.nation?.history||[]).filter(x=>x.opp && !/world cup/i.test(x.label||'') && Number.isFinite(+x.wins) && Number.isFinite(+x.losses)).map(x=>({
-    year:x.year,opp:x.opp,label:x.label||'Series',wins:+x.wins,losses:+x.losses,draws:+x.draws||0,
-    fmt:/t20/i.test(x.label||'')?'T20':/odi|one.day/i.test(x.label||'')?'OD':'FC'
-  }));
+// B267: permanent compact bilateral result ledger, independent of bounded review archives.
+// National team record across the save, not a reconstruction of GM appointments.
+function australiaSeriesFormat(comp){return {TEST:'FC',ODI:'OD',T20I:'T20',FC:'FC',OD:'OD',T20:'T20'}[comp]||null;}
+function australiaSeriesOpponent(home,away){const h=String(home||'').replace(/^X_/,''),a=String(away||'').replace(/^X_/,'');return h==='AUS'&&a!=='AUS'&&NATIONS[a]?a:a==='AUS'&&h!=='AUS'&&NATIONS[h]?h:null;}
+function australiaSeriesPut(r){
+ const fmt=australiaSeriesFormat(r.fmt||r.comp),opp=australiaSeriesOpponent(r.home,r.away),year=Number(r.year);
+ if(!fmt||!opp||!Number.isInteger(year)||!r.id)return;
+ const id=String(r.id).startsWith(year+'-')?String(r.id):year+'-'+r.id;
+ const hw=Number(r.hw??r.winsHome),aw=Number(r.aw??r.winsAway),draws=Number(r.draws??0),nr=Number(r.noResults??0);
+ if(![hw,aw,draws,nr].every(x=>Number.isInteger(x)&&x>=0))return;
+ const homeAus=String(r.home).replace(/^X_/,'')==='AUS',wins=homeAus?hw:aw,losses=homeAus?aw:hw;
+ const ledger=game.nation.seriesLedger||(game.nation.seriesLedger={});
+ ledger[id]={id,year,opp,fmt,wins,losses,draws,nr,label:fmt==='FC'?'Test series':fmt==='OD'?'ODI series':'T20I series'};
 }
+function recordAustraliaSeriesFixtures(all,id){
+ if(!all?.length||all.some(f=>!f.result)||!id)return;
+ const f=all[0]; if(!australiaSeriesOpponent(f.home,f.away)||!australiaSeriesFormat(f.comp))return;
+ const home=f.home,away=f.away;
+ australiaSeriesPut({id,year:game.year,fmt:f.comp,home,away,hw:all.filter(x=>x.result.winner===home).length,aw:all.filter(x=>x.result.winner===away).length,draws:all.filter(x=>!x.result.winner&&!x.result.noResult).length,noResults:all.filter(x=>x.result.noResult).length});
+}
+function reconcileAustraliaSeriesLedger(){
+ if(!game?.nation)return;
+ game.nation.seriesLedger=game.nation.seriesLedger||{};
+ // World archive first; more detailed Australia reviews and actual fixtures take precedence.
+ for(const r of game.worldSeriesHistory||[])if(r&&r.id)australiaSeriesPut(r);
+ for(const r of game.internationalSeriesReviews||[])if(r&&r.id)australiaSeriesPut(r);
+ const groups=new Map();
+ for(const f of game.season?.fixtures||[]){const key=seriesReviewKey(f);if(!key||!australiaSeriesOpponent(f.home,f.away))continue;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);}
+ for(const [id,all] of groups)recordAustraliaSeriesFixtures(all,id);
+}
+function careerNationSeries(){
+ reconcileAustraliaSeriesLedger();
+ const rows=Object.values(game.nation.seriesLedger||{}), used=new Set();
+ // Old GM windows may be a combined ODI/T20 tour; do not invent individual outcomes.
+ // Match Test windows by identity when known, then by exact result, one to one.
+ const legacy=(game.nation.history||[]).filter(x=>x.opp&&!/world cup|champions trophy|championship final/i.test(x.label||'')&&Number.isFinite(+x.wins)&&Number.isFinite(+x.losses));
+ const unresolved=[];
+ for(const x of legacy){
+  const year=Number(x.year),opp=String(x.opp).replace(/^X_/,''),label=x.label||'Series',wins=+x.wins,losses=+x.losses,draws=+x.draws||0;
+  if(!NATIONS[opp]||!Number.isInteger(year))continue;
+  const same=rows.filter(r=>r.year===year&&r.opp===opp);
+  if(/white.ball/i.test(label)){
+   const wb=same.filter(r=>r.fmt==='OD'||r.fmt==='T20');
+   if(!(wb.some(r=>r.fmt==='OD')&&wb.some(r=>r.fmt==='T20')))unresolved.push({year,opp,label,wins,losses,draws,reason:'Combined white-ball tour; individual series results unavailable'});
+   continue;
+  }
+  const fmt=/t20/i.test(label)?'T20':/odi|one.day/i.test(label)?'OD':/test|ashes/i.test(label)?'FC':null;
+  if(!fmt){unresolved.push({year,opp,label,wins,losses,draws,reason:'Format unavailable'});continue;}
+  const window=/early/i.test(label)?'TEST_EARLY':/late/i.test(label)?'TEST_LATE':fmt==='FC'?'TEST':'WB';
+  const id=year+'-'+window+'-'+({FC:'TEST',OD:'ODI',T20:'T20I'}[fmt]);
+  const exact= same.find(r=>r.id===id&&r.fmt===fmt&&!used.has(r.id));
+  const matching=exact||same.find(r=>r.fmt===fmt&&r.wins===wins&&r.losses===losses&&r.draws===draws&&!used.has(r.id));
+  if(matching){used.add(matching.id);continue;}
+  // Conflicting or ambiguous old rows must not create duplicate series.
+  if(same.some(r=>r.fmt===fmt)||rows.some(r=>r.id===id)){unresolved.push({year,opp,label,wins,losses,draws,reason:'Could not reconcile with retained series'});continue;}
+  const row={id,year,opp,label,wins,losses,draws,nr:0,fmt,legacy:true};rows.push(row);used.add(id);
+ }
+ return {rows,unresolved};
+}
+function unresolvedAustraliaSeriesPanel(rows){return rows.length?panel('Unresolved legacy tour records',`<div class="xs muted">These retained tour summaries are not counted in format-specific series totals because their individual results cannot be verified.</div><div class="rows">${rows.map(r=>`<div class="kv"><span>${esc(String(r.year))} · ${esc(NATIONS[r.opp])} · ${esc(r.label)}<br><span class="xs muted">${esc(r.reason)}</span></span><b>${r.wins}–${r.draws}–${r.losses}</b></div>`).join('')}</div>`):'';}
 function careerWdl(rows) {return {w:rows.filter(x=>x.outcome==='W').length,d:rows.filter(x=>x.outcome==='D'||x.outcome==='T').length,l:rows.filter(x=>x.outcome==='L').length,nr:rows.filter(x=>x.outcome==='NR').length};}
 function careerBoard(label,record,total,titles,confidence,note) {
   const denom=record.w+record.d+record.l;
   const pct=denom?Math.round(record.w/denom*100):0;
   // B154: values shrink as careers grow (e.g. 1183–122–1140) so they never overflow the card.
   const stat=(k,v,sub)=>{ const t=String(v), cls=t.length>13?' xlong':t.length>9?' long':''; return `<div class="career-stat"><div class="career-stat-name">${esc(k)}</div><div class="career-stat-value${cls}">${esc(t)}</div><div class="career-stat-sub">${esc(sub||'')}</div></div>`; };
-  return `<div class="career-summary-head">${esc(label)}</div><div class="career-stat-grid">${stat('Won · Drawn · Lost',`${record.w}–${record.d}–${record.l}`,record.nr?`${record.nr} no results`:'Career record')}${stat('Win rate',`${pct}%`,`of ${countNum(denom)} matches`)}${stat('Championships',titles,'Recorded titles')}${stat('Board confidence',confidence,'Current rating')}</div>${note?`<div class="xs muted" style="margin:5px 0 13px">${esc(note)}</div>`:''}`;
+  return `<div class="career-summary-head">${esc(label)}</div><div class="career-stat-grid">${stat('Won · Drawn · Lost',`${record.w}–${record.d}–${record.l}`,record.nr?`${record.nr} no results`:'Career record')}${stat('Win rate',`${pct}%`,`of ${countNum(denom)} ${label.startsWith('Australia')?'series':'matches'}`)}${stat('Championships',titles,'Recorded titles')}${stat('Board confidence',confidence,'Current rating')}</div>${note?`<div class="xs muted" style="margin:5px 0 13px">${esc(note)}</div>`:''}`;
 }
 function careerOpponentRecord(rows,fmt,national) {
   const formats=national?[['ALL','All'],['FC','Test'],['OD','ODI'],['T20','T20I']]:[['ALL','All'],['FC','Shield'],['OD','One-Day'],['T20','T20']];
@@ -12736,7 +12794,7 @@ function careerOpponentRecord(rows,fmt,national) {
     return `<details class="career-opponent"><summary><span class="career-opp-name">${national?nationTag(opp):tdot(opp)} ${esc(name)}</span><span class="career-opp-record"><b>${wdl.w}</b><b>${wdl.d}</b><b>${wdl.l}</b></span></summary><div class="career-opp-detail">${detail}</div></details>`;
   }).join('');
   const filter=seg(formats,fmt,`(v=>{ui.careerRecordFmt=v;render();})`);
-  return `${filter}<div class="career-opponent-header"><span>Opponent</span><span><b>W</b><b>D</b><b>L</b></span></div><div class="career-opponent-list">${body||'<div class="empty">No opponent results retained for this format.</div>'}</div><div class="xs muted" style="margin-top:10px">${national?'Series are counted once using their final series outcome. Tap a country for individual series.':'Match results are counted by opponent. Older seasons without retained opponent fixtures cannot be reconstructed; future seasons are archived automatically. Tap a club for match history.'}</div>`;
+  return `${filter}<div class="career-opponent-header"><span>Opponent</span><span><b>W</b><b>D</b><b>L</b></span></div><div class="career-opponent-list">${body||'<div class="empty">No opponent results retained for this format.</div>'}</div><div class="xs muted" style="margin-top:10px">${national?'Completed bilateral series across this save, including delegated selection. Older missing results cannot be reconstructed. Tap a country for individual series.':'Match results are counted by opponent. Older seasons without retained opponent fixtures cannot be reconstructed; future seasons are archived automatically. Tap a club for match history.'}</div>`;
 }
 function renderGMCareer() {
   const g=game.gm,N=game.nation,side=ui.careerSide||'club',view=ui.careerView||'overview',isNation=side==='nation';
@@ -12746,11 +12804,11 @@ function renderGMCareer() {
   let content='';
   if (view==='cabinet') content=careerTrophyCabinet(isNation);
   else if(isNation) {
-    const series=careerNationSeries();
+    const {rows:series,unresolved}=careerNationSeries();
     const record={w:series.filter(x=>x.wins>x.losses).length,d:series.filter(x=>x.wins===x.losses).length,l:series.filter(x=>x.wins<x.losses).length};
-    const trophyCount=(game.worldHistory||[]).filter(x=>(x.winner==='AUS'||x.winner==='Australia') && /world cup|champions trophy|test championship/i.test(x.event||'')).length;
-    content=view==='overview'?`${careerBoard('Australia · National career',record,series.length,trophyCount,N.conf||0,`${series.length} completed bilateral series recorded`)}${panel('National career',`<div class="rows"><div class="kv"><span>National selector</span><b>${N.gm?'Yes':'No'}</b></div><div class="kv"><span>Series recorded</span><b>${series.length}</b></div><div class="kv"><span>International titles</span><b>${trophyCount}</b></div></div>`,{flush:true})}`
-      :panel('Series records by nation',careerOpponentRecord(series,fmt,true));
+    const trophyCount=[['ODIWC',/odi world cup|50.over world cup/i],['T20WC',/t20 world cup/i],['CHAMP',/champions trophy/i],['WTC',/world test championship|test championship/i]].reduce((n,[k,re])=>n+new Set(nationalTitleYears(k,re)).size,0);
+    content=view==='overview'?`${careerBoard('Australia · National career',record,series.length,trophyCount,N.conf||0,`${series.length} completed bilateral series recorded across this save, including delegated selection.`)}${panel('National career',`<div class="rows"><div class="kv"><span>National selector</span><b>${N.gm?'Yes':'No'}</b></div><div class="kv"><span>Series recorded</span><b>${series.length}</b></div><div class="kv"><span>International titles</span><b>${trophyCount}</b></div></div>`,{flush:true})}`
+      :panel('Series records by nation',careerOpponentRecord(series,fmt,true))+unresolvedAustraliaSeriesPanel(unresolved);
   } else {
     const matches=careerClubMatches();const available=careerWdl(matches);
     // Total historical GM wins/losses are preserved, but historical draws cannot be inferred from missing fixtures.
@@ -12922,15 +12980,15 @@ function intlResultsPanel(onlyAus) {
   return `${intlYearSelect(onlyAus?'ausResultYear':'worldResultYear',years)}<div style="height:9px"></div>${panel(onlyAus?'Australia results':'International results',`<div class="rows">${filtered.map(f=>fixtureRow(f,false)).join('')||'<div class="empty">No recorded results for this year. Previous-season results may not be retained as fixtures.</div>'}</div>${helper}`,{flush:true})}`;
 }
 function australiaSeriesRecords() {
- const all=(game.worldSeriesHistory||[]).filter(x=>x && (x.home==='AUS'||x.away==='AUS'));
+ const {rows:all,unresolved}=careerNationSeries();
  const table={};
- for(const s of all){const opp=s.home==='AUS'?s.away:s.home;const key=opp.startsWith('X_')?opp.slice(2):opp;const r=table[key]||(table[key]={won:0,drawn:0,lost:0});
-   if(!s.winner)r.drawn++;else if(s.winner==='AUS')r.won++;else r.lost++;
+ for(const s of all){const r=table[s.opp]||(table[s.opp]={won:0,drawn:0,lost:0});
+   if(s.wins===s.losses)r.drawn++;else if(s.wins>s.losses)r.won++;else r.lost++;
  }
  const rows=Object.keys(table).sort((a,b)=>(NATIONS[a]||a).localeCompare(NATIONS[b]||b));
  const reviews=(game.internationalSeriesReviews||[]).filter(r=>r.home==='AUS'||r.away==='AUS');
  const summary=reviews.length?panel('Series reviews',`<div class="rows">${reviews.map(r=>`<div class="kv"><span>${r.year} · ${esc(r.fmt)} · ${esc(internationalTeamName(r.home==='AUS'?r.away:r.home))}</span><button class="btn sm" onclick="openInternationalSeriesReview('${r.id}')">Review · ${r.hw}–${r.aw}</button></div>`).join('')}</div>`,{flush:true}):'';
- return `${currentAustraliaSeriesProgress()}${summary}${panel('Completed series by opponent',`<div class="rows">${rows.map(n=>`<div class="kv"><span>${nationTag(n)} ${esc(NATIONS[n]||n)}</span><span class="s">${table[n].won} W · ${table[n].drawn} D · ${table[n].lost} L</span></div>`).join('')||'<div class="empty">No completed Australia series found in the retained series history.</div>'}</div><div class="pb xs muted">Counts completed series, not individual matches. Only series retained in this save are included.</div>`,{flush:true})}`;
+ return `${currentAustraliaSeriesProgress()}${summary}${panel('Completed series by opponent',`<div class="rows">${rows.map(n=>`<div class="kv"><span>${nationTag(n)} ${esc(NATIONS[n]||n)}</span><span class="s">${table[n].won} W · ${table[n].drawn} D · ${table[n].lost} L</span></div>`).join('')||'<div class="empty">No completed Australia series found in the retained series history.</div>'}</div><div class="pb xs muted">Counts completed bilateral series, not individual matches. Only series retained in this save are included.</div>`,{flush:true})}${unresolvedAustraliaSeriesPanel(unresolved)}`;
 }
 function renderNational(){
  const n=game.nation,t=ui.ausView||'team';
