@@ -1504,7 +1504,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.187 Build 264', title: 'Follow-on Rules & Test Captaincy', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.188 Build 265', title: 'Match Completion & Statistical Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -7778,7 +7778,18 @@ function matchWear(M, inXI) {
     p.form = clamp(Math.round(p.form * 0.75 + matchPerformance(M, id) * 0.25), 15, 92);
   });
 }
+// B265: one commit per completed match instance. A rescheduled abandonment
+// has no fixture result, so its attempt marker must also survive a save/reload.
 function applyMatch(M) {
+  if (!M || !M.done || !M.result || M.careerCommitted) return false;
+  const fx = fixtureById(M.fxId);
+  if (!fx) return false;
+  if (fx.result) { M.careerCommitted = true; return false; }
+  applyMatchOnce(M);
+  M.careerCommitted = true;
+  return true;
+}
+function applyMatchOnce(M) {
   // Trust rebuilds a little with every match the coach runs; a used pre-match override is spent.
   if (isUserTeam(M.home) || isUserTeam(M.away)) { game.coachRel = clamp((game.coachRel != null ? game.coachRel : 60) + 1, 0, 85); if (game.matchOverride && game.matchOverride.fx === M.fxId) game.matchOverride = null; }
   if (COMPS[M.comp].intl) return applyIntlMatch(M);
@@ -11209,6 +11220,8 @@ function actbarHtml() {
 }
 function render() {
   if (!game) return;
+  // Also recover an older save parked at a completed live match.
+  commitCompletedLive();
   // Assign a successor if retirement, trades or a loaded legacy career left the role vacant.
   if (ensureClubCaptain()) autosave();
   normaliseRoute();
@@ -11226,7 +11239,7 @@ function render() {
   tc.classList.add('hidden');
   tc.textContent = game.live ? 'Match ▸' : game.phase !== 'season' ? 'Next ▸' : game.pendingFx ? 'Match day ▸' : 'Continue ▸';
 }
-function enterApp() { reconcileInternationalSeriesReviews(); if(game.phase==='season'&&!game.live)prepareWtcFinal(); $('launch').classList.add('hidden'); $('app').classList.remove('hidden'); ui.page = game.live ? 'live' : 'home'; startAutosaveTicker(); render(); if(ui.page==='home')setTimeout(()=>{if(showPendingPostMatchReports())return; if(showPendingWorldCupReview()||showPendingWorldCupPreview()||showPendingChampionsTrophyBrief())return; if(ui.page==='home' && homeNotices().some(n=>n.action && !noticeDismissed(n)) && !$('modalRoot').innerHTML)attentionSheet();},250); }
+function enterApp() { commitCompletedLive(); reconcileInternationalSeriesReviews(); if(game.phase==='season'&&!game.live)prepareWtcFinal(); $('launch').classList.add('hidden'); $('app').classList.remove('hidden'); ui.page = game.live ? 'live' : 'home'; startAutosaveTicker(); render(); if(ui.page==='home')setTimeout(()=>{if(showPendingPostMatchReports())return; if(showPendingWorldCupReview()||showPendingWorldCupPreview()||showPendingChampionsTrophyBrief())return; if(ui.page==='home' && homeNotices().some(n=>n.action && !noticeDismissed(n)) && !$('modalRoot').innerHTML)attentionSheet();},250); }
 
 // §16 LAUNCH, MENU, HELP -----------------------------------------------------------
 // Build 085: full-page Basketball-aligned career flow; existing save keys and data remain intact.
@@ -14282,6 +14295,7 @@ function liveStep(mode) {
   if (endInn && endInn.closed && !M.done && (M.fmt !== 'FC' ? M.innings.length >= 2 : predictNextBat(M) === null)) nextInnings(M);
   // Preserve the active scorecard or wagon-wheel innings and reading position.
   const beforeY = window.scrollY || document.documentElement.scrollTop || 0;
+  commitCompletedLive();
   autosave(); render(); window.scrollTo(0, beforeY); setTimeout(openPendingWeather, 0);
 }
 // Build 158: the main live button follows the chosen step (ball or over); other choices are one-off jumps.
@@ -14296,7 +14310,7 @@ function startNextInnings() {
   const M = game.live; if (!M || M.done) return;
   const before = M.innings.length;
   nextInnings(M);
-  if (M.done) { /* the result banner above the tabs shows the result */ }
+  if (M.done) { commitCompletedLive(); }
   else if (M.innings.length > before) { const me = liveMyTeam(M); M.log.unshift({ cls:'sys', text: inningsIntro(M, curInn(M)) }); M.log.unshift({ cls:'sys', text: `Coach's plan: ${briefSummary(tacticsFor(M, me))}.` }); }
   autosave(); render(); window.scrollTo(0, 0);
 }
@@ -14313,12 +14327,24 @@ function inningsSummary(M, inn) {
   }
   return t;
 }
-function showMatchReview() { if (!game.live || !game.live.done) return; ui.matchReview = true; render(); window.scrollTo(0, 0); }
+// Commit before any finished-match screen or player profile is exposed.
+// Keep the live match object for the final over and review until Done.
+function commitCompletedLive() {
+  const M = game?.live;
+  if (!M || !M.done || !M.result || M.careerCommitted) return false;
+  const fx = fixtureById(M.fxId);
+  if (!fx) return false;
+  if (!fx.result) setBusy(fx, M);
+  const committed = applyMatch(M);
+  autosave();
+  return committed;
+}
+function showMatchReview() { if (!game.live || !game.live.done) return; commitCompletedLive(); ui.matchReview = true; render(); window.scrollTo(0, 0); }
 function backToFinalOver() { if (!game.live || !game.live.done) return; ui.matchReview = false; render(); window.scrollTo(0, 0); }
 function finishLive() {
   const M = game.live; if (!M || !M.done) return;
-  setBusy(fixtureById(M.fxId), M);
-  applyMatch(M);
+  commitCompletedLive();
+  if (!M.careerCommitted) return;
   const fxId = M.fxId;
   game.live = null; game.pendingFx = null; ui.matchReview = false;
   autosave(); go('home'); showPendingPostMatchReports();
