@@ -1504,7 +1504,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.185 Build 262', title: 'Weather & Climate Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.186 Build 263', title: 'Pitch & Playing Conditions Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2877,7 +2877,7 @@ function testSurfaceLogit(M) {
   let x = -0.01; // Build 241 Test term, unchanged
   if (!M.cond) return x;
   const s = testSurfaceScale(M);
-  x += TEST_CAL_242.lifeK * s * (matchDayIndex(M) - TEST_CAL_242.lifeMid);
+  x += TEST_CAL_242.lifeK * s * (matchPitchWearStage(M) - TEST_CAL_242.lifeMid);
   if (M.innings.length === 4) x += TEST_CAL_242.fourthInnings * s;
   return x;
 }
@@ -3831,9 +3831,9 @@ function matchSummary(M) {
 const PITCHES = {
   standard: { label:'Good cricket wicket', pace:1.00, spin:1.00, bat:1.00, note:'Even contest. Something for everyone if they work for it.' },
   green:    { label:'Green seamer',        pace:1.07, spin:0.94, bat:0.94, note:'A tinge of grass. Seamers will enjoy the first session.' },
-  flat:     { label:'Flat road',           pace:0.95, spin:0.96, bat:1.08, note:'Very little in it for the bowlers. Expect big totals.' },
-  dry:      { label:'Dry and abrasive',    pace:0.98, spin:1.09, bat:0.98, note:'Dry surface. Turn and reverse swing will come into it.' },
-  cracked:  { label:'Cracked and uneven',  pace:1.04, spin:1.11, bat:0.92, note:'Cracks are already showing. Batting will get harder every day.' }
+  flat:     { label:'Flat batting wicket',           pace:0.95, spin:0.96, bat:1.08, note:'Very little in it for the bowlers. Expect big totals.' },
+  dry:      { label:'Dry and abrasive',    pace:0.98, spin:1.09, bat:0.98, note:'Dry surface. Increasing assistance to spin is possible.' },
+  cracked:  { label:'Cracked and uneven',  pace:1.04, spin:1.11, bat:0.92, note:'Cracks are visible. Batting may become harder as play progresses.' }
 };
 const SKIES = {
   sunny:    { label:'Sunny',          pace:1.00, bat:1.02, rain:0 },
@@ -3994,7 +3994,7 @@ function rollConditions(M, fx) {
   }
   const v = teamDef(M.venue), F = FORMATS[M.fmt];
   const rng=weatherRng(fx,M.venue);
-  const c = { weatherBuild:262, pitch: rollPitch(M.fmt, groundIsNewModel(M)?v:{...v,id:'legacy-'+v.id}), days: [], ...(groundIsNewModel(M)?{venuePitchBuild:231}: {}) };
+  const c = { weatherBuild:262, pitchWearBuild:263, pitch: rollPitch(M.fmt, groundIsNewModel(M)?v:{...v,id:'legacy-'+v.id}), days: [], ...(groundIsNewModel(M)?{venuePitchBuild:231}: {}) };
   if(groundIsNewModel(M)&&M.dayNight)M.notes.push(M.comp==='TEST'?'Day/night Test under lights with a pink ball.':'Day/night fixture under lights.');
   if (M.fmt === 'FC') {
     const nd = M.comp === 'TEST' ? 5 : 4, opd = oversPerDayFor(M.comp);
@@ -4115,13 +4115,24 @@ const PITCH_WEAR = {
   dry:      { pace:[1,1,0.99,0.99,0.98], spin:[1,1.02,1.04,1.06,1.08], bat:[1,0.99,0.98,0.97,0.96] },
   cracked:  { pace:[1,1.01,1.02,1.03,1.04], spin:[1,1.02,1.04,1.06,1.08], bat:[1,0.99,0.97,0.95,0.94] }
 };
+// B263: advance wear at each playing-day boundary by the equivalent overs actually played.
+// Preserve dry-match day curves and existing saved conditions; a washout adds no wear.
+function pitchWearStage(cond, day, fmt){
+ if(fmt!=='FC')return 0;
+ if(cond?.pitchWearBuild!==263)return day;
+ const opd=cond.opd||FORMATS.FC.oversPerDay;
+ return (cond.days||[]).slice(0,day).reduce((n,d)=>n+Math.max(0,opd-(d.lost||0)),0)/opd;
+}
+function matchPitchWearStage(M){return pitchWearStage(M.cond,matchDayIndex(M),M.fmt);}
 function pitchDayFactor(pitch, key, dayIndex, fmt) {
   if (fmt !== 'FC') return 1;
   const curve = (PITCH_WEAR[pitch] || PITCH_WEAR.standard)[key];
-  return curve[Math.max(0,Math.min(curve.length - 1, dayIndex || 0))];
+  const pos=clamp(dayIndex||0,0,curve.length-1),lo=Math.floor(pos),hi=Math.ceil(pos);
+  return curve[lo]+(curve[hi]-curve[lo])*(pos-lo);
 }
 function pitchDayGrades(pitch, venue, dayIndex, fmt, cond=null, model=190) {
  const pt=PITCHES[pitch]||PITCHES.standard, result={};
+ dayIndex=pitchWearStage(cond,dayIndex,fmt);
  const profile=model===190?groundProfile(venue.id):null;
  const old=model===190?LEGACY_GROUND_IDENTITIES[venue.id]:null;
  for(const k of ['pace','spin','bat']){
@@ -4134,9 +4145,9 @@ function pitchDayGrades(pitch, venue, dayIndex, fmt, cond=null, model=190) {
 function condFactor(M,k){
  const v=teamDef(M.venue), profile=groundIsNewModel(M)?groundProfile(M.venue):null, old=groundIsNewModel(M)?LEGACY_GROUND_IDENTITIES[M.venue]:null;
  if(!M.cond)return old?1:v[k];
- const day=matchDayIndex(M),wear=old&&M.fmt==='FC'&&day>=2?old.wear||1:1;
- const factor=M.cond.venuePitchBuild===231&&profile?venuePitchFactor(profile,k,day,M.fmt):old?(k==='spin'?wear:k==='bat'?1/wear:1):v[k];
- return factor*PITCHES[M.cond.pitch][k]*pitchDayFactor(M.cond.pitch,k,day,M.fmt)*(SKIES[M.cond.days[day].sky][k]||1);
+ const day=matchDayIndex(M),stage=matchPitchWearStage(M),wear=old&&M.fmt==='FC'&&stage>=2?old.wear||1:1;
+ const factor=M.cond.venuePitchBuild===231&&profile?venuePitchFactor(profile,k,stage,M.fmt):old?(k==='spin'?wear:k==='bat'?1/wear:1):v[k];
+ return factor*PITCHES[M.cond.pitch][k]*pitchDayFactor(M.cond.pitch,k,stage,M.fmt)*(SKIES[M.cond.days[day].sky][k]||1);
 }
 function mOvers(M) { return M.overs || FORMATS[M.fmt].overs; }
 function mQuota(M) { return M.fmt==='T20'&&M.overs&&M.overs<10?2:M.overs?Math.max(1,Math.ceil(M.overs/5)):FORMATS[M.fmt].quota; }
@@ -14030,7 +14041,7 @@ function renderMatchday() {
   const avgO=s=>Math.round(mean(s.order.map(id=>overall(P(id),fmt))));
   const scouted=game.scoutedFx[fx.id];
   const main=`${panel('',`<div class="hero matchday-hero ${isNationalFixture(fx)?'matchday-national':''}"><span class="matchday-crest" onclick="showTeam('${fx.home}')">${badge(fx.home,true)}</span><div class="mid"><div class="comp">${fixtureContextLabel(fx)||matchKind(fx.comp)} · ${fmt==='FC'?(fx.comp==='TEST'?'5 days':'4 days'):(pre.overs||FORMATS[fmt].overs)+' overs'}</div><div class="vs matchday-name">${esc(teamDef(fx.home).nick)} v ${esc(teamDef(fx.away).nick)}</div><div class="meta">${esc(venueMeta(fx.venue||fx.home).name)}${fx.dayNight?' · Day/night':''}</div>${fixtureNeutralLabel(fx)?`<div class="neutral-venue">${esc(fixtureNeutralLabel(fx))}</div>`:''}</div><span class="matchday-crest" onclick="showTeam('${fx.away}')">${badge(fx.away,true)}</span></div>
-  ${bilateralSeriesHtml(fx)}${pitchReport(pre,v,fmt,'',fx)}${fmt==='FC'?forecastRow(pre,fmt,fx):''}
+  ${bilateralSeriesHtml(fx)}${pitchReport(pre,v,fmt,'',fx)}${fmt==='FC'?forecastRow(pre,fmt,fx):whiteBallForecast(pre,fmt)}
   ${(()=>{const busy=isClash(fx),cl=busy?[]:clashesWith(fx);if(!busy&&!cl.length)return '';const txt=busy?`You are still at ${esc(busyLabel())}.`:`${cl.map(f=>esc(fxLabel(f))).join(', ')} falls during this match.`;const can=busy||askClash(fx);return `<div class="clash-line"><span>${txt}${can?'':' Your staff run it if this match is still going.'}</span>${can?`<button class="link" onclick="handToStaff('${fx.id}')">Let staff run this match</button>`:''}</div>`;})()}
   ${mine.replaced&&mine.replaced.length?`<div class="xs" style="margin-top:8px"><span class="muted">Team news:</span> ${mine.replaced.map(([o,n])=>`${esc(o.last)} out, ${esc(n.last)} in.`).join(' ')}</div>`:''}
   <button class="btn block" style="margin-top:12px" onclick="analystSheet()">Analyst report</button>`)}
@@ -14054,8 +14065,8 @@ const BAT_WORD = g => g >= 9 ? 'Excellent' : g >= 7 ? 'Good' : g >= 5 ? 'Fair' :
 // One sentence from the grades, so the summary always matches the numbers.
 function pitchSummary(g, fmt) {
   const bat = g.bat <= 2 ? 'Very hard to bat.' : g.bat <= 4 ? 'Hard work for batters.' : g.bat >= 9 ? 'A batting paradise.' : g.bat >= 7 ? 'Good for batting.' : 'An even contest.';
-  const pace = g.pace >= 9 ? ' The ball will zip and seam all match.' : g.pace >= 7 ? ' Seamers will get help, especially early.' : g.pace <= 2 ? ' Little for the quicks.' : '';
-  const spin = g.spin >= 9 ? (fmt === 'FC' ? ' Big turn as it wears.' : ' Spinners will be hard to score off.') : g.spin >= 7 ? ' Spin will play a part.' : g.spin <= 2 ? ' Spinners will barely feature.' : '';
+  const pace = g.pace >= 9 ? ' Strong assistance for pace bowling.' : g.pace >= 7 ? ' Some additional assistance for pace bowling.' : g.pace <= 2 ? ' Little for the quicks.' : '';
+  const spin = g.spin >= 9 ? (fmt === 'FC' ? ' Big turn as it wears.' : ' Spinners will be hard to score off.') : g.spin >= 7 ? ' Spin will play a part.' : g.spin <= 2 ? ' Limited assistance from the surface for spin.' : '';
   return (bat + pace + spin).trim();
 }
 const PITCH_OUTLOOK = {
@@ -14066,8 +14077,8 @@ const PITCH_OUTLOOK = {
   cracked: 'Uneven bounce may increase as cracks develop, making batting more difficult.'
 };
 const PITCH_WB = {
-  standard: 'A fair surface for both sides.', green: 'Seamers will enjoy the new ball.', flat: 'Expect a big total and a fast outfield.',
-  dry: 'Slow and turning. Spinners will be hard to hit.', cracked: 'Variable bounce. Hard to time the ball.'
+  standard: 'A fair surface for both sides.', green: 'Seamers will enjoy the new ball.', flat: 'Favourable batting conditions.',
+  dry: 'Dry surface with assistance for spin.', cracked: 'Variable bounce. Hard to time the ball.'
 };
 const PITCH_LOOK = {
   standard: { fill: '#a99a5e', stripe: '#b5a66a' }, green: { fill: '#5f8a45', stripe: '#6d9a50' },
@@ -14082,6 +14093,22 @@ function pitchSvg(key) {
     <path d="M4 24 H40 M4 116 H40" stroke="#f3f0e6" stroke-width="1.4"/><path d="M10 14 V30 M34 14 V30 M10 110 V126 M34 110 V126" stroke="#f3f0e6" stroke-width="1"/>
     <g fill="#f3f0e6"><rect x="19" y="18" width="1.6" height="5"/><rect x="21.2" y="18" width="1.6" height="5"/><rect x="23.4" y="18" width="1.6" height="5"/><rect x="19" y="117" width="1.6" height="5"/><rect x="21.2" y="117" width="1.6" height="5"/><rect x="23.4" y="117" width="1.6" height="5"/></g></svg>`;
 }
+function pitchCharacteristic(key, g, profile){
+ const type=profile?.type;
+ if(g.bat<=4&&g.pace>=7&&g.spin>=7)return 'Difficult batting surface';
+ if(g.spin>=7&&g.spin>g.pace&&(key==='dry'||key==='cracked')&&type==='spin')return 'Dusty turner';
+ if(g.spin>=7&&g.spin>g.pace)return 'Spin friendly';
+ if(type==='pace'&&key==='standard'&&g.pace>=5)return 'Hard and bouncy';
+ if(g.pace>=7&&g.pace>=g.spin)return 'Seam friendly';
+ if(g.bat>=7&&g.bat>=Math.max(g.pace,g.spin))return 'Batting friendly';
+ if(type==='slow'&&(key==='standard'||key==='dry')&&g.pace<=6)return 'Slow and low';
+ return 'Balanced surface';
+}
+function whiteBallForecast(pre,fmt){
+ const d=pre.cond.days[0],total=FORMATS[fmt].overs;
+ const available=pre.abandoned?0:(pre.overs||total);
+ return `<div class="pitch-rep" style="align-items:center;gap:12px;margin-top:8px"><svg viewBox="0 0 24 24" style="width:30px;height:30px;flex:none" aria-hidden="true">${SKY_ICON[d.sky]||''}</svg><div class="grow"><b>Match forecast</b><div class="xs muted">${esc(SKY_SHORT[d.sky])} · ${pre.abandoned?'Abandoned before play':d.lost?`${d.lost} overs lost per side`:'No overs lost'}</div></div><b>${available} overs${pre.abandoned?'':' / side'}</b></div>`;
+}
 function pitchReport(pre, v, fmt, wx, fx) {
   const key = pre.cond.pitch, pt = PITCHES[key];
   const g = pitchDayGrades(key, v, 0, fmt,pre.cond,fx?.venueModel||0);
@@ -14090,7 +14117,7 @@ function pitchReport(pre, v, fmt, wx, fx) {
   const matchDays = fmt === 'FC' ? (pre.cond.days && pre.cond.days.length) || (fx && fx.comp === 'TEST' ? 5 : 4) : 1;
   const grades = Array.from({length:matchDays}, (_,d) => pitchDayGrades(key, v, d, fmt,pre.cond,fx?.venueModel||0));
   const top = Math.max(g.pace, g.spin);
-  const verdict = top >= 8 ? (g.spin > g.pace ? 'Helps the spinners' : 'Helps the seamers') : g.bat >= 8 ? 'Batting surface' : top <= 6 && g.bat <= 6 ? 'Slow and low' : 'Even contest';
+  const verdict = pitchCharacteristic(key,g,groundProfile(fx?.venue||v.id));
   // Day-one bars retain their existing appearance. A darker gold band highlights
   // the range reached over the full multi-day match, without adding another table.
   const bar = (label, field) => {
@@ -14109,7 +14136,7 @@ function pitchReport(pre, v, fmt, wx, fx) {
   return `<div class="pitch-rep">${pitchSvg(key)}<div class="grow">
     <div class="flex" style="gap:6px;align-items:baseline;flex-wrap:wrap"><b>${pt.label}</b><span class="xs muted">· ${verdict}</span>${wx ? `<span class="pitch-wx"><svg viewBox="0 0 24 24" aria-hidden="true">${SKY_ICON[wx.sky]}</svg>${SKY_SHORT[wx.sky]}${wx.lost ? ' · ' + wx.lost + ' ov lost' : ''}</span>` : ''}</div>
     ${bar('Pace', 'pace')}${bar('Spin', 'spin')}${bar('Batting', 'bat')}
-    <div class="xs muted" style="margin-top:5px">${pitchSummary(g, fmt)}${fmt === 'FC' ? ` Gold band: days 1–${matchDays}.` : ''}</div>
+    <div class="xs muted" style="margin-top:5px">${pitchSummary(g, fmt)}${fmt === 'FC' ? ` Gold band: forecast range across ${matchDays} days.` : ''}</div>
   </div></div>`;
 }
 const SKY_ICON = {
@@ -14129,7 +14156,8 @@ function analystSheet() {
   const fx = fixtureById(game.pendingFx), fmt = COMPS[fx.comp].fmt, me = myTeamIn(fx), opp = me === fx.home ? fx.away : fx.home;
   const theirs = selectXI(opp, fmt), scouted = game.scoutedFx[fx.id];
   const an = me === 'AUS' ? null : staffIn(me, 'analyst');
-  sheet(`Analyst report · ${teamName(opp)}`, an ? `${esc(an.first + ' ' + an.last)} · rated ${an.rating}` : 'Analyst report', `<div class="xs muted" style="margin-bottom:8px">Plans that hit a weakness take more wickets. Scouting sharpens them.</div>
+  const pre=previewConditions(fx),v=teamDef(fx.venue||fx.home);
+  sheet(`Analyst report · ${teamName(opp)}`, an ? `${esc(an.first + ' ' + an.last)} · rated ${an.rating}` : 'Analyst report', `${pitchReport(pre,v,fmt,null,fx)}${fmt==='FC'?forecastRow(pre,fmt,fx):whiteBallForecast(pre,fmt)}<div class="xs muted" style="margin:8px 0">Plans that hit a weakness take more wickets. Scouting sharpens them.</div>
     <div class="panel"><div class="rows">${theirs.order.map((id, i) => { const p = P(id); const pl = analystPlan(fmt, me, id, false, fx.id + me);
       return `<div class="row" style="align-items:flex-start"><span class="n">${i + 1}</span><div class="stack"><div class="main-t">${esc(pname(p))} <span class="xs dim">${ROLES[p.role].short}</span></div><div class="xs" style="margin-top:2px">${scoutingHtml(p)}</div><div class="xs" style="margin-top:4px;color:var(--cyan)">Plan: ${esc(planLabel(pl))}</div></div></div>`; }).join('')}</div></div>`,
     { flush: false, foot: scouted ? `<button class="btn pri" onclick="closeModal()">Done</button>` : `<button class="btn" onclick="scoutOpposition('${fx.id}','${opp}');analystSheet()">Commission scouting</button><button class="btn pri" onclick="closeModal()">Done</button>` });
@@ -14583,7 +14611,7 @@ function breakRecap(M, r) {
   }
   const d = r.dayStats || {runs:0,wkts:0,overs:0,bat:[],bowl:[]}, nd = M.cond.days[r.day + 1];
   const potd = (() => { const b = d.bat[0], w = d.bowl[0]; if (!b && !w) return null; if (w && (!b || w[1] * 22 >= b[1])) return `${esc(pname(P(w[0])))} · ${w[1]}/${w[2]}`; return `${esc(pname(P(b[0])))} · ${b[1]} runs`; })();
-  const trend = nd ? (r.day + 2 >= 3 ? 'The surface is wearing: spinners get more help each day, quicks a little less.' : PITCH_OUTLOOK[M.cond.pitch]) : '';
+  const trend = nd ? (M.cond.pitchWearBuild===263&&nd.lost>=dayOpd(M)?'No additional playing wear expected during a washout.':PITCH_OUTLOOK[M.cond.pitch]) : '';
   const summary = M.innings.map((i,idx) => `<div class="day-innings-row"><div class="day-innings-team">${broadcastBadge(i.bat)}<span>${esc(teamName(i.bat))}${idx === M.innings.length - 1 && !i.closed ? '<small> · batting</small>' : ''}</span></div><div class="day-innings-fig"><b>${i.runs}/${i.wkts}</b><small>${oversStr(i.balls)} ov</small></div></div>`).join('');
   const breaks = (r.breaks || []).map(x => `<div class="day-session-row"><span>${{ lunch:'Lunch',tea:'Tea',stumps:'Stumps' }[x.type] || esc(x.type)}</span><b>${esc(x.score)}</b></div>`).join('');
   const next = nd ? `<div class="day-next"><div class="day-next-heading"><span class="day-step">NEXT</span><b>Day ${r.day + 2}</b></div><div class="day-weather"><svg viewBox="0 0 24 24" aria-hidden="true">${SKY_ICON[nd.sky] || ''}</svg><div><strong>Weather · ${esc(SKY_SHORT[nd.sky])}${nd.lost ? ` · approximately ${nd.lost} overs lost` : ''}</strong><span>Pitch · ${esc(trend)}</span></div></div></div>` : '';
