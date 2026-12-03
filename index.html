@@ -1504,7 +1504,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.183 Build 260', title: 'Eden Park and Interface Palette Consistency', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.185 Build 262', title: 'Weather & Climate Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -3229,7 +3229,7 @@ function chooseBowler(M, inn) {
   const lead=whiteBallLeadership(M,inn.bowl), remaining=total-inn.overNo;
   const manual=whiteBallManual(M,inn.bowl);
   const used=id=>Math.floor((inn.bw[id]?.balls||0)/6);
-  const rem=id=>Math.max(0,quota-used(id));
+  const rem=id=>Math.max(0,bowlerQuota(M,inn,id)-used(id));
   const eligible=ids.filter(id=>id!==keeper&&id!==inn.lastBowler&&rem(id)>0&&P(id));
   const specialists=ids.filter(id=>id!==keeper&&P(id)&&canBowl(P(id))&&!isPartTimer(P(id)));
   const deathScore=id=>{const p=P(id);return .60*matchBowlSkill(p,fmt)+.25*(p.sk.death||50)+.10*(p.sk.acc||60)+.05*(p.sk.vari||60)-Math.max(0,80-p.fitness)*.25;};
@@ -3487,6 +3487,7 @@ function simBall(M) {
   if (M.fmt === 'FC' && M.live) {
     const d = matchDayIndex(M);
     if (M.dayLogged !== d) {
+      for(let skip=(M.dayLogged??-1)+1;skip<d;skip++){const prev=M.cond.days[skip];if(!prev.reserve&&prev.lost===dayOpd(M))registerMatchWeather(M,'washout-'+skip,`Day ${skip+1}: washed out. No play.`,prev.lost,`Day ${skip+1} · Rain`);}
       M.dayLogged = d;
       const dd = M.cond.days[d];
       M.log.unshift({ cls:'sys', text: dd.reserve ? `Reserve day: ${SKIES[dd.sky].label}. Up to ${dd.recover} overs to make up lost time.` : `Day ${d + 1}: ${SKIES[dd.sky].label}.` });
@@ -3631,33 +3632,73 @@ function finishMatch(M) {
   M.potm = playerOfMatch(M);
 }
 
-function playerOfMatch(M) {
-  const score = {};
-  const add = (id, v) => score[id] = (score[id] || 0) + v;
-  const par = { FC:{ sr:50, rr:3.3 }, OD:{ sr:85, rr:5.6 }, T20:{ sr:135, rr:8.3 } }[M.fmt];
-  M.innings.forEach(inn => {
-    inn.card.forEach(c => {
-      if (!c.in) return;
-      let v = c.r + (c.r >= 50 ? 10 : 0) + (c.r >= 100 ? 20 : 0);
-      if (M.fmt !== 'FC' && c.b >= 8) v += (c.r / c.b * 100 - par.sr) * 0.12;
-      add(c.id, v);
-      if (c.out && c.out.fielder) add(c.out.fielder, 5);
-    });
-    Object.entries(inn.bw).forEach(([id, b]) => {
-      let v = b.w * (M.fmt === 'FC' ? 18 : 22);
-      if (M.fmt !== 'FC' && b.balls) v -= (b.r / (b.balls / 6) - par.rr) * (b.balls / 6) * 1.6;
-      add(id, v);
-    });
-  });
-  const win = M.result.winner;
-  let best = null, bs = -1e9;
-  Object.entries(score).forEach(([id, v]) => {
-    const p = P(id); const own = M.xi[win] && M.xi[win].includes(id);
-    const s = v * (own ? 1.15 : 1);
-    if (s > bs) { bs = s; best = id; }
-  });
-  return best;
+// B261: fixed Legacy Performance Index. Read-only assessment; no RNG or rating bonuses.
+const LPI_RULES={FC:{w:25,sr:50,rr:3.3,balls:24},OD:{w:30,sr:85,rr:5.6,balls:18},T20:{w:25,sr:135,rr:8.3,balls:8}};
+const LPI_WEIGHTS={FC:6,OD:3,T20:2};
+function lpiMatch(M){
+ const out={},r=LPI_RULES[M.fmt];
+ if(!r||M.abandoned||M.result?.noResult||!M.innings?.some(i=>i.balls>0))return [];
+ const get=id=>out[id]||(out[id]={id,bat:0,bowl:0,field:0,runs:0,wickets:0});
+ for(const inn of M.innings){
+  const overs=Math.max(1,(inn.balls||0)/6),rate=(inn.runs||0)/overs;
+  // Observed scoring environment, shrunk toward format par for short innings.
+  const reliability=Math.min(1,(inn.balls||0)/(M.fmt==='FC'?180:M.fmt==='OD'?120:48));
+  const context=clamp((rate/r.rr-1)*.25*reliability,-.15,.15);
+  const par=r.rr+(rate-r.rr)*reliability*.6;
+  const quality={};
+  for(const [pos,c] of (inn.card||[]).entries()){
+   if(c.in){const p=get(c.id),runs=c.r||0,b=c.b||0;
+    const efficiency=M.fmt==='FC'||b<r.balls?0:clamp((runs/b*100/(par*100/6)-1)*.2,-.15,.15);
+    const share=inn.runs>=50&&runs>=20?clamp((runs/inn.runs-.18)*.25,0,.10):0;
+    p.runs+=runs;p.bat+=runs*(1+clamp(-context+efficiency+share,-.3,.3));}
+   const d=c.out;if(!d)continue;
+   if(d.bowler&&d.how!=='run out')quality[d.bowler]=(quality[d.bowler]||0)+(pos<4?1.15:pos<7?1.05:pos<9?.9:.75)-1;
+   if(d.fielder){const keeper=M.keeper?.[inn.bowl]===d.fielder||d.how==='caught behind';
+    const points=d.how==='run out'?8:d.how==='stumped'?6:d.how==='caught'||d.how==='caught behind'?(keeper?3:5):0;
+    get(d.fielder).field+=points;}
+  }
+  for(const b of (Array.isArray(inn.bw)?inn.bw:Object.entries(inn.bw||{}).map(([id,x])=>({id,...x})))){
+   const p=get(b.id),balls=b.balls||0,w=b.w||0; p.wickets+=w;
+   const expected=par*balls/6, saved=expected-(b.r||0);
+   const base=w*r.w, qualityDelta=r.w*clamp(quality[b.id]||0,-.25*w,.2*w);
+   const econ=balls>=r.balls?clamp(saved*.65,-.20*base,.20*base):0;
+   const containment=balls>=r.balls&&w===0?clamp(saved*.4,0,r.w*.55):0;
+   p.bowl+=base+clamp(base*context+qualityDelta+econ,-.3*base,.3*base)+containment;
+  }
+ }
+ const winners=M.xi?.[M.result?.winner]||[];
+ return Object.values(out).map(p=>({...p,score:Math.round((p.bat+p.bowl+p.field)*(winners.includes(p.id)?1.05:1)*100)/100})).filter(p=>p.score>0).sort((a,b)=>b.score-a.score||String(a.id).localeCompare(String(b.id)));
 }
+function playerOfMatch(M){return lpiMatch(M)[0]?.id||null;}
+function lpiEligible(f){return !!f.result&&!f.result.noResult&&!/Not played|not contested|abandoned/i.test(f.result.text||'')&&f.result.summary!=='No play';}
+function lpiGroup(f){return f.comp==='WC'?'T:T20WC':f.event==='ODIWC'||f.event==='CT'?'T:'+f.event:seriesReviewKey(f)?'S:'+seriesReviewKey(f):null;}
+function lpiRecord(f,M){
+ if(!f||!lpiEligible(f)||M.abandoned||M.result?.noResult)return;
+ const l=game.season.lpi||(game.season.lpi={version:1,year:game.year,legacySeason:game.season.fixtures.some(x=>x.id!==f.id&&lpiEligible(x)),seen:{},players:{dom:{},intl:{}},groups:{},distribution:{}});
+ if(l.seen[f.id])return;
+ const scores=lpiMatch(M);
+ const domain=COMPS[f.comp]?.intl?'intl':'dom',fmt=M.fmt;
+ l.seen[f.id]=1;
+ const g=lpiGroup(f); const totals=g?(l.groups[g]||(l.groups[g]={players:{}})).players:null;
+ for(const [i,p] of scores.entries()){
+  const row=l.players[domain][p.id]||(l.players[domain][p.id]={});
+  const v=row[fmt]||(row[fmt]=[0,0,0,0]);v[0]+=Math.max(0,3-i);v[1]+=p.score;v[2]+=p.bat;v[3]+=p.bowl;
+  if(totals){const a=totals[p.id]||(totals[p.id]=[0,0,0]);a[0]+=p.score;a[1]+=p.runs;a[2]+=p.wickets;}
+ }
+ if(!scores.length)return;
+ const role=P(scores[0].id)?group(P(scores[0].id)):'unknown';
+ const key=f.comp+(f.event?' '+f.event:'');const d=l.distribution[key]||(l.distribution[key]={});d[role]=(d[role]||0)+1;
+}
+function lpiComplete(fixtures){const l=game.season.lpi,eligible=fixtures.filter(lpiEligible);return !!l&&eligible.length>0&&eligible.every(f=>l.seen[f.id]);}
+function lpiGroupWinner(fixtures){
+ if(!lpiComplete(fixtures))return null;
+ const key=lpiGroup(fixtures[0]),rows=game.season.lpi.groups?.[key]?.players||{};
+ const best=Object.entries(rows).sort((a,b)=>b[1][0]-a[1][0]||a[0].localeCompare(b[0]))[0];
+ return best?{id:best[0],score:best[1][0],runs:best[1][1],wickets:best[1][2]}:null;
+}
+function lpiAnnual(domain){if(game.season.lpi?.legacySeason)return null;return lpiComplete(game.season.fixtures.filter(f=>COMPS[f.comp]&&!!COMPS[f.comp].intl===(domain==='intl')))?game.season.lpi.players[domain]:null;}
+function lpiVotes(rows,id,fmt){const p=rows[id]||{};return fmt?(p[fmt]?.[0]||0):Object.keys(LPI_WEIGHTS).reduce((n,f)=>n+(p[f]?.[0]||0)*LPI_WEIGHTS[f],0);}
+function lpiDiagnostic(){const l=game.season.lpi;return {method:'LPI v1',year:game.year,recordedMatches:Object.keys(l?.seen||{}).length,matchAwardsByRole:l?.distribution||{},annualCoverage:{dom:!!lpiAnnual('dom'),intl:!!lpiAnnual('intl')}};}
 
 // Quick sim a whole match (used for AI fixtures and the user's quick sims).
 const diagnosticFastTiming={count:0,totalMs:0,maxMs:0,guardLimit:0};
@@ -3864,16 +3905,66 @@ function rollPitch(fmt, v) {
   const w = profile ? {standard:5,green:profile.lean==='green'?3.1:1.8,flat:profile.lean==='flat'?3.1:2,dry:profile.lean==='dry'?3:1.9,cracked:fmt==='FC'?(profile.lean==='dry'?0.95:0.55):0} : { standard:5, green:2 + (v.pace - 1) * 45, flat:2 + (v.bat - 1) * 45, dry:2 + (v.spin - 1) * 45, cracked: fmt === 'FC' ? 0.6 + (v.spin - 1) * 20 : 0 };
   return weightedPick(Object.keys(w), k => Math.max(0.2, w[k]));
 }
-function rollSky(day, v) {
-  const month = dateOf(day).getUTCMonth(); // 9=Oct ... 2=Mar
-  const summer = month === 11 || month === 0 || month === 1;
-  const w = { sunny:5, hot: summer ? 3 : 0.8, overcast: 2, showers: 1.1, rain: 0.45 };
-  if (v.id === 'TAS') { w.overcast += 2; w.showers += 0.6; }
-  if (v.id === 'QLD' && summer) { w.showers += 0.8; w.rain += 0.3; }
-  if (v.id === 'WA') { w.hot += 1.5; w.showers *= 0.5; w.rain *= 0.4; }
-  if (v.id === 'VIC' && !summer) { w.overcast += 1; w.showers += 0.4; }
-  return weightedPick(Object.keys(w), k => w[k]);
+// B262: compact regional climate archetypes, monthly game probabilities, not station normals.
+// wet is probability of disruptive precipitation during match hours; hot is conditional on a dry day.
+const WEATHER_CLIMATES={
+ mel:[ [13,12,14,18,21,23,25,24,22,20,17,15],[30,29,17,6,1,0,0,0,2,7,15,23],.32],
+ syd:[ [20,22,23,20,20,20,17,16,15,17,19,19],[25,25,19,8,2,0,0,0,4,10,18,24],.27],
+ ade:[ [6,6,8,13,21,25,26,24,19,13,9,7],[43,42,27,10,2,0,0,0,4,15,27,38],.22],
+ bri:[ [26,27,24,18,13,12,10,9,12,17,22,25],[38,37,28,15,5,1,1,3,9,20,29,36],.24],
+ per:[ [3,3,5,11,23,34,38,32,24,13,6,3],[55,52,42,22,5,1,0,1,5,18,35,48],.18],
+ hob:[ [15,14,17,19,22,24,24,23,23,22,19,17],[9,8,4,1,0,0,0,0,0,1,3,6],.45],
+ can:[ [16,15,14,13,13,15,15,15,16,19,19,17],[39,36,20,5,0,0,0,0,1,9,21,32],.25],
+ eng:[ [24,20,19,16,17,18,18,19,18,23,24,25],[0,0,0,1,3,8,13,12,5,1,0,0],.48],
+ engWet:[ [32,27,26,22,22,22,23,25,25,31,33,33],[0,0,0,0,2,5,8,7,3,0,0,0],.54],
+ auck:[ [19,17,20,25,30,34,35,32,28,25,22,20],[12,15,9,2,0,0,0,0,0,1,3,8],.39],
+ nzSouth:[ [15,15,16,17,18,19,20,19,17,17,17,16],[12,12,6,1,0,0,0,0,0,1,3,7],.37],
+ nzWet:[ [20,19,21,25,30,33,35,33,28,26,23,21],[5,6,3,0,0,0,0,0,0,0,1,3],.45],
+ nzEast:[ [12,12,14,17,19,20,20,19,17,15,14,13],[19,19,12,3,0,0,0,0,0,2,7,13],.31],
+ saHigh:[ [31,28,23,13,5,2,2,3,8,17,25,30],[31,29,22,10,3,0,0,1,7,20,28,32],.20],
+ cape:[ [5,5,8,15,25,32,34,30,23,14,9,6],[35,34,25,10,2,0,0,0,2,8,18,29],.28],
+ durban:[ [27,27,25,20,13,10,10,12,17,23,25,28],[35,35,30,19,9,4,3,4,8,15,23,31],.27],
+ saCoast:[ [15,14,17,18,18,17,17,18,20,20,18,16],[20,20,15,8,3,1,1,2,4,8,12,16],.33],
+ indWest:[ [1,1,1,2,5,32,57,49,30,13,4,1],[12,23,52,75,83,70,47,45,56,63,40,15],.14],
+ mumbai:[ [1,1,1,1,5,46,72,65,39,13,3,1],[25,28,48,65,75,49,25,28,42,60,40,28],.20],
+ bengal:[ [3,5,9,16,24,44,53,52,40,23,7,3],[12,23,50,73,76,66,58,55,57,47,25,11],.23],
+ chennai:[ [9,4,3,5,12,16,22,24,28,43,47,29],[28,34,59,78,88,79,72,71,68,55,37,27],.21],
+ deccan:[ [2,3,5,10,17,34,43,43,34,23,8,3],[15,28,48,67,70,44,24,24,31,39,24,15],.24],
+ delhi:[ [6,6,5,5,9,19,43,43,24,6,2,3],[1,5,30,72,90,87,69,63,65,41,12,2],.20],
+ hills:[ [19,20,19,15,17,30,64,60,32,9,5,10],[0,0,3,12,22,32,23,20,19,8,2,0],.33],
+ pakDry:[ [5,6,7,5,5,8,17,15,6,2,2,3],[4,9,32,72,91,94,88,84,79,60,23,5],.13],
+ karachi:[ [3,3,2,1,1,3,15,15,6,1,1,2],[18,23,43,72,83,83,75,68,72,70,43,22],.14],
+ pakNorth:[ [12,14,15,12,10,17,40,38,18,5,4,7],[1,3,13,44,72,80,62,59,53,25,7,1],.25],
+ slWet:[ [18,16,23,35,44,33,27,27,33,51,51,35],[40,45,57,63,55,44,40,39,45,43,39,37],.28],
+ slDry:[ [26,18,15,25,22,10,8,10,20,39,46,41],[40,48,62,68,70,75,76,75,64,52,40,37],.24],
+ carib:[ [18,14,13,15,23,30,33,35,37,38,34,23],[40,40,45,50,58,64,66,68,67,61,53,45],.23],
+ guyana:[ [34,23,23,29,45,53,48,34,23,20,28,38],[45,50,55,60,59,51,53,65,73,72,62,49],.28],
+ bang:[ [2,4,9,22,34,52,60,55,44,24,5,2],[10,22,49,75,80,73,67,65,65,53,28,11],.25],
+ bangWet:[ [3,5,13,30,48,65,70,65,53,29,6,3],[9,20,44,63,69,60,55,54,55,45,24,9],.30],
+ zim:[ [42,38,29,12,3,1,1,1,3,11,25,39],[32,30,25,14,5,1,1,2,12,34,43,36],.22],
+ gulf:[ [5,5,5,3,1,0,0,0,0,0,2,4],[18,23,45,76,92,97,98,98,95,85,55,28],.10],
+ nepal:[ [6,7,9,14,24,44,64,61,38,12,3,3],[0,2,10,25,35,36,28,27,25,12,2,0],.29],
+ texas:[ [15,17,21,23,28,24,16,15,19,22,19,16],[2,3,9,23,43,74,91,91,72,31,8,3],.23],
+ canada:[ [22,20,20,22,24,24,23,22,22,24,24,24],[0,0,0,0,4,17,33,28,10,1,0,0],.36],
+ nam:[ [23,25,21,10,3,1,0,0,1,5,12,20],[55,54,42,24,7,1,1,5,18,38,52,57],.12],
+ oman:[ [5,5,6,4,1,1,2,2,1,1,2,4],[25,32,55,85,96,98,97,97,95,88,65,37],.10]
+};
+const WEATHER_GROUND_GROUPS={AUS:['mel','syd','ade','bri','per','hob','can','mel','mel'],ENG:['eng','eng','engWet','eng','engWet','eng','eng','engWet','engWet'],SA:['saHigh','cape','saHigh','durban','saCoast','saHigh','cape'],NZ:['auck','nzWet','nzSouth','auck','nzWet','auck','nzEast'],IND:['indWest','mumbai','bengal','chennai','deccan','delhi','deccan','hills','delhi','deccan'],PAK:['pakDry','karachi','pakNorth','pakDry','pakDry'],SL:['slWet','slWet','slWet','slDry','slWet'],WI:['carib','carib','guyana','carib','carib','carib','carib'],BAN:['bang','bangWet','bangWet','bang'],IRE:['engWet','engWet','engWet'],ZIM:['zim','zim'],AFG:['gulf','gulf','delhi'],SCO:['engWet'],NED:['engWet'],NEP:['nepal'],USA:['texas'],CAN:['canada'],NAM:['nam'],OMA:['oman'],UAE:['gulf']};
+function weatherProfile(venue,day,year){
+ const id=canonicalGroundRecordVenue(venue),m=/^GND_([A-Z]+)_(\d+)$/.exec(id),key=m&&WEATHER_GROUND_GROUPS[m[1]]?.[+m[2]],p=WEATHER_CLIMATES[key]||WEATHER_CLIMATES.mel;
+ const date=dateOf(day,year),month=date.getUTCMonth(),next=(month+1)%12,frac=(date.getUTCDate()-1)/new Date(Date.UTC(date.getUTCFullYear(),month+1,0)).getUTCDate();
+ return {id,group:key||'mel',wet:(p[0][month]*(1-frac)+p[0][next]*frac)/100,hot:(p[1][month]*(1-frac)+p[1][next]*frac)/100,cloud:p[2]};
 }
+// Independent, well-mixed fixture-local random stream: opening a forecast cannot change match RNG via weather.
+function weatherRng(fx,venue){let h=2166136261;for(const ch of `${game?.meta?.seed||0}|${game?.year||2026}|${fx.id||''}|${venue}|${fx.day}|${fx.reserveAttempts||0}`){h=Math.imul(h^ch.charCodeAt(0),16777619);}return ()=>{h=(h+0x6D2B79F5)|0;let t=Math.imul(h^(h>>>15),1|h);t^=t+Math.imul(t^(t>>>7),61|t);return ((t^(t>>>14))>>>0)/4294967296;};}
+function rollSky(day,v,rng=rand,previous=null){
+ const p=weatherProfile(v.id,day,game.year), wet=previous==null?p.wet: p.wet*.68+(['rain','showers'].includes(previous)?.32:0);
+ if(rng()<wet)return rng()<(p.wet>.35?.36:.24)?'rain':'showers';
+ if(rng()<p.hot)return 'hot';
+ return rng()<p.cloud?'overcast':'sunny';
+}
+function weatherLoss(sky,overs,rng){if(sky==='rain')return rng()<.18?overs:Math.min(overs,Math.round(overs*(.35+.65*rng())));if(sky==='showers')return Math.round(overs*(.04+.36*rng()));return 0;}
+function weatherMinimum(fx,fmt){return fmt==='OD'?20: /^(wc(semi|final)|global(semi|final))/.test(fx.stage||'')?10:5;}
 // Overs scheduled per day: Tests 90, Shield 96. Matches created before v0.7.2 have no
 // cond.opd and keep the old 96 so an in-progress match is not disturbed.
 function oversPerDayFor(comp) { return comp === 'TEST' ? 90 : FORMATS.FC.oversPerDay; }
@@ -3890,47 +3981,44 @@ function previewConditions(fx) {
   if (!fx.pre) {
     const T = { fmt: COMPS[fx.comp].fmt, venue: fx.venue || fx.home, venueModel:fx.venueModel||0, dayNight:!!fx.dayNight, notes: [], comp: fx.comp };
     rollConditions(T, fx);
-    fx.pre = { cond: T.cond, overs: T.overs || null, maxBalls: T.maxBalls || null, abandoned: !!T.abandoned, notes: T.notes };
+    fx.pre = { cond: T.cond, overs: T.overs || null, maxBalls: T.maxBalls ?? null, abandoned: !!T.abandoned, notes: T.notes };
   }
   return fx.pre;
 }
 function rollConditions(M, fx) {
   if (fx.pre) {
     const p = JSON.parse(JSON.stringify(fx.pre));
-    M.cond = p.cond; if (p.overs) M.overs = p.overs; if (p.maxBalls) M.maxBalls = p.maxBalls; if (p.abandoned) M.abandoned = true;
+    M.cond = p.cond; if (p.overs) M.overs = p.overs; if (p.maxBalls != null) M.maxBalls = p.maxBalls; if (p.abandoned) M.abandoned = true;
     p.notes.forEach(n => M.notes.push(n));
     return;
   }
   const v = teamDef(M.venue), F = FORMATS[M.fmt];
-  const c = { pitch: rollPitch(M.fmt, groundIsNewModel(M)?v:{...v,id:'legacy-'+v.id}), days: [], ...(groundIsNewModel(M)?{venuePitchBuild:231}: {}) };
+  const rng=weatherRng(fx,M.venue);
+  const c = { weatherBuild:262, pitch: rollPitch(M.fmt, groundIsNewModel(M)?v:{...v,id:'legacy-'+v.id}), days: [], ...(groundIsNewModel(M)?{venuePitchBuild:231}: {}) };
   if(groundIsNewModel(M)&&M.dayNight)M.notes.push(M.comp==='TEST'?'Day/night Test under lights with a pink ball.':'Day/night fixture under lights.');
   if (M.fmt === 'FC') {
     const nd = M.comp === 'TEST' ? 5 : 4, opd = oversPerDayFor(M.comp);
     c.opd = opd;
-    for (let d = 0; d < nd; d++) {
-      const sky = rollSky(fx.day + d, v), r = SKIES[sky].rain;
-      c.days.push({ sky, lost: r ? Math.round(rand() * r * opd) : 0 });
+    for(let d=0;d<nd;d++){
+      const sky=rollSky(fx.day+d,v,rng,c.days[d-1]?.sky),lost=weatherLoss(sky,opd,rng);
+      c.days.push({sky,lost});
     }
-    const lost = c.days.reduce((a, d) => a + d.lost, 0);
-    // B156: the WTC final has a reserve day that only makes up overs lost to weather.
-    if (fx && fx.stage === 'wtcfinal' && lost > 0) {
-      const recover = Math.min(lost, opd);
-      c.days.push({ sky: rollSky(fx.day + nd, v), lost: opd - recover, reserve: true, recover });
+    const lost=c.days.reduce((sum,d)=>sum+d.lost,0);
+    if(fx.stage==='wtcfinal'&&lost>0){
+      const sky=rollSky(fx.day+nd,v,rng,c.days[nd-1]?.sky),weatherLost=weatherLoss(sky,opd,rng),recover=Math.min(lost,opd-weatherLost);
+      c.days.push({sky,lost:opd-recover,reserve:true,recover,weatherLost});
     }
-    M.maxBalls = c.days.reduce((a, d) => a + (opd - d.lost), 0) * 6;
-    if (lost) M.notes.push(`Weather: about ${lost} overs are expected to be lost to rain across the match.`);
-    if (c.days.some(d => d.reserve)) M.notes.push(`Reserve day: up to ${c.days[c.days.length - 1].recover} overs to make up time lost to weather.`);
-  } else {
-    const sky = rollSky(fx.day, v), r = SKIES[sky].rain;
-    c.days.push({ sky, lost: 0 });
-    if (r && rand() < r * 0.7) {
-      if (sky === 'rain' && rand() < 0.45) { M.abandoned = true; M.notes.push('Rain: the match is abandoned without a ball bowled.'); }
-      else {
-        const min = M.fmt === 'T20' ? 5 : 20;
-        M.overs = Math.max(min, Math.round(F.overs * (0.45 + rand() * 0.45)));
-        M.notes.push(`Rain delay: the match is reduced to ${M.overs} overs a side.`);
-      }
-    }
+    M.maxBalls=c.days.reduce((sum,d)=>sum+opd-d.lost,0)*6;
+    if(!M.maxBalls)M.abandoned=true;
+    if(lost)M.notes.push(`Weather: ${lost} scheduled overs unavailable across the match.`);
+    c.days.forEach((d,i)=>{if(!d.reserve&&d.lost===opd)M.notes.push(`Day ${i+1}: washed out without play.`);});
+    if(c.days.some(d=>d.reserve))M.notes.push(`Reserve day: up to ${c.days[c.days.length-1].recover} overs available to recover lost time.`);
+  }else{
+    const sky=rollSky(fx.day,v,rng),loss=weatherLoss(sky,F.overs,rng),available=F.overs-loss,min=weatherMinimum(fx,M.fmt);
+    M.abandoned=available<min;
+    c.days.push({sky,lost:M.abandoned?F.overs:loss});
+    if(M.abandoned)M.notes.push(`Rain: insufficient time for ${min} overs per side. Match abandoned without play.`);
+    else if(loss){M.overs=available;M.notes.push(`Rain delay: match reduced to ${available} overs per side (${loss} overs lost per side).`);}
   }
   M.cond = c;
 }
@@ -3950,7 +4038,9 @@ function fcBreaks(M) {
   const opd = dayOpd(M), out = [];
   let start = 0;
   M.cond.days.forEach((d, i) => {
-    const avail = Math.max(6, opd - d.lost);
+    const avail = Math.max(0, opd - d.lost);
+    if(!avail)return;
+    if(avail<6){out.push({ov:start+avail,type:'stumps',day:i});start+=avail;return;}
     [1, 2, 3].forEach(k => {
       out.push({ ov: start + Math.max(1, Math.round(avail * (2 * k - 1) / 6)), type: 'drinks', day: i });
       out.push({ ov: start + Math.round(avail * k / 3), type: k === 1 ? 'lunch' : k === 2 ? 'tea' : 'stumps', day: i });
@@ -4049,8 +4139,9 @@ function condFactor(M,k){
  return factor*PITCHES[M.cond.pitch][k]*pitchDayFactor(M.cond.pitch,k,day,M.fmt)*(SKIES[M.cond.days[day].sky][k]||1);
 }
 function mOvers(M) { return M.overs || FORMATS[M.fmt].overs; }
-function mQuota(M) { return M.overs ? Math.max(1, Math.ceil(M.overs / 5)) : FORMATS[M.fmt].quota; }
-function mMaxBalls(M) { return M.maxBalls || FORMATS.FC.matchOvers * 6; }
+function mQuota(M) { return M.fmt==='T20'&&M.overs&&M.overs<10?2:M.overs?Math.max(1,Math.ceil(M.overs/5)):FORMATS[M.fmt].quota; }
+function bowlerQuota(M,inn,id){const total=mOvers(M),q=mQuota(M);if(!M.cond?.weatherBuild||total<10||total%5===0)return q;const base=Math.floor(total/5),used=Object.entries(inn.bw||{}).filter(([pid,f])=>pid!==id&&f.balls>base*6).length;return used>=total%5?base:q;}
+function mMaxBalls(M) { return M.maxBalls ?? FORMATS.FC.matchOvers * 6; }
 function condSummary(M) {
   if (!M.cond) return '';
   const pt = PITCHES[M.cond.pitch];
@@ -5318,9 +5409,10 @@ function archiveWorldSeries() {
     }
     const ranked=Object.entries(perf).filter(([id])=>!!P(id)).sort((a,b)=>
       ((b[1].runs + b[1].wickets*24 + b[1].matchAwards*35) - (a[1].runs + a[1].wickets*24 + a[1].matchAwards*35)));
-    const best=ranked[0];
+    const lpi=lpiGroupWinner(matchIds);
+    const best=lpi?[lpi.id,{runs:lpi.runs,wickets:lpi.wickets,matchAwards:perf[lpi.id]?.matchAwards||0}]:ranked[0];
     const honours=best?{playerId:best[0],playerName:pname(P(best[0])),runs:best[1].runs,wickets:best[1].wickets,matchAwards:best[1].matchAwards,
-      basis:matchIds.every(f=>(game.scorecards||{})[f.id])?'performance':'match awards'}:null;
+      basis:lpi?'LPI':matchIds.every(f=>(game.scorecards||{})[f.id])?'performance':'match awards'}:null;
     game.worldSeriesHistory.unshift({id:s.id,year:game.year,comp:s.comp,home:s.home,away:s.away,
       winner,winsHome:s.winsHome,winsAway:s.winsAway,draws:s.draws,honours});
   }
@@ -5399,7 +5491,8 @@ function recordInternationalSeriesReview(fx) {
   // Only award Player of the Series when every match scorecard is available.
   const fmt=fx.comp, bowlWeight=fmt==='TEST'?23:fmt==='ODI'?24:19;
   const ranked=candidates.slice().sort((a,b)=>(b.runs+b.wickets*bowlWeight+b.matchesAwarded*20)-(a.runs+a.wickets*bowlWeight+a.matchesAwarded*20));
-  const playerOfSeries=covered===all.length && ranked.length ? ranked[0] : null;
+  const lpi=lpiGroupWinner(all);
+  const playerOfSeries=lpi?(candidates.find(x=>x.id===lpi.id)||{...lpi,name:P(lpi.id)?pname(P(lpi.id)):lpi.id,nat:P(lpi.id)?.nat||''}):covered===all.length && ranked.length ? ranked[0] : null;
   // B131: preserve each fixture's outcome in the review. Fixture lists are rebuilt
   // each season, so a review must not depend on the current season to show all tests.
   const matches=all.map((f,i)=>({id:f.id,number:i+1,day:f.day,home:f.home,away:f.away,
@@ -5941,10 +6034,10 @@ function recordODIWorldCupStats(M,event){
     for(const [id,f] of Object.entries(inn.bw||{})){if(!f.balls)continue;const b=st.bowl[id]||(st.bowl[id]=[0,0,0]);b[0]+=f.w;b[1]+=f.r;b[2]+=f.balls;}
   }
 }
-function worldCupTopPlayer(leaders){
+function worldCupTopPlayer(leaders,fmt='T20'){
   const scores={};
   for(const p of leaders.bat||[])scores[p.id]=(scores[p.id]||0)+p.r;
-  for(const p of leaders.bowl||[])scores[p.id]=(scores[p.id]||0)+p.w*22;
+  for(const p of leaders.bowl||[])scores[p.id]=(scores[p.id]||0)+p.w*LPI_RULES[fmt].w;
   const best=Object.entries(scores).sort((a,b)=>b[1]-a[1])[0];
   return best?{id:best[0],score:best[1]}:null;
 }
@@ -5958,7 +6051,9 @@ function recordWorldCupReview(event){
   const statStore=event==='CT'?game.championsTrophyStats:game.odiWorldCupStats;
   const odiStats=statStore?.year===game.year?statStore:null;
   const leaders=event==='T20WC'?wcLeaders({stats:scores},3):odiStats?.matches?wcLeaders({stats:odiStats},3):tournamentScorecardLeaders(fx,3);
-  const awards=leaders?.bat?.length||leaders?.bowl?.length ? {bat:leaders.bat[0]||null,bowl:leaders.bowl[0]||null,pot:worldCupTopPlayer(leaders)}:{};
+  const full=event==='T20WC'?wcLeaders({stats:scores},Infinity):odiStats?.matches?wcLeaders({stats:odiStats},Infinity):tournamentScorecardLeaders(fx,Infinity);
+  const pot=lpiGroupWinner(fx)||worldCupTopPlayer(full,event==='T20WC'?'T20':'OD');
+  const awards=pot||leaders?.bat?.length||leaders?.bowl?.length ? {bat:leaders.bat[0]||null,bowl:leaders.bowl[0]||null,pot}:{};
   const aus=fx.filter(f=>(f.home==='AUS'||f.away==='AUS')&&f.result);
   const semifinalists=[...new Set(fx.filter(f=>/semi/.test(f.stage)).flatMap(f=>[f.home,f.away]).filter(Boolean))];
   const review={id,year:game.year,event,host:tournamentHost(event,game.year),champion,runnerUp,
@@ -6522,9 +6617,10 @@ function gateTakings(M) {
   // and T20 the biggest crowds. All three remain sensitive to opponent and demand.
   const base = { T20: 0.45, OD: 0.17, FC: 0.026 }[M.fmt];
   const price = { T20: 32, OD: 24, FC: 14 }[M.fmt] * TICKET[f.ticket].price;
-  const days = M.fmt === 'FC' ? Math.max(1, Math.min(5,Math.ceil((M.balls||0) / (dayOpd(M) * 6)))) : 1;
+  const days = M.fmt==='FC'?Math.max(1,daysPlayed(M)):1;
   const opp = 0.9 + (teamStrength(M.away) - 65 - RATING_SHIFT) / 60;
-  const rain = M.abandoned ? 0.1 : M.cond && M.cond.days.some(d => d.sky === 'rain') ? 0.7 : 1;
+  const wxDays=M.cond?.days?.slice(0,days)||[],wxScheduled=M.fmt==='FC'?dayOpd(M):FORMATS[M.fmt].overs;
+  const rain=M.abandoned?.1:wxDays.length?clamp(1-.65*mean(wxDays.map(d=>clamp((d.reserve?d.weatherLost||0:d.lost||0)/wxScheduled,0,1))),.15,1):1;
   const big = M.stage !== 'league' ? 1.5 : 1;
   const community = investmentActive('community') ? 1.12 : 1;
   const hospitality = investmentActive('hospitality') ? 1.15 : 1;
@@ -7583,12 +7679,14 @@ function applyIntlMatch(M) {
   // B113: a no-result knockout gets a reserve day. No stats or result are recorded.
   if(isWorldCupKnockout(fx)&&M.result.noResult&&(fx.reserveAttempts||0)<2){
     fx.reserveAttempts=(fx.reserveAttempts||0)+1;
+    delete fx.pre; // a rescheduled day must have its own forecast
     fx.day=Math.max(game.day+1,fx.day+1);
     game.season.fixtures.sort((a,b)=>a.day-b.day);
     addNews('World','World Cup reserve day',`${teamName(fx.home)} v ${teamName(fx.away)} moved to ${dateStr(fx.day)} after abandonment.`);
     return;
   }
   if(isWorldCupKnockout(fx)&&(M.result.tie||M.result.noResult)&&!M.superOvers?.length)playKnockoutSuperOvers(M);
+  M.potm=playerOfMatch(M);
   if (!M.abandoned && !M.result.noResult) captureRankPositions(fmt);
   const inXI = M.abandoned ? [] : [...M.xi[M.home], ...M.xi[M.away]];
   inXI.forEach(id => { const p = P(id); if(p.nat!=='AUS'){if(p.osIntlYear!==game.year){p.osIntlYear=game.year;p.osIntlMatches=0;}p.osIntlMatches++;} addIntlStat(p, fmt, s => s.m++); if ((M.xi[M.home].includes(id) && p.nat === teamNat(M.home)) || (M.xi[M.away].includes(id) && p.nat === teamNat(M.away))) p.caps[fmt]++; });
@@ -7604,8 +7702,10 @@ function applyIntlMatch(M) {
   fx.result = { winner: M.result.winner, draw: !!M.result.draw, tie: !!M.result.tie, noResult: !!M.result.noResult, text: M.result.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
   fx.result.inns = M.innings.map(i => ({ bat: i.bat, bowl: i.bowl, runs: i.runs, balls: i.allOut ? mOvers(M) * 6 : i.balls }));
   if(M.superOvers?.length){fx.result.superOvers=M.superOvers;fx.result.tie=true;}
+  recordWeatherOutcome(fx,M);
   recordPersistentCalibrationMatch(M);
   groundRecordMatch(M);
+  lpiRecord(fx,M);
   ledgerAddInternational(fx,M);
   if (M.home === 'AUS' || M.away === 'AUS' || fx.stage==='wtcfinal' || /^(wc(semi|final)|global(semi|final))/.test(fx.stage)) game.scorecards[fx.id] = compactScorecard(M);
   if (!fx.result.noResult) {
@@ -7650,6 +7750,7 @@ function applyMatch(M) {
   if (COMPS[M.comp].intl) return applyIntlMatch(M);
   const fx = fixtureById(M.fxId);
   const comp = COMPS[M.comp], fmt = M.fmt;
+  M.potm=playerOfMatch(M);
   if (!M.abandoned && !M.result.noResult) captureRankPositions(fmt);
   const inXI = M.abandoned ? [] : [...M.xi[M.home], ...M.xi[M.away]];
   inXI.forEach(id => addStat(P(id), fmt, s => s.m++));
@@ -7702,8 +7803,10 @@ function applyMatch(M) {
     counts[fmt] = (counts[fmt] || 0) + 1;
   }
   fx.result = { winner: res.winner, draw: !!res.draw && !res.advanced, tie: !!res.tie, noResult: !!res.noResult && !res.advanced, text: res.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
+  recordWeatherOutcome(fx,M);
   recordPersistentCalibrationMatch(M);
   groundRecordMatch(M);
+  lpiRecord(fx,M);
   gateTakings(M);
   if (M.home === U() || M.away === U() || fx.stage !== 'league') game.scorecards[fx.id] = compactScorecard(M);
   if (M.home === U() || M.away === U()) squadOf(U()).forEach(p => { p.rest = false; });
@@ -7841,12 +7944,13 @@ function matchLen(fx) { return COMPS[fx.comp].fmt === 'FC' ? (fx.comp === 'TEST'
 // Days a finished match actually took. A Test won on day 3 frees the GM from day 4.
 function daysPlayed(M) {
   if (!M || M.fmt !== 'FC' || !M.cond) return 1;
+  if(M.abandoned||M.timeUp)return M.cond.days.length;
   const per = dayOpd(M), last = Math.max(0, (M.balls || 0) - 1);
   let cum = 0;
   for (let d = 0; d < M.cond.days.length; d++) { cum += (per - M.cond.days[d].lost) * 6; if (last < cum) return d + 1; }
   return M.cond.days.length;
 }
-function setBusy(fx, M) { if (!fx) return; const n = M ? clamp(daysPlayed(M), 1, matchLen(fx)) : matchLen(fx); game.busy = { team: myTeamOf(fx), from: fx.day, until: fx.day + n - 1, fx: fx.id }; }
+function setBusy(fx, M) { if (!fx) return; const n = M ? clamp(daysPlayed(M), 1, matchLen(fx)+(fx.stage==='wtcfinal'?1:0)) : matchLen(fx); game.busy = { team: myTeamOf(fx), from: fx.day, until: fx.day + n - 1, fx: fx.id }; }
 // "Australia v West Indies (Test, 22 Nov to 26 Nov)"
 function fxLabel(f) { const me = myTeamOf(f); return `${teamDef(me).nick} v ${teamDef(me === f.home ? f.away : f.home).nick} (${COMPS[f.comp].short}, ${dateStr(f.day, { weekday: undefined })})`; }
 function busyLabel() {
@@ -8154,10 +8258,11 @@ function seasonImpact(p, fmt) {
 function computeAwards() {
   const ps = Object.values(game.players).filter(p => !p.retired && p.teamId);
   const top = (fn, filter) => { const arr = ps.filter(filter || (() => true)).map(p => ({ p, v: fn(p) })).sort((a, b) => b.v - a.v); return arr[0] && arr[0].v > 0 ? { id: arr[0].p.id, name: pname(arr[0].p), team: arr[0].p.teamId, v: Math.round(arr[0].v) } : null; };
-  const total = p => seasonImpact(p, 'FC') + seasonImpact(p, 'OD') * 1.4 + seasonImpact(p, 'T20') * 1.5;
+  const votes=lpiAnnual('dom');
+  const total = p => votes?lpiVotes(votes,p.id):seasonImpact(p, 'FC') + seasonImpact(p, 'OD') * 1.4 + seasonImpact(p, 'T20') * 1.5;
   const a = { poy: top(total), young: top(total, p => p.age <= 23), best: {}, runs: {}, wkts: {} };
   FMT_LIST.forEach(f => {
-    a.best[f] = top(p => seasonImpact(p, f));
+    a.best[f] = top(p => votes?lpiVotes(votes,p.id,f):seasonImpact(p, f));
     a.runs[f] = top(p => p.stats.season[f].r);
     a.wkts[f] = top(p => p.stats.season[f].w);
   });
@@ -8240,7 +8345,7 @@ function computeIntlSeasonAwards() {
   recoverIntlAwardLedger();
   const ledger=intlSeasonLedger();
   const rows=Object.values(ledger.players).filter(x=>P(x.id));
-  const best=(arr,score)=>arr.length?arr.slice().sort((a,b)=>score(b)-score(a)||String(a.id).localeCompare(String(b.id)))[0]:null;
+  const best=(arr,score)=>arr.filter(x=>score(x)>0).sort((a,b)=>score(b)-score(a)||String(a.id).localeCompare(String(b.id)))[0]||null;
   const per=(x,f)=>x.per?.[f]||{m:0,inn:0,no:0,runs:0,wickets:0,rc:0,bb:0};
   const eligible=rows.filter(x=>x.m>=2);
   const battingImpact=x=>['FC','OD','T20'].reduce((n,f)=>{
@@ -8252,13 +8357,15 @@ function computeIntlSeasonAwards() {
     const st=per(x,f),avg=st.wickets?st.rc/st.wickets:50;
     return n+st.wickets*(f==='FC'?27:f==='OD'?25:22)*(1+Math.max(-0.18,Math.min(0.20,(30-avg)/130)));
   },0);
-  const impact=x=>battingImpact(x)+bowlImpact(x);
+  const votes=lpiAnnual('intl');
+  const discipline=(x,i)=>Object.values(votes?.[x.id]||{}).reduce((n,v)=>n+(v[i]||0),0);
+  const impact=x=>votes?lpiVotes(votes,x.id):battingImpact(x)+bowlImpact(x);
   const bestFmt=f=>best(eligible.filter(x=>per(x,f).m>=2),x=>{
     const st=per(x,f),avg=st.wickets?st.rc/st.wickets:50;
-    return st.runs+st.wickets*(f==='FC'?27:f==='OD'?25:22)*(1+Math.max(-0.18,Math.min(0.2,(30-avg)/130)));
+    return votes?lpiVotes(votes,x.id,f):st.runs+st.wickets*(f==='FC'?27:f==='OD'?25:22)*(1+Math.max(-0.18,Math.min(0.2,(30-avg)/130)));
   });
   const winners={overall:best(eligible,impact),young:best(eligible.filter(x=>P(x.id).age<=23),impact),
-    bat:best(eligible,battingImpact),bowl:best(eligible,bowlImpact),
+    bat:best(eligible,x=>votes?discipline(x,2):battingImpact(x)),bowl:best(eligible,x=>votes?discipline(x,3):bowlImpact(x)),
     FC:bestFmt('FC'),OD:bestFmt('OD'),T20:bestFmt('T20')};
   const leaders={},topFive={};
   for(const f of ['FC','OD','T20']){
@@ -9409,6 +9516,8 @@ function diagnosticHealthPanel(){
  const h=diagnosticSaveHealth(),l=diagnosticLifecycle();
  return panel('Save health',`<div class="rows"><div class="kv"><span>Estimated packed save</span><b>${(h.estimatedSaveBytes/1000000).toFixed(2)} MB</b></div><div class="kv"><span>Retained scorecards</span><b>${h.retainedScorecards}</b></div><div class="kv"><span>Active ground entries</span><b>${h.grounds.activeRows}</b></div><div class="kv"><span>Retired ground entries</span><b>${h.grounds.retiredRows}</b></div><div class="kv"><span>Retired entries outside top ten</span><b>${h.grounds.retiredOutsideTopTen}</b></div><div class="kv"><span>Average fast match (session)</span><b>${h.fastSimulation.averageMs==null?'—':h.fastSimulation.averageMs+' ms'}</b></div>${h.subsystems.slice(0,8).map(x=>`<div class="kv"><span>${esc(x.key)}</span><b>${(x.bytes/1024).toFixed(1)} KB</b></div>`).join('')}</div><div class="pb xs muted">Included in the career diagnostic export. No additional match records are stored.</div>`,{flush:true})+panel('Player lifecycle',`<div class="rows">${Object.entries(l.pools).map(([k,v])=>`<div class="kv"><span>${esc(k)} · ${v.total} players</span><span>Avg age ${v.averageAge} · 38+ ${v.age38Plus}</span></div>`).join('')}</div>`,{flush:true});
 }
+function recordWeatherOutcome(fx,M){if(!fx||!M.cond?.weatherBuild||!fx.result)return;const ds=M.cond.days;fx.weather={v:262,days:ds.map(d=>[d.sky,d.lost,d.reserve?d.recover:null]),abandoned:!!M.abandoned,overs:M.fmt==='FC'?M.maxBalls/6:mOvers(M),per:M.fmt==='FC'?dayOpd(M):FORMATS[M.fmt].overs,draw:!!M.result?.draw};}
+function weatherDiagnostic(){const out={method:'B262 regional monthly estimates',formats:{}};for(const f of game.season.fixtures||[]){if(!f.weather||!f.result)continue;const w=f.weather,a=out.formats[f.comp]||(out.formats[f.comp]={matches:0,abandoned:0,shortened:0,washedOutDays:0,oversLost:0,reserveOversAvailable:0,draws:0,sky:{}});a.matches++;a.abandoned+=+w.abandoned;a.draws+=+w.draw;let lost=0;for(const [sky,n,recover]of w.days){a.sky[sky]=(a.sky[sky]||0)+1;if(recover!=null){a.reserveOversAvailable+=recover;continue;}lost+=n;if(COMPS[f.comp].fmt==='FC'&&n===w.per)a.washedOutDays++;}a.oversLost+=lost;a.shortened+=+(lost>0&&!w.abandoned);}return out;}
 function careerDiagnosticReport() {
   if(!game) return null;
   const market=recruitmentCoverage();
@@ -9417,7 +9526,7 @@ function careerDiagnosticReport() {
     sq.forEach(p=>{let g=group(p);if(Object.hasOwn(roles,g)) roles[g]++;});
     return {id:t.id,name:teamName(t.id),user:t.id===U(),squad:sq.length,minRequired:SQUAD_MIN,maxAllowed:SQUAD_MAX,cap:SALARY_CAP,payroll:payroll(t.id),capSpace:capSpace(t.id),overseas:overseasCount(t.id),roles,underMinimum:sq.length<SQUAD_MIN,overCap:payroll(t.id)>SALARY_CAP,players:sq.map(p=>({id:p.id,name:pname(p),role:p.role,age:p.age,bat:p.bat,bowl:p.bowl,contract:p.contract,injury:p.injury||null}))};
   });
-  return {report:'Legacy Cricket Career Diagnostic',reportVersion:2,build:BUILD,saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},globalDomestic:{availableOverseas:recruitmentPool().filter(p=>p.nat!=='AUS').length,nationalPlayersSeekingContracts:recruitmentPool().filter(overseasInterest).length,dualAffiliations:Object.values(game.players).filter(p=>!p.retired&&contractedInAustralia(p)&&nationalAffiliation(p)).length,overseasDomesticProfiles:Object.values(game.players).filter(p=>p.overseasDomestic).length,overseasDomesticRecorded:Object.values(game.players).filter(p=>p.overseasDomestic&&FMT_LIST.some(f=>p.overseasDomestic.stats[f].m)).length},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
+  return {report:'Legacy Cricket Career Diagnostic',reportVersion:2,build:BUILD,weather:weatherDiagnostic(),awards:{current:lpiDiagnostic(),history:(game.history||[]).filter(h=>h.awardAudit).slice(0,10).map(h=>h.awardAudit)},saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},globalDomestic:{availableOverseas:recruitmentPool().filter(p=>p.nat!=='AUS').length,nationalPlayersSeekingContracts:recruitmentPool().filter(overseasInterest).length,dualAffiliations:Object.values(game.players).filter(p=>!p.retired&&contractedInAustralia(p)&&nationalAffiliation(p)).length,overseasDomesticProfiles:Object.values(game.players).filter(p=>p.overseasDomestic).length,overseasDomesticRecorded:Object.values(game.players).filter(p=>p.overseasDomestic&&FMT_LIST.some(f=>p.overseasDomestic.stats[f].m)).length},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
 }
 // B090: Read-only C3.1 diagnostic. Only retained complete scorecards are
 // included; this is a sample, not an invented all-world fixture history.
@@ -9561,7 +9670,7 @@ function endSeason() {
   const board = evaluateBoard();
   const finish = {}, outcome = {}; COMP_ORDER.forEach(c => { finish[c] = ladderPos(c, U()); outcome[c] = compOutcome(c, U()); });
   archiveClubOpponentResults();
-  game.history.unshift({ year: game.year, label: game.season.label, champions: Object.assign({}, game.season.champions), awards, team: U(), finish, outcome, record: [game.season.userWins, game.season.userLosses] });
+  game.history.unshift({ year: game.year, label: game.season.label, champions: Object.assign({}, game.season.champions), awards, awardAudit:lpiDiagnostic(), team: U(), finish, outcome, record: [game.season.userWins, game.season.userLosses] });
   game.gm.seasons++;
   Object.values(game.players).forEach(p => {
     if (p.retired) return;
@@ -14013,7 +14122,7 @@ const SKY_ICON = {
 const SKY_SHORT = { sunny: 'Sunny', hot: 'Hot', overcast: 'Cloudy', showers: 'Showers', rain: 'Rain' };
 function forecastRow(pre, fmt, fx) {
   const days = pre.cond.days;
-  return `<div class="fc-row" style="grid-template-columns:repeat(${days.length},minmax(0,1fr))">${days.map((d, i) => `<div class="fc ${d.sky === 'rain' || d.sky === 'showers' ? 'wet' : ''}"><div class="xs muted">${fmt === 'FC' ? 'Day ' + (i + 1) : 'Forecast'}</div><svg viewBox="0 0 24 24" aria-hidden="true">${SKY_ICON[d.sky]}</svg><div class="s">${SKY_SHORT[d.sky]}</div>${d.lost ? `<div class="xs draw">−${d.lost} ov</div>` : ''}</div>`).join('')}</div>
+  return `<div class="fc-row" style="grid-template-columns:repeat(${days.length},minmax(0,1fr))">${days.map((d, i) => `<div class="fc ${d.sky === 'rain' || d.sky === 'showers' ? 'wet' : ''}"><div class="xs muted">${fmt === 'FC' ? (d.reserve?'Reserve':'Day ' + (i + 1)) : 'Forecast'}</div><svg viewBox="0 0 24 24" aria-hidden="true">${SKY_ICON[d.sky]}</svg><div class="s">${SKY_SHORT[d.sky]}</div>${d.reserve?`<div class="xs muted">${d.recover} ov available</div>`:d.lost ? `<div class="xs draw">${fmt==='FC'&&d.lost===pre.cond.opd?'Washout':`−${d.lost} ov${fmt==='FC'?'':' / side'}`}</div>` : ''}</div>`).join('')}</div>
     ${fmt === 'FC' ? `<div class="xs dim" style="margin-top:4px">${pre.cond.opd || FORMATS.FC.oversPerDay} overs a day in three sessions, with lunch and tea.</div>` : ''}`;
 }
 function analystSheet() {
