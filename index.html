@@ -1553,7 +1553,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.201 Build 278', title: 'Player Form & Performance', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.202 Build 279', title: 'AI Recruitment & Market Realism', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2032,12 +2032,31 @@ function playerValueScore(p) {
 function salaryMarketIndex() {
   return 1 + Math.min(0.22, Math.max(0, (game?.year || 2026) - 2026) * 0.012);
 }
+// B279: age discount is incremental to the existing age-weighted value score.
+// Recent international appearances are a proxy for future availability, not a forecast.
+function market279Intl(p){
+ const current=p.intlStatYear===game?.year?p.stats?.intlSeason:null;
+ const prior=(p.intlHist||[]).find(h=>h.year===(game?.year||2026)-1);
+ const load=x=>x?5*(x.FC?.m||0)+(x.OD?.m||0)+(x.T20?.m||0):0;
+ return Math.max(load(current),load(prior));
+}
+function market279Day(){return Math.floor(dateOf(game?.day||0,game?.year||2026).getTime()/86400000);}
+function market279Unsigned(p){return !p.teamId&&!p.contract&&!p.retired&&!p.prospect&&!p.academy&&Number.isFinite(p.market279Since)?Math.max(0,market279Day()-p.market279Since):0;}
+function market279Stamp(){for(const p of Object.values(game.players))if(!p.teamId&&!p.contract&&!p.retired&&!p.prospect&&!p.academy&&!Number.isFinite(p.market279Since))p.market279Since=market279Day();}
+function market279Factors(p){
+ const age=p.age>=39?.68:p.age>=38?.74:p.age>=37?.80:p.age>=36?.85:p.age>=35?.90:p.age>=34?.95:1;
+ const load=market279Intl(p), duty=load>=45?.85:load>=25?.90:load>=10?.95:1;
+ const days=market279Unsigned(p), wait=days>=180?.85:days>=90?.90:days>=60?.94:days>=30?.97:1;
+ return {age,duty,wait,load,days,factor:Math.max(.65,age*duty*wait)};
+}
+function market279Priority(p){return peakOvr(p)>=95?35:peakOvr(p)>=90?22:0;}
+function market279Years(p){return p.age>=35?1:randInt(1,p.nat!=='AUS'||p.age>=33?2:3);}
 function askingSalary(p) {
   const v = playerValueScore(p);
   const os = p.nat !== 'AUS' ? 1.1 : 1;
   const elite = Math.max(0, Math.min(1, (marketOvr(p) - 86) / 12));
   const premium = 1 + elite * 0.30;
-  return clamp(Math.round((MIN_SALARY + v * 188000 * os * premium * salaryMarketIndex()) / 5000) * 5000, MIN_SALARY, 520000);
+  return clamp(Math.round((MIN_SALARY + v * 188000 * os * premium * salaryMarketIndex() * market279Factors(p).factor) / 5000) * 5000, MIN_SALARY, 520000);
 }
 function tradeValue(p) {
   let v = playerValueScore(p) * 100;
@@ -2474,7 +2493,7 @@ function displayMatchSummary(summary) {
 }
 
 function squadOf(teamId) {
-  if (teamId === 'AUS') { const w = activeWindow(); if (w && w.squad && w.squad.length >= 11) return w.squad.map(P).filter(p => p && !p.retired); const pool = Object.values(game.players).filter(p => !p.retired && p.nat === 'AUS' && p.teamId && !p.teamId.startsWith('X_') && !p.injury); return pool.sort((a,b)=>peakOvr(b)-peakOvr(a)).slice(0,20); }
+  if (teamId === 'AUS') { const w = activeWindow(); if (w && w.squad && w.squad.length >= 11) return w.squad.map(P).filter(p => p && !p.retired); const pool = nationEligible().filter(p=>!p.injury); return pool.sort((a,b)=>peakOvr(b)-peakOvr(a)).slice(0,20); }
   return Object.values(game.players).filter(p => teamId?.startsWith('X_') ? foreignNationalEligible(p,teamId) : p.teamId === teamId && !p.retired);
 }
 function isAvailable(p) { return !p.injury && !p.natDuty && !p.retired && !p.rest && !overseasNationalDuty(p) && !foreignMatchBusy(p,overseasSelectionFixture); }
@@ -4769,7 +4788,7 @@ function recommendSquad(w) {
   take(w.size-chosen.length,p=>true,true);
   return chosen.map(p=>p.id);
 }
-function nationEligible() { return Object.values(game.players).filter(p => !p.retired && p.teamId && !p.teamId.startsWith('X_') && p.nat === 'AUS'); }
+function nationEligible() { return Object.values(game.players).filter(p => !p.retired && !p.prospect && !p.academy && p.nat === 'AUS'); }
 // §8d SQUAD DYNAMICS, DEVELOPMENT PLANS, WORLD CRICKET, EDITOR -----------------------
 
 // ---- Personalities + morale ----
@@ -8067,7 +8086,7 @@ function nextDay() {
   if (game.day === CAL.TRADE_DEADLINE) addNews('League', 'Trade deadline passed', 'No more trades until the off-season. Free agents can still be signed.');
   game.offers = game.offers.filter(o => o.expires >= game.day);
   if (maybeAIOffer()) stop = true;
-  if (game.day % 30 === 0) payMonth();
+  if (game.day % 30 === 0) { payMonth(); market279Stamp(); market279EliteReview(); }
   if (game.day % 7 === 3) weeklyFans();
   expireInbox();
   if (maybeEvent()) stop = true;
@@ -8235,7 +8254,7 @@ function simDays(n, untilEnd) {
 function windowStart(w) {
   ensureIntlSquad(w.opp);
   if (w.wc) { Object.keys(NATION_STRENGTH).forEach(ensureIntlSquad); if (!w.groups) setupWorldCup(w); }
-  let ids = (game.nation.gm && w.locked) ? w.locked.filter(id => P(id) && !P(id).retired && P(id).teamId && !P(id).injury) : null;
+  let ids = (game.nation.gm && w.locked) ? w.locked.filter(id => P(id) && !P(id).retired && !P(id).prospect && !P(id).academy && P(id).nat==='AUS' && !P(id).injury) : null;
   if (!ids || ids.length < 11) ids = recommendSquad(w);
   w.selecting = false;
   w.squad = ids;
@@ -8536,9 +8555,9 @@ function recruitmentPool(){return Object.values(game.players).filter(recruitable
 function signDomesticPlayer(p,teamId,contract){
   const nat=nationalAffiliation(p);if(nat)p.intlMember=nat;
   if(p.nat!=='AUS'){ensureOverseasCareer(p);p.ausEmploymentYear=game.year;}
-  p.teamId=teamId;p.contract=contract;delete p.unsignedSeasons;delete p.unsignedAssessedYear;
+  p.teamId=teamId;p.contract=contract;delete p.unsignedSeasons;delete p.unsignedAssessedYear;delete p.market279Since;
 }
-function leaveDomesticPlayer(p){p.teamId=nationalAffiliation(p)||null;p.contract=null;}
+function leaveDomesticPlayer(p){p.teamId=nationalAffiliation(p)||null;p.contract=null;if(!p.teamId)p.market279Since=market279Day();}
 // B266: nationality is eligibility; the club contract and original roster affiliation
 // remain separate. Selected series squads are season-local and never duplicate profiles.
 let overseasSelectionFixture=null;
@@ -8882,6 +8901,7 @@ function autoFillSquad(target) {
 }
 function contractDecision(p, salary, years) {
   const ask = signingAsk(p);
+  if (salary<MIN_SALARY) return {ok:false,reason:'Below minimum salary.'};
   if (years < 1 || years > 4) return { ok: false, reason: 'Contracts run 1 to 4 years.' };
   if (p.age >= 33 && years > 2) return { ok: false, reason: `${p.last} wants a shorter deal at this stage of his career.` };
   const repAdj = 1 - (game.gm.rep - 35) / 400;
@@ -8960,11 +8980,12 @@ function aiRoleRepair(teamId) {
     const score=p=>{const r=startRole(p);return (targets[r]-counts[r])/targets[r]*50+tradeValue(p)+(p.age<=26?5:0)-askingSalary(p)/15000;};
     candidates.sort((a,b)=>score(b)-score(a)||askingSalary(a)-askingSalary(b)||String(a.id).localeCompare(String(b.id)));
     const p=candidates[0];if(!p)break;
-    signDomesticPlayer(p,teamId,{salary:askingSalary(p),years:randInt(1,p.nat!=='AUS'||p.age>=33?2:3)});added++;
+    signDomesticPlayer(p,teamId,{salary:askingSalary(p),years:market279Years(p)});added++;
   }
   return added;
 }
 function aiFreeAgency() {
+  market279Stamp();
   TEAM_DEFS.forEach(t => {
     if (t.id === U()) return;
     let sq = squadOf(t.id);
@@ -8989,18 +9010,37 @@ function aiFreeAgency() {
           const youth=incumbents.filter(x=>x.age<=26).length;
           const succession=(ageing && youth<2 && p.age<=26) ? 12 + ageing*4 : 0;
           const contractRisk=incumbents.filter(x=>x.contract?.years<=1).length;
-          return {p, value:tradeValue(p), score:tradeValue(p)*(1+need[group(p)]*1.5)+recruitmentRolePriority(t.id,p)+succession+contractRisk*1.5+(overseasInterest(p)&&overseasCount(t.id)===0?8:0)};
+          return {p, value:tradeValue(p), score:tradeValue(p)*(1+need[group(p)]*1.5)+market279Priority(p)+(market279Intl(p)>=10?12:0)+recruitmentRolePriority(t.id,p)+succession+contractRisk*1.5+(overseasInterest(p)&&overseasCount(t.id)===0?8:0)};
         })
         .sort((a,b)=>b.score-a.score);
       const cand = candidates[0];
       if (!cand) break;
       // Beyond a core squad of 20, require a useful player or an acute need.
       if (sq.length >= 20 && cand.value < 17 && need[group(cand.p)] < 0.5) break;
-      signDomesticPlayer(cand.p,t.id,{salary:askingSalary(cand.p),years:randInt(1,cand.p.nat!=='AUS'||cand.p.age>=33?2:3)});
+      signDomesticPlayer(cand.p,t.id,{salary:askingSalary(cand.p),years:market279Years(cand.p)});
       sq = squadOf(t.id);
     }
   });
+  market279EliteReview();
 }
+// Spare squad positions only. Never cancel a valid contract to sign a veteran.
+// Require meaningful current ability and a credible upgrade over existing positional depth.
+function market279EliteReview(){
+ const candidates=freeAgents().filter(p=>p.nat==='AUS'&&(peakOvr(p)>=90||(peakOvr(p)>=85&&market279Intl(p)>=10))).sort((a,b)=>peakOvr(b)-peakOvr(a)||market279Intl(b)-market279Intl(a));
+ let signed=0;
+ for(const p of candidates){
+  const ask=askingSalary(p),role=startRole(p), rating=peakOvr(p);
+  const options=TEAM_DEFS.filter(t=>t.id!==U()).map(t=>{
+   const sq=squadOf(t.id),peers=sq.filter(x=>startRole(x)===role), room=capSpace(t.id)-Math.max(0,SQUAD_MIN-sq.length-1)*MIN_SALARY;
+   const threshold=peers.length?Math.min(...peers.map(peakOvr)):0;
+   return {id:t.id,size:sq.length,room,gain:rating-threshold,depth:peers.length};
+  }).filter(t=>t.size<SQUAD_MAX&&t.room>=ask&&(t.gain>=5||t.depth<2)).sort((a,b)=>b.gain-a.gain||b.room-a.room||a.size-b.size);
+  if(!options.length)continue;
+  signDomesticPlayer(p,options[0].id,{salary:ask,years:market279Years(p)});signed++;
+ }
+ return signed;
+}
+function market279Audit(){return {method:'B279 recent international appearances; Test weighted five days; not forecast availability',unsignedEliteOrRecentInternational:freeAgents().filter(p=>peakOvr(p)>=90||market279Intl(p)>=10).map(p=>({id:p.id,name:pname(p),age:p.age,nation:p.nat,rating:peakOvr(p),ask:askingSalary(p),daysUnsigned:Number.isFinite(p.market279Since)?market279Unsigned(p):null,internationalLoad:market279Intl(p),adjustments:market279Factors(p)}))};}
 
 // B068: audit and repair eligibility before each new season. Never bypass the cap.
 function recruitmentCoverage() { return domesticMarketCounts(); }
@@ -9020,7 +9060,7 @@ function aiMinimumSquadRepair() {
       candidates.sort((a,b)=>(recruitmentRolePriority(t.id,b)-recruitmentRolePriority(t.id,a)) || (need[group(b)]-need[group(a)]) || (askingSalary(a)-askingSalary(b)));
       const chosen=candidates[0];
       if(!chosen) break; // report blocked clubs; never fabricate cap space
-      chosen.teamId=t.id; chosen.contract={salary:askingSalary(chosen),years:1}; added++;
+      signDomesticPlayer(chosen,t.id,{salary:askingSalary(chosen),years:1}); added++;
     }
     if(added || squadOf(t.id).length<SQUAD_MIN) results.push({team:t.id, added, squad:squadOf(t.id).length, capSpace:capSpace(t.id), blocked:squadOf(t.id).length<SQUAD_MIN});
   });
@@ -9774,7 +9814,7 @@ function careerDiagnosticReport() {
     sq.forEach(p=>{let g=group(p);if(Object.hasOwn(roles,g)) roles[g]++;});
     return {id:t.id,name:teamName(t.id),user:t.id===U(),squad:sq.length,minRequired:SQUAD_MIN,maxAllowed:SQUAD_MAX,cap:SALARY_CAP,payroll:payroll(t.id),capSpace:capSpace(t.id),overseas:overseasCount(t.id),roles,underMinimum:sq.length<SQUAD_MIN,overCap:payroll(t.id)>SALARY_CAP,players:sq.map(p=>({id:p.id,name:pname(p),role:p.role,age:p.age,bat:p.bat,bowl:p.bowl,contract:p.contract,injury:p.injury||null}))};
   });
-  return {report:'Legacy Cricket Career Diagnostic',reportVersion:2,build:BUILD,groundIntegrity:groundIntegrity268(),foreignDuty:foreignDutyDiagnostic(),weather:weatherDiagnostic(),awards:{current:lpiDiagnostic(),history:(game.history||[]).filter(h=>h.awardAudit).slice(0,10).map(h=>h.awardAudit)},saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},globalDomestic:{availableOverseas:recruitmentPool().filter(p=>p.nat!=='AUS').length,nationalPlayersSeekingContracts:recruitmentPool().filter(overseasInterest).length,dualAffiliations:Object.values(game.players).filter(p=>!p.retired&&contractedInAustralia(p)&&nationalAffiliation(p)).length,overseasDomesticProfiles:Object.values(game.players).filter(p=>p.overseasDomestic).length,overseasDomesticRecorded:Object.values(game.players).filter(p=>p.overseasDomestic&&FMT_LIST.some(f=>p.overseasDomestic.stats[f].m)).length},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
+  return {report:'Legacy Cricket Career Diagnostic',reportVersion:2,build:BUILD,groundIntegrity:groundIntegrity268(),foreignDuty:foreignDutyDiagnostic(),recruitment279:market279Audit(),weather:weatherDiagnostic(),awards:{current:lpiDiagnostic(),history:(game.history||[]).filter(h=>h.awardAudit).slice(0,10).map(h=>h.awardAudit)},saveHealth:diagnosticSaveHealth(),lifecycle:diagnosticLifecycle(),exportedAt:new Date().toISOString(),career:{year:game.year,season:game.season?.label,phase:game.phase,day:game.day,gm:game.gm?.name,team:U(),rosterMode:game.meta?.realRoster?'authentic':game.meta?.rosterMode||'see save settings'},globalDomestic:{availableOverseas:recruitmentPool().filter(p=>p.nat!=='AUS').length,nationalPlayersSeekingContracts:recruitmentPool().filter(overseasInterest).length,dualAffiliations:Object.values(game.players).filter(p=>!p.retired&&contractedInAustralia(p)&&nationalAffiliation(p)).length,overseasDomesticProfiles:Object.values(game.players).filter(p=>p.overseasDomestic).length,overseasDomesticRecorded:Object.values(game.players).filter(p=>p.overseasDomestic&&FMT_LIST.some(f=>p.overseasDomestic.stats[f].m)).length},market:{domesticAvailableByRole:market,affordableDomesticByRole:affordableMarketCounts(),roleShortages:domesticRoleShortage(),totalDomestic:freeAgents().filter(p=>p.nat==='AUS').length,totalFreeAgents:freeAgents().length,minimumMarketFloor:FA_MARKET_FLOOR},teams,leagueHistory:game.history||[],warnings:teams.filter(t=>t.underMinimum||t.overCap).map(t=>t.name+': '+(t.underMinimum?'below squad minimum ':'')+(t.overCap?'over cap':''))};
 }
 // B090: Read-only C3.1 diagnostic. Only retained complete scorecards are
 // included; this is a sample, not an invented all-world fixture history.
@@ -10287,7 +10327,7 @@ function rerunContractManager(){
 
 function processContracts() {
   const expiring = [];
-  Object.values(game.players).forEach(p => {
+  Object.values(game.players).sort((a,b)=>(market279Priority(b)+(market279Intl(b)>=10?12:0))-(market279Priority(a)+(market279Intl(a)>=10?12:0))).forEach(p => {
     if (p.retired || !p.teamId || !p.contract) return;
     if(retirementStatus(p)==='announced')return;
     p.contract.years--;
@@ -10299,11 +10339,12 @@ function processContracts() {
     const thin=domesticAI && startingComposition(p.teamId)[role]<=target;
     const neededRole = thin?1:(groupNeeds(p.teamId)[group(p)] || 0);
     const replacement = squadOf(p.teamId).filter(x=>x.id!==p.id && (domesticAI?startRole(x)===role:group(x)===group(p)) && x.age<=31).length;
-    const valuableVeteran = p.age >= 34 && peakOvr(p)>=85 && (neededRole>0.2 || replacement<2);
+    const priority=domesticAI&&(peakOvr(p)>=90||(peakOvr(p)>=85&&market279Intl(p)>=10));
+    const valuableVeteran = p.age >= 34 && peakOvr(p)>=85 && (priority||neededRole>0.2 || replacement<2);
     const keep = !retirementContractBlock(p) && playerValueScore(p) > (valuableVeteran ? 0.06 : 0.12) &&
-      p.age <= (valuableVeteran ? 38 : 34) && rand() < (valuableVeteran ? .86 : thin ? .94 : .78) &&
+      p.age <= (priority ? 40 : valuableVeteran ? 38 : 34) && rand() < (priority ? .99 : valuableVeteran ? .86 : thin ? .94 : .78) &&
       payroll(p.teamId) - p.contract.salary + ask <= SALARY_CAP;
-    if (keep) p.contract = { salary: ask, years: randInt(1, domesticAI && (p.age>=33||p.nat!=='AUS') ? 2 : 3) };
+    if (keep) p.contract = { salary: ask, years: domesticAI?market279Years(p):randInt(1,3) };
     else { leaveDomesticPlayer(p); }
   });
   game.offseason.expiring = expiring;
@@ -10411,6 +10452,7 @@ function startNewSeason() {
   game.board.objectives = makeObjectives(U());
   Object.keys(game.nation.rankings).forEach(n => { if (n !== 'AUS') game.nation.rankings[n] += Math.round(randn() * 3); });
   game.phase = 'season'; game.offseason = null;
+  market279Stamp();
   _seasonSnapshotDue = game.meta.slot || 1;
   addNews('League', `${game.season.label} season begins`, 'New fixtures are out and the board has set fresh objectives.');
   announceWtcHost();
@@ -11451,7 +11493,7 @@ function render() {
   tc.classList.add('hidden');
   tc.textContent = game.live ? 'Match ▸' : game.phase !== 'season' ? 'Next ▸' : game.pendingFx ? 'Match day ▸' : 'Continue ▸';
 }
-function enterApp() { commitCompletedLive(); if(!game.live){repairForeignQualifierDates(game);syncForeignDuty();} reconcileInternationalSeriesReviews(); if(game.phase==='season'&&!game.live)prepareWtcFinal(); $('launch').classList.add('hidden'); $('app').classList.remove('hidden'); ui.page = game.live ? 'live' : 'home'; startAutosaveTicker(); render(); if(ui.page==='home')setTimeout(()=>{if(showPendingPostMatchReports())return; if(showPendingWorldCupReview()||showPendingWorldCupPreview()||showPendingChampionsTrophyBrief())return; if(ui.page==='home' && homeNotices().some(n=>n.action && !noticeDismissed(n)) && !$('modalRoot').innerHTML)attentionSheet();},250); }
+function enterApp() { market279Stamp(); commitCompletedLive(); if(!game.live){repairForeignQualifierDates(game);syncForeignDuty();} reconcileInternationalSeriesReviews(); if(game.phase==='season'&&!game.live)prepareWtcFinal(); $('launch').classList.add('hidden'); $('app').classList.remove('hidden'); ui.page = game.live ? 'live' : 'home'; startAutosaveTicker(); render(); if(ui.page==='home')setTimeout(()=>{if(showPendingPostMatchReports())return; if(showPendingWorldCupReview()||showPendingWorldCupPreview()||showPendingChampionsTrophyBrief())return; if(ui.page==='home' && homeNotices().some(n=>n.action && !noticeDismissed(n)) && !$('modalRoot').innerHTML)attentionSheet();},250); }
 
 // §16 LAUNCH, MENU, HELP -----------------------------------------------------------
 // Build 085: full-page Basketball-aligned career flow; existing save keys and data remain intact.
