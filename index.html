@@ -1486,6 +1486,11 @@ body.live-mode .actbar{display:none}
 .squad-season-table tbody th button{font-size:11px;white-space:normal;overflow-wrap:anywhere;line-height:1.25;text-align:left}
 .finance276-summary{display:flex;justify-content:space-between;align-items:center;padding:12px;margin-bottom:8px}.finance276-summary b{font-size:20px}
 .finance276-overview{padding:12px}.finance276-bank{font-size:28px;font-weight:800;margin-bottom:8px}.finance276-grants{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 10px}.finance276-grants span{display:block;font-size:10px;color:var(--muted)}.finance276-grants b{display:block;font-size:15px}.finance276-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.finance276-subhead{font-size:11px;color:var(--gold);font-weight:700;text-transform:uppercase;margin:10px 0 4px}.finance276-invest{padding:10px 0;border-top:1px solid var(--line2)}.finance276-invest .btn{margin-top:8px}.finance276-invest .flex{align-items:center;gap:8px}.finance276-scroll{overflow-x:auto;max-width:100%}.finance276-table th,.finance276-table td{font-size:11px;padding:6px 4px;white-space:nowrap}.finance276-table td:first-child{white-space:normal;min-width:80px}.finance276-scroll+details{margin-top:8px}
+
+/* B277 season review and management polish */
+.squad277-formats{margin-bottom:9px}.squad277-formats .seg button{flex:1 1 0;min-width:0;padding-inline:4px}
+.finance277-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.finance277-kpis .kpi{cursor:default;padding:10px 5px}.finance277-kpis .kpi .v{font-size:18px}.finance277-cap{margin:12px 0}.finance277-track{height:6px;background:var(--s3);border-radius:6px;margin-top:6px;overflow:hidden}.finance277-track i{display:block;height:100%;background:var(--gold);border-radius:6px}.finance277-track i.over{background:var(--bad,#ff7474)}.finance277-secondary .kpi .v{font-size:16px}
+.review277-pair{display:grid;gap:9px}.review277-leaders{border:1px solid var(--line2);border-radius:8px;overflow:hidden;min-width:0}.review277-leaders h4{font-size:11px;color:var(--muted);background:var(--s2);margin:0;padding:7px 8px;font-weight:700}.review277-table{width:100%;border-collapse:collapse;table-layout:auto;font-variant-numeric:tabular-nums}.review277-table th,.review277-table td{padding:6px 5px;border-top:1px solid var(--line2);font-size:11px;text-align:right;vertical-align:middle;white-space:nowrap}.review277-table th{color:var(--muted);font-size:10px}.review277-table th:nth-child(2),.review277-table td:nth-child(2){text-align:left;white-space:normal;width:100%}.review277-player .link{font-weight:650;overflow-wrap:anywhere}.review277-player .dim{display:block;font-size:10px;margin-top:1px}.review277-rank.first{color:var(--gold);font-weight:800}.review277-value{font-weight:750}.review277-honour{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line2);font-size:12px}.review277-honour>span{color:var(--muted)}.review277-honour strong{text-align:right;overflow-wrap:anywhere;font-size:12px}.review277-honour small{display:block;color:var(--muted);font-size:10px;font-weight:400}.review277-honour.featured{background:var(--s2);border-left:2px solid var(--gold)}.review277-honour.featured>span{color:var(--gold)}.review277-honour:last-child{border-bottom:0}
 </style>
 </head>
 <body>
@@ -1544,7 +1549,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.199 Build 276', title: 'Management Interface Refinement', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.200 Build 277', title: 'Season Review & Management Polish', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -12059,20 +12064,20 @@ function seasonTopFivePanel(title, list, domestic=false){
   const rows=(list||[]).filter(x=>x && P(x.id)).slice(0,5);
   const label=domestic?(x=>{const t=teamDef(x.team);return t ? (t.short||x.team) : (x.team||'');}):
     (x=>NATIONS[P(x.id)?.nat]||P(x.id)?.nat||'');
-  return `<div class="day-sections" style="margin:0 0 10px"><div class="day-section-title">${esc(title)}</div>`+
-    (rows.length?rows.map((x,i)=>`<div class="day-session-row"><span style="display:flex;gap:7px;min-width:0;align-items:center"><span class="dim">${i+1}.</span><span style="min-width:0">${plink(P(x.id),pname(P(x.id)),domestic?'domestic':'international')}<span class="dim xs" style="display:block">${esc(label(x))} · ${x.matches||0} matches</span></span></span><b>${Number(x.value).toLocaleString('en-AU')}</b></div>`).join(''):
-    '<div class="empty">No recorded performances this season.</div>')+'</div>';
+  return `<section class="review277-leaders"><h4>${esc(title)}</h4>`+
+    (rows.length?`<table class="review277-table"><thead><tr><th>#</th><th>Player</th><th>Mat</th><th>${title.toLowerCase().includes('wicket')?'Wkts':'Runs'}</th></tr></thead><tbody>${rows.map((x,i)=>`<tr><td class="review277-rank ${i===0?'first':''}">${i+1}</td><td class="review277-player">${plink(P(x.id),pname(P(x.id)),domestic?'domestic':'international')}<span class="dim xs">${esc(label(x))}</span></td><td>${x.matches||0}</td><td class="review277-value">${Number(x.value).toLocaleString('en-AU')}</td></tr>`).join('')}</tbody></table>`:
+    '<div class="empty">No recorded performances this season.</div>')+'</section>';
 }
 function domesticSeasonTopSections(top){
   const data=top||domesticSeasonTopFive();
   return FMT_LIST.map(f=>panel(`${compName(f)} · leading performers`,
-    `<div class="pb">${seasonTopFivePanel('Top five run scorers',data[f]?.runs,true)}${seasonTopFivePanel('Top five wicket takers',data[f]?.wickets,true)}</div>`));
+    `<div class="review277-pair">${seasonTopFivePanel('Top five run scorers',data[f]?.runs,true)}${seasonTopFivePanel('Top five wicket takers',data[f]?.wickets,true)}</div>`));
 }
 function intlSeasonAwardSections(a) {
   if (!a || !a.sampled) return [panel('International awards', '<div class="empty">No retained international match scorecards this season.</div>', {flush:true})];
   const recipient=item=>item&&P(item.id)?`${plink(P(item.id),pname(P(item.id)), 'international')}`:'<span class="dim">Not awarded</span>';
   const awardLabels=[['overall','International player of the year'],['FC','Test player of the year'],['OD','ODI player of the year'],['T20','T20I player of the year'],['young','Young international player'],['bat','International batter'],['bowl','International bowler']];
-  const awards=awardLabels.map(([k,label])=>`<div class="kv"><span>${label}</span><span class="intl-award-recipient">${recipient(a.winners[k])}</span></div>`).join('');
+  const awards=awardLabels.map(([k,label])=>`<div class="review277-honour ${k==='overall'?'featured':''}"><span>${label}</span><strong>${recipient(a.winners[k])}</strong></div>`).join('');
   const leaders=['FC','OD','T20'].map(fmt=>[['runs','runs'],['wickets','wickets']].map(([k,label])=>{
     const item=a.leaders[fmt]&&a.leaders[fmt][k];
     return `<div class="kv"><span>${fmt==='FC'?'Test':fmt==='OD'?'ODI':'T20I'} ${label}</span><span class="intl-award-recipient">${recipient(item)}${item?' · '+item.value:''}</span></div>`;
@@ -12081,9 +12086,9 @@ function intlSeasonAwardSections(a) {
   const tables=['FC','OD','T20'].map(fmt=>{
     const name=fmt==='FC'?'Test':fmt==='OD'?'ODI':'T20I';
     const groups=a.topFive?.[fmt];
-    return groups?panel(`${name} · worldwide leaders`,`<div class="pb">${seasonTopFivePanel('Top five run scorers',groups.runs)}${seasonTopFivePanel('Top five wicket takers',groups.wickets)}</div>`):null;
+    return groups?panel(`${name} · worldwide leaders`,`<div class="review277-pair">${seasonTopFivePanel('Top five run scorers',groups.runs)}${seasonTopFivePanel('Top five wicket takers',groups.wickets)}</div>`):null;
   }).filter(Boolean);
-  return [panel('International awards',`<div class="rows">${awards}</div>${note}`,{flush:true}),...tables,
+  return [panel('International awards',`<div class="review277-honours">${awards}</div>${note}`,{flush:true}),...tables,
     ...(!tables.length?[panel('International stat leaders',`<div class="rows">${leaders}</div>${note}`,{flush:true})]:[] )];
 }
 // §18 OFF-SEASON ------------------------------------------------------------------
@@ -12096,16 +12101,17 @@ function renderOffseason() {
   if (game.phase === 'review') {
     const a = o.awards, b = o.board;
     const awardTeamLabel = teamId => { const tt = teamDef(teamId); return tt && !tt.intl ? (tt.short || teamId) : teamName(teamId); };
-    const aw = (label, x, unit) => `<div class="kv"><span>${label}</span><span>${x ? `<span class="link" onclick="showPlayer('${x.id}')">${esc(x.name)}</span> <span class="dim">${esc(awardTeamLabel(x.team))}${unit ? ' · ' + x.v + ' ' + unit : ''}</span>` : '–'}</span></div>`;
+    const aw = (label, x, unit) => `<div class="review277-honour ${label==='Player of the Year'?'featured':''}"><span>${label}</span><strong>${x ? `<span class="link" onclick="showPlayer('${x.id}')">${esc(x.name)}</span><small>${esc(awardTeamLabel(x.team))}${unit ? ' · ' + x.v + ' ' + unit : ''}</small>` : '–'}</strong></div>`;
     body = `<div class="grid g2">
       ${panel('Champions', `<div class="rows">${COMP_ORDER.map(c => `<div class="kv"><span>${COMPS[c].name}</span><span>${game.season.champions[c] ? tdot(game.season.champions[c]) + ' ' + teamDef(game.season.champions[c]).nick : '–'}</span></div>`).join('')}
         ${COMP_ORDER.map(c => `<div class="kv"><span>Your ${COMPS[c].short} finish</span><span class="${compOutcome(c, U()) === 'Champions' ? 'win b' : ''}">${outcomeLine(c, U())}</span></div>`).join('')}<div class="kv"><span>Season record</span><span>${game.season.userWins}W ${game.season.userLosses}L</span></div></div>`, { flush: true })}
       ${panel('Board review', `<div class="rows">${b.lines.map(l => `<div class="kv"><span>${l.text}</span><span class="${l.ok ? 'win' : 'loss'}">${l.ok ? 'Met' : 'Missed'}</span></div>`).join('')}
         <div class="kv"><span>Confidence</span><span class="b">${b.confidence} (${b.delta >= 0 ? '+' : ''}${b.delta})</span></div></div>
         ${game.gm.fired ? `<div class="pb"><div class="note bad">The board has terminated your contract. Choose your next job.</div>${boardAppointmentSeasons() === 1 ? '<div style="margin-top:9px"><button class="btn pri block" onclick="appealFirstSeasonDismissal()">Request first-season review</button></div>' : ''}<div class="flex wrap" style="margin-top:8px">${o.jobOffers.map(t => `<button class="btn pri sm" onclick="acceptJob('${t}');autosave();render()">Take the ${teamName(t)} job</button>`).join('')}</div></div>` : (b.warning ? `<div class="pb"><div class="note warn">${b.debut ? 'First-season review: the board will give you another season to improve.' : 'Formal performance warning: improvements are expected next season.'}</div></div>` : '')}`, { flush: true })}
-      ${panel('Domestic awards', `<div class="rows">${aw('Player of the Year', a.poy)}${aw('Young Player of the Year', a.young)}${FMT_LIST.map(f => aw(compName(f) + ' player of the tournament', a.best[f])).join('')}</div>`, { flush: true })}
+      ${panel('Domestic awards', `<div class="review277-honours">${aw('Player of the Year', a.poy)}${aw('Young Player of the Year', a.young)}${FMT_LIST.map(f => aw(compName(f) + ' player of the tournament', a.best[f])).join('')}</div>`, { flush: true })}
+      ${intlSeasonAwardSections(o.intlAwards).slice(0,1).join('')}
       ${domesticSeasonTopSections(o.domesticTopFive).join('')}
-      ${intlSeasonAwardSections(o.intlAwards).join('')}</div>`;
+      ${intlSeasonAwardSections(o.intlAwards).slice(1).join('')}</div>`;
     btn = 'Player development ▸';
   } else if (game.phase === 'development') {
     const d = o.dev;
@@ -12165,7 +12171,7 @@ function squadSeasonLine(p, fmt) {
  const src=p.stats?.season||{};
  return profileMergeLines(fmt==='ALL'?FMT_LIST.map(f=>src[f]):[src[fmt]]);
 }
-function setSquadSeasonFmt(f) {ui.seasonStatsFmt=f;render();}
+function setSquadSeasonFmt(f) {ui.seasonStatsFmt=FMT_LIST.includes(f)?f:'FC';render();}
 function setSquadSeasonKind(k) {ui.seasonStatsKind=k;ui.seasonStatsSort=k==='bowl'?'w':'r';ui.seasonStatsAsc=false;render();}
 function setSquadSeasonSort(k) {
   if (ui.seasonStatsSort===k) ui.seasonStatsAsc=!ui.seasonStatsAsc;
@@ -12173,7 +12179,7 @@ function setSquadSeasonSort(k) {
   render();
 }
 function renderSquadSeasonStats() {
-  const fmt=ui.seasonStatsFmt||'T20', kind=ui.seasonStatsKind||'bat';
+  const fmt=FMT_LIST.includes(ui.seasonStatsFmt)?ui.seasonStatsFmt:'FC', kind=ui.seasonStatsKind||'bat';
   const isBat=kind==='bat';
   const cols=isBat ? [
     ['name','Player'],['m','Mat'],['inn','Inns'],['no','NO'],['r','Runs'],['hs','HS'],['avg','Ave'],['b','BF'],['bsr','SR'],['c100','100s'],['c50','50s'],['f4','4s'],['f6','6s'],['ct','Ct'],['st','St']
@@ -12214,9 +12220,9 @@ function renderSquadSeasonStats() {
   const head=`<thead><tr>${cols.map(([k,l])=>`<th scope="col" class="${k==='name'?'season-name':''} ${sort===k?'season-sorted':''}"><button type="button" onclick="setSquadSeasonSort('${k}')" aria-label="Sort by ${l}" aria-sort="${sort===k?(asc?'ascending':'descending'):'none'}">${l}${sort===k?` <span aria-hidden="true">${asc?'▲':'▼'}</span>`:''}</button></th>`).join('')}</tr></thead>`;
   const body=`<tbody>${rows.map(({p,s})=>`<tr class="tap" onclick="showPlayer('${p.id}','stats')"><th scope="row" class="season-name"><button type="button" onclick="event.stopPropagation();showPlayer('${p.id}','stats')">${esc(pname(p))}</button></th>${profileTraditionalValues({s,historical:false,partial:false},!isBat).map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody>`;
   const played=rows.filter(x=>x.s.m>0).length;
-  return `<div class="flex wrap" style="gap:8px;margin-bottom:9px">${seg([['FC','Shield'],['OD','One-Day'],['T20','T20'],['ALL','All']],fmt,'setSquadSeasonFmt')}</div>
+  return `<div class="squad277-formats">${seg([['FC','Shield'],['OD','One-Day'],['T20','T20']],fmt,'setSquadSeasonFmt')}</div>
     ${seg([['bat','Batting'],['bowl','Bowling']],kind,'setSquadSeasonKind')}
-    <div style="height:10px"></div>${panel(`${fmt==='ALL'?'All formats':compName(fmt)} · ${isBat?'Batting & Fielding':'Bowling'}`,`<div class="xs muted" style="padding:6px 10px">${game.season.label} · ${played} of ${rows.length} players appeared.</div><div class="squad-season-scroll" role="region" aria-label="Squad season ${isBat?'batting':'bowling'} statistics" tabindex="0"><table class="tbl squad-season-table">${head}${body}</table></div>`,{flush:true})}
+    <div style="height:10px"></div>${panel(`${compName(fmt)} · ${isBat?'Batting & Fielding':'Bowling'}`,`<div class="xs muted" style="padding:6px 10px">${game.season.label} · ${played} of ${rows.length} players appeared.</div><div class="squad-season-scroll" role="region" aria-label="Squad season ${isBat?'batting':'bowling'} statistics" tabindex="0"><table class="tbl squad-season-table">${head}${body}</table></div>`,{flush:true})}
     <div class="xs dim" style="margin-top:8px">Domestic season only · Swipe for more statistics · Tap headings to sort.</div>`;
 }
 const GROUP_OPTS = [['ALL','All roles'],['BAT','Batters'],['WK','Keepers'],['AR','All-rounders'],['PACE','Pace'],['SPIN','Spin']];
@@ -15789,7 +15795,8 @@ function renderClub(){
  const kv=(l,v,cls='')=>`<div class="kv"><span>${l}</span><b class="${cls}">${v}</b></div>`;
  const ledger=(rows,negative)=>rows.map(([l,v])=>kv(l,(negative&&v?'−':'')+money(Math.round(v||0)))).join('');
  const ticket= TICKET[f.ticket]||TICKET.standard;
- return `<div class="panel finance276-overview"><div class="xs muted">FINANCIAL OVERVIEW · ${esc(game.season.label)}</div><div class="xs muted">Bank balance</div><div class="finance276-bank">${money(f.cash)}</div><div class="finance276-grants finance276-metrics">${[['Operating reserve',money(CLUB_OPERATING_RESERVE)],['Available to invest',money(Math.max(0,f.cash-CLUB_OPERATING_RESERVE))],['Salary cap',money(SALARY_CAP)],['Cap space',money(capSpace(U()))],['Fan support',f.fans],['Daily crowd',avgCrowd?(avgCrowd/1000).toFixed(1)+'k':'–']].map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join('')}</div></div><div class="grid g2" style="margin-top:8px">
+ const capUsed=payroll(U()), capPct= Math.max(0,Math.min(100,100*capUsed/SALARY_CAP));
+ return `${panel('Financial overview',`<div class="kpis finance277-kpis">${[['Bank balance',money(f.cash)],['Available to invest',money(Math.max(0,f.cash-CLUB_OPERATING_RESERVE))],['Operating reserve',money(CLUB_OPERATING_RESERVE)],['Cap space',money(capSpace(U()))]].map(([l,v])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div><div class="finance277-cap"><div class="flex between xs"><span class="muted">Salary cap usage</span><b>${money(capUsed)} / ${money(SALARY_CAP)}</b></div><div class="finance277-track" role="progressbar" aria-label="Salary cap usage" aria-valuenow="${Math.round(capPct)}" aria-valuemin="0" aria-valuemax="100"><i class="${capUsed>SALARY_CAP?'over':''}" style="width:${capPct}%"></i></div></div><div class="kpis finance277-kpis finance277-secondary"><div class="kpi"><div class="v">${f.fans}</div><div class="l">Fan support</div></div><div class="kpi"><div class="v">${avgCrowd?(avgCrowd/1000).toFixed(1)+'k':'–'}</div><div class="l">Daily crowd</div></div></div>`,{end:`<span class="xs muted">${esc(game.season.label)}</span>`})}<div class="grid g2" style="margin-top:8px">
  ${panel('Season finances',`<div class="finance276-subhead">Income</div>${ledger([['Net gate takings',L.gate],['Sponsorship',L.sponsor],['Broadcast share',L.tv],['Membership',L.members],['Prize money',L.prize],['Other income',L.other]],false)}${kv('Total income',money(income(L)))}<div class="finance276-subhead">Expenditure</div>${ledger([['Player wages',L.wages],['Staff wages',L.staff],['Facility upkeep',L.upkeep],['Upgrades',L.upgrades],['Other expenditure',L.events]],true)}${kv('Total expenditure',money(spend(L)))}${kv('Operating result before capital',money(prof+L.upgrades))}${kv('Net season result',(prof>=0?'+':'')+money(prof),prof<0?'loss':'win')}`,{cls:'span2'})}
  ${panel('Ticketing policy',`${seg([['low','Low'],['standard','Standard'],['premium','Premium']],f.ticket,'setFinance276Ticket')}${kv('Attendance',Math.round(ticket.demand*100)+'%')}${kv('Revenue per spectator',Math.round(ticket.price*100)+'%')}${kv('Fan support impact',ticket.fans>0?'Positive':ticket.fans<0?'Negative':'Neutral')}<div class="xs dim">Relative to standard pricing.</div>`,{cls:'span2'})}
  ${panel('Government infrastructure grants',renderGovernmentGrants(),{cls:'span2'})}${panel('Annual investments',renderClubInvestments(),{cls:'span2'})}
