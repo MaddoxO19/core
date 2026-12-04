@@ -1478,6 +1478,14 @@ body.live-mode .actbar{display:none}
 .duty274-assignment{padding:7px 11px;font-size:11px;color:var(--muted,#9ba8b8);border-top:1px solid var(--line,#303b48);overflow-wrap:anywhere}
 .duty274-player{display:flex;align-items:center;gap:7px;width:100%;border:0;border-top:1px solid var(--line,#303b48);background:transparent;color:inherit;text-align:left;padding:9px 11px;font:inherit;font-size:13px;cursor:pointer}
 .duty274-player-name{flex:1;min-width:0;overflow-wrap:anywhere}.duty274-date{font-size:11px;white-space:nowrap;color:var(--muted,#9ba8b8)}.duty274-chevron{font-size:17px;color:var(--muted,#9ba8b8)}
+
+/* B276 compact management interface */
+.squad-season-table th,.squad-season-table td{min-width:0;padding:5px 5px;font-size:11px;letter-spacing:0;line-height:1.3}
+.squad-season-table th.season-name{min-width:106px;max-width:120px;width:110px;white-space:normal}
+.squad-season-table th button{min-height:24px;padding:3px 0;font-size:10px;letter-spacing:0}
+.squad-season-table tbody th button{font-size:11px;white-space:normal;overflow-wrap:anywhere;line-height:1.25;text-align:left}
+.finance276-summary{display:flex;justify-content:space-between;align-items:center;padding:12px;margin-bottom:8px}.finance276-summary b{font-size:20px}
+.finance276-overview{padding:12px}.finance276-bank{font-size:28px;font-weight:800;margin-bottom:8px}.finance276-grants{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 10px}.finance276-grants span{display:block;font-size:10px;color:var(--muted)}.finance276-grants b{display:block;font-size:15px}.finance276-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.finance276-subhead{font-size:11px;color:var(--gold);font-weight:700;text-transform:uppercase;margin:10px 0 4px}.finance276-invest{padding:10px 0;border-top:1px solid var(--line2)}.finance276-invest .btn{margin-top:8px}.finance276-invest .flex{align-items:center;gap:8px}.finance276-scroll{overflow-x:auto;max-width:100%}.finance276-table th,.finance276-table td{font-size:11px;padding:6px 4px;white-space:nowrap}.finance276-table td:first-child{white-space:normal;min-width:80px}.finance276-scroll+details{margin-top:8px}
 </style>
 </head>
 <body>
@@ -1536,7 +1544,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.198 Build 275', title: 'Injury Overview', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.199 Build 276', title: 'Management Interface Refinement', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -6683,10 +6691,8 @@ function confirmClubInvestment(key){
   confirmSheet('Annual club investment',`Fund ${x.label.toLowerCase()} for ${money(x.cost)}? ${x.effect} The programme expires at season end and cannot be purchased twice in the same season.`, 'Fund programme',`const r=buyClubInvestment('${key}');flash(r.ok?'Investment funded.':r.reason);autosave();render()`);
 }
 function renderClubInvestments(){
-  const f=game.fin;
-  return `<div class="note" style="margin-bottom:10px">Bank <b>${money(f.cash)}</b> · protected operating reserve <b>${money(CLUB_OPERATING_RESERVE)}</b>. These are annual investments, not further facility levels or guaranteed returns.</div>
-    <div class="fac-grid">${Object.entries(CLUB_INVESTMENTS).map(([key,x])=>`<div class="fac-row"><div class="main-t">${x.label}</div><div class="sub-t" style="margin-top:4px">${x.desc}</div><div class="sub-t" style="margin:9px 0">${x.effect}</div><div class="kv"><span>Annual cost</span><b>${money(x.cost)}</b></div><button class="btn block" ${investmentActive(key)||f.cash-x.cost<CLUB_OPERATING_RESERVE||game.phase!=='season'?'disabled':''} onclick="confirmClubInvestment('${key}')">${investmentActive(key)?'Funded this season': 'Fund programme'}</button></div>`).join('')}</div>
-    <div class="xs muted" style="margin-top:8px">Programmes apply only during their funded season. Academy intake is assessed during the following off-season review.</div>`;
+ const f=game.fin;
+ return `<div class="kv"><span>Available to invest</span><b>${money(Math.max(0,f.cash-CLUB_OPERATING_RESERVE))}</b></div>`+Object.entries(CLUB_INVESTMENTS).map(([key,x])=>`<div class="finance276-invest"><div class="flex"><div class="grow"><b>${esc(x.label)}</b><div class="xs muted">${esc(x.effect)}</div></div><b>${money(x.cost)}</b></div><button class="btn block" ${investmentActive(key)||f.cash-x.cost<CLUB_OPERATING_RESERVE||game.phase!=='season'?'disabled':''} onclick="confirmClubInvestment('${key}')">${investmentActive(key)?'Funded this season':'Fund programme'}</button></div>`).join('');
 }
 function facilityPolicy(k,policy){if(!FAC_POLICIES[policy]||!game.fin||!Object.hasOwn(FACILITIES,k))return;game.fin.facPolicy=game.fin.facPolicy||{};game.fin.facPolicy[k]=policy;autosave();render();}
 function facilityCondition(k){const f=game.fin;return Math.round((f.facCondition||{})[k]??100)}
@@ -6788,21 +6794,14 @@ function recordFacilityGrant(k) {
   facilityGrantHistory().push(r);
   return r;
 }
-function renderGovernmentGrants() {
-  const f=game.fin, entries=facilityGrantHistory().slice().reverse();
-  if (!entries.length) return `<div class="pb xs dim">No government infrastructure grants are recorded in this career. Grants accepted in an earlier build may not have an itemised history.</div>`;
-  const active=entries.filter(r=>r.status==='reserved');
-  const head=active.length ? `<div class="note" style="margin-bottom:10px">Reserved towards facility upgrades: <b>${money(active.reduce((sum,r)=>sum+facilityGrantCredit(r.facility),0))}</b>. This amount is already committed, not available bank cash.</div>` : '';
-  return `${head}<div class="rows">${entries.slice(0,16).map(r=>{
-     const label=FACILITIES[r.facility]?.label||r.facility;
-     const active=r.status==='reserved'&&facilityGrantCredit(r.facility)>0;
-     const original=r.total||0;
-     const applied=r.status==='used';
-     const subtitle=r.legacy ? 'Older saved grant credit; original payment breakdown unavailable' :
-       `Government ${money(r.government)} · Club ${money(r.club)} · Committed ${money(original)}`;
-     const state=active ? `Reserved ${money(facilityGrantCredit(r.facility))} · Remaining to pay ${money(facilityNetCost(r.facility))}` : applied ? `Applied to upgrade · ${money(r.due||0)} paid at completion` : 'Historical record (funding no longer reserved)';
-     return `<div class="row"><div class="stack"><div class="main-t">${esc(label)} · ${r.year===null?'earlier season':r.year}</div><div class="sub-t">${esc(subtitle)}</div><div class="sub-t">${esc(state)}</div></div></div>`;
-   }).join('')}</div><div class="pb xs dim">Grant receipts are included in Other income and the committed project funding in Upgrades spending. These amounts are shown here for clarity, not added to the totals again.</div>`;
+function renderGovernmentGrants(){
+ const entries=facilityGrantHistory().slice().reverse();
+ if(!entries.length)return '<div class="xs muted">No grants recorded.</div>';
+ const known=entries.filter(r=>!r.legacy), legacy=entries.filter(r=>r.legacy), sum=k=>known.reduce((a,r)=>a+(Number(r[k])||0),0);
+ const label=r=>FACILITIES[r.facility]?.label||r.facility;
+ const active=r=>r.status==='reserved'&&facilityGrantCredit(r.facility)>0;
+ const table=rows=>`<div class="finance276-scroll"><table class="tbl clean finance276-table"><thead><tr><th>Facility</th><th>Year</th><th>Funding</th><th>Status</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(label(r))}</td><td>${r.year??'–'}</td><td>${r.total==null?'–':money(r.total)}</td><td>${active(r)?'Reserved':r.status==='used'?'Applied':'Historical'}</td></tr>`).join('')}</tbody></table></div>`;
+ return `<div class="finance276-grants"><div><span>Government</span><b>${money(sum('government'))}</b></div><div><span>Club</span><b>${money(sum('club'))}</b></div><div><span>Committed</span><b>${money(sum('total'))}</b></div></div>${table(known)}${entries.some(active)?`<div class="xs muted">Reserved funding: ${money(entries.filter(active).reduce((a,r)=>a+facilityGrantCredit(r.facility),0))} · Not available cash.</div>`:''}${legacy.length?`<details><summary class="xs muted">Earlier grant records (${legacy.length})</summary>${table(legacy)}<div class="xs muted">Original contribution breakdown unavailable.</div></details>`:''}<div class="xs dim">Already included in season finances.</div>`;
 }
 function upgradeFacility(k) {
   const f = game.fin;
@@ -11957,6 +11956,21 @@ function simMenu() {
     <div class="row tap" onclick="closeModal();simDays(0,true)"><div class="stack"><div class="main-t">Sim to the end of the season</div><div class="sub-t">Every remaining match is auto-played with your current XIs and tactics</div></div></div></div>`, { flush: true });
 }
 // B274: presentation only; use the same duty predicates as the original popup.
+function dutyDisplayCommitment(w,australian){
+ if(!w)return {end:null,label:'International duty',suffix:'event'};
+ const fixtures=game.season?.fixtures||[], first=australian?fixtures.find(f=>w.fx?.includes(f.id)):w.first;
+ const event=w.wc||first?.comp==='WC'?'T20WC':first?.event;
+ let end=australian?nationalDutyEnd(w):w.end, label=australian?w.label:fixtureCompetitionText(first), suffix='series';
+ if(['T20WC','ODIWC','CT'].includes(event)){
+  const all=fixtures.filter(f=>event==='T20WC'?f.comp==='WC':f.event===event);
+  const aw=event==='T20WC'?(game.season?.windows||[]).find(x=>x.wc):null;
+  if(all.length)end=Math.max(...all.map(f=>foreignFixtureEnd(f)+(event==='T20WC'&&f.stage==='wcfinal'?1:0)),...(aw?[nationalDutyEnd(aw)]:[]));
+  label=({T20WC:'T20 World Cup',ODIWC:'ODI World Cup',CT:'Champions Trophy'})[event];suffix='tournament';
+ }else if(w.wtcFinal||first?.stage==='wtcfinal'){label='World Test Championship final';suffix='event';}
+ else if(first?.stage==='associatequal'||event){const all=fixtures.filter(f=>event&&f.event===event);if(all.length)end=Math.max(...all.map(foreignFixtureEnd));suffix='event';}
+ else if(australian&&new Set(fixtures.filter(f=>w.fx?.includes(f.id)).map(f=>f.comp)).size>1)suffix='tour';
+ return {end:Number.isFinite(end)?end:null,label:label||'International assignment',suffix};
+}
 function nationalDutySheet(){
   const groups=new Map();
   for(const p of squadOf(U())){
@@ -11964,10 +11978,9 @@ function nationalDutySheet(){
     if(!p.natDuty&&!foreign)continue;
     const nat=p.natDuty?'AUS':p.nat;
     const w=p.natDuty?(game.season?.windows||[]).find(x=>x.id===p.natDuty):foreign;
-    const end=w?(p.natDuty?nationalDutyEnd(w):w.end):null;
-    const label=w?(p.natDuty?(w.label||'International assignment'):fixtureCompetitionText(w.first)):'';
+    const {end,label,suffix}=dutyDisplayCommitment(w,!!p.natDuty);
     if(!groups.has(nat))groups.set(nat,[]);
-    groups.get(nat).push({p,end:Number.isFinite(end)?end:null,label});
+    groups.get(nat).push({p,end,label,suffix});
   }
   const date=end=>end==null?'Date unavailable':dateStr(end,{weekday:undefined});
   const order=[...groups.keys()].sort((a,b)=>a===b?0:a==='AUS'?-1:b==='AUS'?1:(NATIONS[a]||a).localeCompare(NATIONS[b]||b));
@@ -11975,10 +11988,10 @@ function nationalDutySheet(){
   const body=`<p class="duty274-summary">${count} player${count===1?'':'s'} unavailable · ${order.length} nation${order.length===1?'':'s'}</p>`+order.map(nat=>{
     const rows=groups.get(nat).sort((a,b)=>pname(a.p).localeCompare(pname(b.p)));
     const assignments=new Map();
-    for(const r of rows){const key=JSON.stringify([r.label,r.end]);if(!assignments.has(key))assignments.set(key,[]);assignments.get(key).push(r);}
+    for(const r of rows){const key=JSON.stringify([r.label,r.end,r.suffix]);if(!assignments.has(key))assignments.set(key,[]);assignments.get(key).push(r);}
     return `<section class="duty274-group"><div class="duty274-head">${flagFor(nat)}<span>${esc(NATIONS[nat]||nat)}</span><span class="duty274-count">${rows.length} selected</span></div>`+[...assignments.values()].map(list=>{
       const r=list[0],shared=assignments.size===1;
-      return `<div class="duty274-assignment">${esc(r.label||'International duty')}${shared?' · '+esc(r.end==null?'End date unavailable':'Duty through '+date(r.end)):''}</div>`+list.map(({p,end})=>`<button type="button" class="duty274-player" onclick="showPlayer('${p.id}')"><span class="duty274-player-name">${esc(pname(p))}</span>${shared?'':`<span class="duty274-date">${esc(end==null?'Date unavailable':'Through '+date(end))}</span>`}<span class="duty274-chevron" aria-hidden="true">›</span></button>`).join('');
+      return `<div class="duty274-assignment">${esc(r.label||'International duty')}${shared?' · '+esc(r.end==null?'End date unavailable':date(r.end)+' (End of '+r.suffix+')'):''}</div>`+list.map(({p,end,suffix})=>`<button type="button" class="duty274-player" onclick="showPlayer('${p.id}')"><span class="duty274-player-name">${esc(pname(p))}</span>${shared?'':`<span class="duty274-date">${esc(end==null?'Date unavailable':date(end)+' (End of '+suffix+')')}</span>`}<span class="duty274-chevron" aria-hidden="true">›</span></button>`).join('');
     }).join('')+'</section>';
   }).join('')+(count?'':'<div class="empty">No players on national duty.</div>');
   sheet('Squad','National duty',body,{key:'national-duty',foot:'<button class="btn pri block" onclick="closeModal()">Done</button>'});
@@ -12149,32 +12162,23 @@ function renderSquad() {
 // Build 174: consolidated season-only squad statistics, computed from existing
 // player.stats.season. No duplicated state, no change to career or save format.
 function squadSeasonLine(p, fmt) {
-  const src = p.stats && p.stats.season || {};
-  if (fmt !== 'ALL') return src[fmt] || blankStats();
-  const out = blankStats();
-  for (const f of FMT_LIST) {
-    const a = src[f];
-    if (!a) continue;
-    for (const k of ['m','inn','no','r','b','f4','f6','c50','c100','bb','rc','w','w5','ct','st']) out[k] += Number(a[k]) || 0;
-    if ((a.hs || 0) > out.hs) {out.hs=a.hs;out.hsNo=!!a.hsNo;}
-    if ((a.bbw || 0)>out.bbw || ((a.bbw || 0)===out.bbw && (a.bbw || 0)>0 && (a.bbr || 0)<out.bbr)) {out.bbw=a.bbw;out.bbr=a.bbr;}
-  }
-  return out;
+ const src=p.stats?.season||{};
+ return profileMergeLines(fmt==='ALL'?FMT_LIST.map(f=>src[f]):[src[fmt]]);
 }
 function setSquadSeasonFmt(f) {ui.seasonStatsFmt=f;render();}
 function setSquadSeasonKind(k) {ui.seasonStatsKind=k;ui.seasonStatsSort=k==='bowl'?'w':'r';ui.seasonStatsAsc=false;render();}
 function setSquadSeasonSort(k) {
   if (ui.seasonStatsSort===k) ui.seasonStatsAsc=!ui.seasonStatsAsc;
-  else {ui.seasonStatsSort=k;ui.seasonStatsAsc=k==='name'||k==='avg'||k==='econ'||k==='ba'||k==='bsr';}
+  else {ui.seasonStatsSort=k;ui.seasonStatsAsc=k==='name'||k==='avg'||k==='econ'||k==='ba'||k==='bsr'||k==='bsrBowl';}
   render();
 }
 function renderSquadSeasonStats() {
   const fmt=ui.seasonStatsFmt||'T20', kind=ui.seasonStatsKind||'bat';
   const isBat=kind==='bat';
   const cols=isBat ? [
-    ['name','Player'],['m','M'],['inn','Inn'],['r','Runs'],['avg','Avg'],['bsr','SR'],['c50','50'],['c100','100'],['hs','HS'],['f4','4s'],['f6','6s']
+    ['name','Player'],['m','Mat'],['inn','Inns'],['no','NO'],['r','Runs'],['hs','HS'],['avg','Ave'],['b','BF'],['bsr','SR'],['c100','100s'],['c50','50s'],['f4','4s'],['f6','6s'],['ct','Ct'],['st','St']
   ] : [
-    ['name','Player'],['m','M'],['bb','Overs'],['w','W'],['ba','Avg'],['econ','Econ'],['bsrBowl','SR'],['bbw','Best'],['w5','5WI'],['rc','Runs']
+    ['name','Player'],['m','Mat'],['binn','Inns'],['bb','Balls'],['rc','Runs'],['w','Wkts'],['bbw','BBI'],['bmw','BBM'],['ba','Ave'],['econ','Econ'],['bsrBowl','SR'],['w4','4w'],['w5','5w'],['w10','10w']
   ];
   const sort=ui.seasonStatsSort || (isBat?'r':'w'), asc=!!ui.seasonStatsAsc;
   const rows=squadOf(U()).map(p=>({p,s:squadSeasonLine(p,fmt)}));
@@ -12185,11 +12189,13 @@ function renderSquadSeasonStats() {
     case 'ba':return s.w?s.rc/s.w:-1;
     case 'econ':return s.bb?s.rc*6/s.bb:-1;
     case 'bsrBowl':return s.w?s.bb/s.w:-1;
-    case 'bbw':return (s.bbw||0)*1000-(s.bbr||0);
+    case 'bbw':return (s.bbw||0)*10000-(s.bbr||0);
+    case 'bmw':return (s.bmw||0)*10000-(s.bmr||0);
     default:return Number(s[k])||0;
   }}
   rows.sort((a,b)=>{
     const va=val(a,sort),vb=val(b,sort);
+    if(sort!=='name'){const ai=cols.findIndex(c=>c[0]===sort)-1, missing=x=>profileTraditionalValues({s:x.s,historical:false,partial:false},!isBat)[ai]==='–';const am=missing(a),bm=missing(b);if(am!==bm)return am?1:-1;}
     return (typeof va==='string' ? (asc ? va.localeCompare(vb) : vb.localeCompare(va)) : (asc ? va-vb : vb-va)) || pname(a.p).localeCompare(pname(b.p));
   });
   const nf=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):'–';
@@ -12206,12 +12212,12 @@ function renderSquadSeasonStats() {
     default:return '–';
   }}
   const head=`<thead><tr>${cols.map(([k,l])=>`<th scope="col" class="${k==='name'?'season-name':''} ${sort===k?'season-sorted':''}"><button type="button" onclick="setSquadSeasonSort('${k}')" aria-label="Sort by ${l}" aria-sort="${sort===k?(asc?'ascending':'descending'):'none'}">${l}${sort===k?` <span aria-hidden="true">${asc?'▲':'▼'}</span>`:''}</button></th>`).join('')}</tr></thead>`;
-  const body=`<tbody>${rows.map(({p,s})=>`<tr class="tap" onclick="showPlayer('${p.id}','stats')"><th scope="row" class="season-name"><button type="button" onclick="event.stopPropagation();showPlayer('${p.id}','stats')">${esc(pname(p))}</button></th>${cols.slice(1).map(([k])=>`<td>${display(s,k)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const body=`<tbody>${rows.map(({p,s})=>`<tr class="tap" onclick="showPlayer('${p.id}','stats')"><th scope="row" class="season-name"><button type="button" onclick="event.stopPropagation();showPlayer('${p.id}','stats')">${esc(pname(p))}</button></th>${profileTraditionalValues({s,historical:false,partial:false},!isBat).map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody>`;
   const played=rows.filter(x=>x.s.m>0).length;
   return `<div class="flex wrap" style="gap:8px;margin-bottom:9px">${seg([['FC','Shield'],['OD','One-Day'],['T20','T20'],['ALL','All']],fmt,'setSquadSeasonFmt')}</div>
     ${seg([['bat','Batting'],['bowl','Bowling']],kind,'setSquadSeasonKind')}
-    <div style="height:10px"></div>${panel(`${fmt==='ALL'?'All formats':compName(fmt)} · ${isBat?'Batting':'Bowling'}`,`<div class="xs muted" style="padding:10px 12px 6px">${game.season.label} · ${played} of ${rows.length} squad players appeared. Tap a heading to sort, or a player to open their statistics.</div><div class="squad-season-scroll" role="region" aria-label="Squad season ${isBat?'batting':'bowling'} statistics" tabindex="0"><table class="tbl squad-season-table">${head}${body}</table></div>`,{flush:true})}
-    <div class="xs dim" style="margin-top:8px">Statistics are for this season only. All formats combines domestic Shield, One-Day and T20 performances; international matches are not included. Swipe sideways for more columns.</div>`;
+    <div style="height:10px"></div>${panel(`${fmt==='ALL'?'All formats':compName(fmt)} · ${isBat?'Batting & Fielding':'Bowling'}`,`<div class="xs muted" style="padding:6px 10px">${game.season.label} · ${played} of ${rows.length} players appeared.</div><div class="squad-season-scroll" role="region" aria-label="Squad season ${isBat?'batting':'bowling'} statistics" tabindex="0"><table class="tbl squad-season-table">${head}${body}</table></div>`,{flush:true})}
+    <div class="xs dim" style="margin-top:8px">Domestic season only · Swipe for more statistics · Tap headings to sort.</div>`;
 }
 const GROUP_OPTS = [['ALL','All roles'],['BAT','Batters'],['WK','Keepers'],['AR','All-rounders'],['PACE','Pace'],['SPIN','Spin']];
 function sortPlayers(arr, key, fmt) {
@@ -15769,27 +15775,27 @@ function affordableUpgrades() { return game.fin ? Object.keys(FACILITIES).filter
 function renderFacilities() {
   const f = game.fin, can = affordableUpgrades();
   const rows = Object.keys(FACILITIES).map(k => { const lv = f.fac[k], F = FACILITIES[k], max = lv >= 5, cost = upgradeCost(k), credit = facilityGrantCredit(k), due = facilityNetCost(k);
-    return `<div class="fac-row ${can.includes(k) ? 'can' : ''}"><div class="fac-top"><div><div class="main-t">${F.label}</div><div class="sub-t">${F.desc}</div></div><div class="fac-lv">${lv}<span>/5</span></div></div>
+    return `<div class="fac-row ${can.includes(k) ? 'can' : ''}"><div class="fac-top"><div><div class="main-t">${F.label}</div><div class="sub-t">${({training:'Improves developing players’ skill growth.',medical:'Reduces injury risk and improves recovery.',academy:'Develops and produces academy graduates.',stadium:'Improves attendance and membership demand.'})[k]||F.desc}</div></div><div class="fac-lv">${lv}<span>/5</span></div></div>
       <div class="fac-pips">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= lv ? 'on' : ''}"></i>`).join('')}</div>
       <div class="fac-now"><span>${lv>=4?'At full condition':'Now'}: ${F.eff(lv)}</span>${max ? `<span class="muted">Condition ${facilityCondition(k)}% · Level 5</span>` : `<span class="muted">Next: ${F.eff(lv + 1)}</span>`}</div>
       ${credit && !max ? `<div class="note" style="margin:8px 0"><div class="b" style="color:var(--gold)">Government funded upgrade</div><div class="kv"><span>Full upgrade cost</span><b>${money(cost)}</b></div><div class="kv"><span>Reserved funding (government + club)</span><b>${money(credit)}</b></div><div class="kv"><span>Remaining payable</span><b>${money(due)}</b></div></div>` : ''}
       ${lv>=4 ? `<div class="xs muted" style="margin:8px 0 4px">Condition ${facilityCondition(k)}% · Annual upkeep ${money(facilityAnnualCost(k))}</div>${sel(Object.entries(FAC_POLICIES).map(([id,v])=>[id,v.name]),(f.facPolicy||{})[k]||'standard',`facilityPolicy('${k}',this.value)`,'full')}${facilityCondition(k)<95?`<button class="btn block" style="margin-top:8px" ${f.cash-refurbishmentCost(k)<CLUB_OPERATING_RESERVE?'disabled':''} onclick="confirmRefurbishment('${k}')">Refurbish · ${money(refurbishmentCost(k))}</button>`:''}`:''}${max?'':`<button class="btn block" onclick="doUpgrade('${k}')" ${f.cash < due ? 'disabled' : ''}>Upgrade to level ${lv + 1} · ${money(due)}${credit ? ' remaining' : ''}</button>`}</div>`; }).join('');
-  return `<div class="note" style="margin-bottom:8px">Bank <b>${money(f.cash)}</b>${can.length ? ` · enough for ${can.length === 1 ? 'one upgrade' : `any one of ${can.length} upgrades`} with a buffer left` : ''}.<div class="xs muted" style="margin-top:6px">Training benefits developing players, not fixed annual rating increases. Medical reduces risk but cannot prevent every injury. Academy graduates must still be signed and fit within the salary cap. Stadium revenue depends on actual attendance. Higher-level facilities require more upkeep; condition reduces incremental facility benefits. Refurbishment restores condition.</div></div><div class="fac-grid">${rows}</div>`;
+  return `<div class="panel finance276-summary"><div><div class="xs muted">Bank balance</div><b>${money(f.cash)}</b></div><div style="text-align:right"><div class="xs muted">Upgrades with buffer</div><b>${can.length}</b></div></div><div class="fac-grid">${rows}</div>`;
 }
-function renderClub() {
-  const f = game.fin, L = f.ledger, prof = income(L) - spend(L);
-  const homeGames = game.season.fixtures.filter(x => x.result && x.home === U() && game.scorecards[x.id] && game.scorecards[x.id].crowd && game.scorecards[x.id].crowdBasis==='daily');
-  const avgCrowd = homeGames.length ? Math.round(mean(homeGames.map(x => game.scorecards[x.id].crowd)) ) : 0;
-  const row = (l, v, neg) => Math.round(v) ? `<div class="kv"><span>${l}</span><span class="${neg ? 'loss' : ''}">${neg ? '−' : ''}${money(Math.round(v))}</span></div>` : '';
-  return `<div class="kpis" style="grid-template-columns:repeat(4,1fr)"><div class="kpi"><div class="v ${f.cash < 0 ? 'loss' : ''}">${money(f.cash)}</div><div class="l">Bank</div></div><div class="kpi"><div class="v ${prof < 0 ? 'loss' : 'win'}">${prof >= 0 ? '+' : ''}${money(Math.round(prof))}</div><div class="l">Season profit</div></div><div class="kpi"><div class="v">${f.fans}</div><div class="l">Fan support</div></div><div class="kpi"><div class="v">${avgCrowd ? (avgCrowd / 1000).toFixed(1) + 'k' : '–'}</div><div class="l">Daily crowd</div></div></div><div style="height:8px"></div>
-    <div class="grid g2">${panel('Income', `<div class="rows">${row('Net gate takings', L.gate)}${row('Sponsorship', L.sponsor)}${row('Broadcast share', L.tv)}${row('Membership', L.members||0)}${row('Prize money', L.prize)}${row('Other', L.other)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.government||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} government facility grants in Other income.</div>`:''})()}<div class="kv b"><span>Total</span><span>${money(Math.round(income(L)))}</span></div></div>`, { flush: true })}
-      ${panel('Spending', `<div class="rows">${row('Player wages', L.wages, 1)}${row('Staff wages', L.staff, 1)}${row('Facility upkeep', L.upkeep, 1)}${row('Upgrades', L.upgrades, 1)}${(()=>{const v=facilityGrantHistory().filter(x=>x.year===game.year&&!x.legacy).reduce((a,x)=>a+(x.total||0),0);return v?`<div class="pb xs dim">Includes ${money(v)} reserved grant-project funding in Upgrades.</div>`:''})()}${row('Other', L.events, 1)}<div class="kv b"><span>Total</span><span class="loss">${spend(L) ? '−' : ''}${money(Math.round(spend(L)))}</span></div></div><div class="pb xs dim">Wages and membership income are booked monthly. Net gate receipts reflect matchday operating costs. Upkeep is charged at season end. Upgrades and refurbishment are capital spending. Operating result before capital spending: ${money(Math.round(prof+L.upgrades))}.</div>`, { flush: true })}
-      ${panel('Ticketing', `<div class="rows">${Object.keys(TICKET).map(k => `<div class="row tap ${f.ticket === k ? 'me' : ''}" onclick="game.fin.ticket='${k}';autosave();render()"><div class="stack"><div class="main-t">${TICKET[k].label}</div><div class="sub-t">${k === 'low' ? 'Bigger crowds, lower takings per head, fans warm to the club' : k === 'premium' ? 'Higher takings per head, smaller crowds, fans cool off' : 'Middle of the road'}</div></div><div class="end">${f.ticket === k ? '<span class="tag good">Active</span>' : ''}</div></div>`).join('')}</div>`, { flush: true })}
-      ${panel('Government infrastructure grants', renderGovernmentGrants(), {cls:'span2'})}
-      ${panel('Annual investments', renderClubInvestments(), {cls:'span2'})}
-      ${f.history.length ? panel('Past seasons', `<table class="tbl clean"><thead><tr><th>Season</th><th>Income</th><th>Spend</th><th>Profit</th><th>Bank</th></tr></thead><tbody>${f.history.map(h => `<tr><td>${h.year}</td><td>${money(h.income)}</td><td>${money(h.spend)}</td><td class="${h.profit < 0 ? 'loss' : 'win'}">${money(h.profit)}</td><td>${money(h.cash)}</td></tr>`).join('')}</tbody></table>`, { flush: true, cls: 'span2' }) : ''}</div>
-    <div class="xs dim" style="margin-top:6px">The board judges profit, debt and results.</div>`;
+function renderClub(){
+ const f=game.fin,L=f.ledger,prof=income(L)-spend(L);
+ const homeGames=game.season.fixtures.filter(x=>x.result&&x.home===U()&&game.scorecards[x.id]?.crowd&&game.scorecards[x.id].crowdBasis==='daily');
+ const avgCrowd=homeGames.length?Math.round(mean(homeGames.map(x=>game.scorecards[x.id].crowd))):0;
+ const kv=(l,v,cls='')=>`<div class="kv"><span>${l}</span><b class="${cls}">${v}</b></div>`;
+ const ledger=(rows,negative)=>rows.map(([l,v])=>kv(l,(negative&&v?'−':'')+money(Math.round(v||0)))).join('');
+ const ticket= TICKET[f.ticket]||TICKET.standard;
+ return `<div class="panel finance276-overview"><div class="xs muted">FINANCIAL OVERVIEW · ${esc(game.season.label)}</div><div class="xs muted">Bank balance</div><div class="finance276-bank">${money(f.cash)}</div><div class="finance276-grants finance276-metrics">${[['Operating reserve',money(CLUB_OPERATING_RESERVE)],['Available to invest',money(Math.max(0,f.cash-CLUB_OPERATING_RESERVE))],['Salary cap',money(SALARY_CAP)],['Cap space',money(capSpace(U()))],['Fan support',f.fans],['Daily crowd',avgCrowd?(avgCrowd/1000).toFixed(1)+'k':'–']].map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join('')}</div></div><div class="grid g2" style="margin-top:8px">
+ ${panel('Season finances',`<div class="finance276-subhead">Income</div>${ledger([['Net gate takings',L.gate],['Sponsorship',L.sponsor],['Broadcast share',L.tv],['Membership',L.members],['Prize money',L.prize],['Other income',L.other]],false)}${kv('Total income',money(income(L)))}<div class="finance276-subhead">Expenditure</div>${ledger([['Player wages',L.wages],['Staff wages',L.staff],['Facility upkeep',L.upkeep],['Upgrades',L.upgrades],['Other expenditure',L.events]],true)}${kv('Total expenditure',money(spend(L)))}${kv('Operating result before capital',money(prof+L.upgrades))}${kv('Net season result',(prof>=0?'+':'')+money(prof),prof<0?'loss':'win')}`,{cls:'span2'})}
+ ${panel('Ticketing policy',`${seg([['low','Low'],['standard','Standard'],['premium','Premium']],f.ticket,'setFinance276Ticket')}${kv('Attendance',Math.round(ticket.demand*100)+'%')}${kv('Revenue per spectator',Math.round(ticket.price*100)+'%')}${kv('Fan support impact',ticket.fans>0?'Positive':ticket.fans<0?'Negative':'Neutral')}<div class="xs dim">Relative to standard pricing.</div>`,{cls:'span2'})}
+ ${panel('Government infrastructure grants',renderGovernmentGrants(),{cls:'span2'})}${panel('Annual investments',renderClubInvestments(),{cls:'span2'})}
+ ${f.history.length?`<details class="panel span2"><summary class="ph"><h3>Past seasons</h3></summary><div class="finance276-scroll"><table class="tbl clean finance276-table"><thead><tr><th>Season</th><th>Income</th><th>Spend</th><th>Profit</th><th>Bank</th></tr></thead><tbody>${f.history.map(h=>`<tr><td>${h.year}</td><td>${money(h.income)}</td><td>${money(h.spend)}</td><td class="${h.profit<0?'loss':'win'}">${money(h.profit)}</td><td>${money(h.cash)}</td></tr>`).join('')}</tbody></table></div></details>`:''}</div>`;
 }
+function setFinance276Ticket(k){if(!Object.hasOwn(TICKET,k))return;game.fin.ticket=k;autosave();render();}
 function doUpgrade(k) { const credit=facilityGrantCredit(k), total=upgradeCost(k), due=facilityNetCost(k); confirmSheet('Upgrade facility', `Upgrade the ${FACILITIES[k].label.toLowerCase()} to level ${facLevel(k) + 1}? Full cost ${money(total)}${credit ? `, funded grant project ${money(credit)}, remaining payable now ${money(due)}` : ''}.`, 'Upgrade', `const r=upgradeFacility('${k}');flash(r.ok?'Upgraded.':r.reason);autosave();render()`); }
 
 // Contract talks with the player's agent.
