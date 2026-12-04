@@ -1449,7 +1449,7 @@ body.live-mode .actbar{display:none}
 
 .profile-stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px}.profile-stat-grid b{font-size:18px;display:block;margin-top:3px;font-variant-numeric:tabular-nums}.profile-career-table td,.profile-career-table th{padding-left:5px;padding-right:5px;font-size:12px;white-space:nowrap}.profile-disclosure>summary{cursor:pointer;list-style:none}.profile-disclosure>summary::-webkit-details-marker{display:none}.profile-disclosure[open]>summary .profile-chevron{transform:rotate(180deg)}.profile-chevron{margin-left:auto}
 
-.profile-wide-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.profile-wide-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}.profile-wide-table td,.profile-wide-table th{padding:8px 9px;font-size:11px;white-space:nowrap;text-align:right}.profile-wide-table thead th{color:var(--dim);font-size:10px}.profile-wide-table th:first-child{position:sticky;left:0;z-index:1;background:#222222;text-align:left;box-shadow:1px 0 0 var(--line2);min-width:55px;color:var(--text,#eee)}.profile-wide-table tbody th{font-weight:600;text-transform:none;letter-spacing:normal}.profile-wide-table .format-break td,.profile-wide-table .format-break th{border-top:1px solid var(--accent)}
+.profile-wide-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.profile-wide-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}.profile-wide-table td,.profile-wide-table th{padding:8px 9px;font-size:11px;white-space:nowrap;text-align:right}.profile-wide-table thead th{color:var(--dim);font-size:10px}.profile-wide-table th:first-child{position:sticky;left:0;z-index:1;background:#222222;text-align:left;box-shadow:1px 0 0 var(--line2);min-width:55px;color:var(--text,#eee)}.profile-wide-table tbody th{font-weight:600;text-transform:none;letter-spacing:normal}.profile-wide-table .format-break td,.profile-wide-table .format-break th{border-top:1px solid var(--accent)}.profile-wide-table .profile-stat-group th{position:static;background:#222222;color:var(--accent);text-align:left;box-shadow:none;text-transform:uppercase;font-size:10px;letter-spacing:.08em;border-top:1px solid var(--line2)}.profile-stat-group th span{position:sticky;left:9px;display:inline-block}
 </style>
 </head>
 <body>
@@ -1508,7 +1508,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.193 Build 270', title: 'Traditional Cricket Statistics', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.194 Build 271', title: 'Domestic & International Statistics', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -13147,7 +13147,7 @@ function profileStatFields(s,kind){
  return [['Matches',n(s.m)],['Runs',n(s.r)],['Average',avg(s.r,s.inn-s.no)],['High score',hsStr(s)],['Strike rate',s.b?srOf(s).toFixed(1):'–'],['50s / 100s',`${s.c50} / ${s.c100}`],['Innings',n(s.inn)],['Not outs',n(s.no)],['4s / 6s',`${n(s.f4)} / ${n(s.f6)}`]];
 }
 function profileKindTabs(p,tab,kind){return seg([['bat','Batting'],['bowl','Bowling'],['field','Fielding']],kind,`(t=>{ui.profileStatKind=t;showPlayer('${p.id}','${tab}')})`);}
-// B270: six conventional format rows; combined rows are display-only, never stored.
+// B271: separate international and domestic format rows; display-only aggregation of domestic sources.
 function profileMergeLines(lines){
  const out=blankStats();
  for(const a of lines.filter(Boolean)){
@@ -13157,12 +13157,12 @@ function profileMergeLines(lines){
  }
  return out;
 }
-function profileTraditionalRows(p,season,domesticOnly){
+function profileTraditionalRows(p,season){
  const i=season?(p.intlStatYear===game.year?p.stats.intlSeason:null):p.stats.intl;
  const d=season?p.stats.season:p.stats.career, o=season?null:p.overseasDomestic?.stats;
  const rows=[];
  for(const [j,f] of FMT_LIST.entries())rows.push({label:['Tests','ODIs','T20Is'][j],s:profileMergeLines([i?.[f]]),historical:!season&&!!p.realCareer&&!!i?.[f]?.m,partial:season&&game.season.profileStatCoverage===false});
- for(const [j,f] of FMT_LIST.entries())rows.push({label:['FC','List A','T20s'][j],s:profileMergeLines([d?.[f],o?.[f],domesticOnly?null:i?.[f]]),historical:!season&&!domesticOnly&&!!p.realCareer&&!!i?.[f]?.m,partial:season&&!domesticOnly&&game.season.profileStatCoverage===false});
+ for(const [j,f] of FMT_LIST.entries())rows.push({label:['FC','List A','T20s'][j],s:profileMergeLines([d?.[f],o?.[f]]),historical:false,partial:false});
  return rows;
 }
 function profileTraditionalValues(row,bowling){
@@ -13175,12 +13175,11 @@ function profileTraditionalValues(row,bowling){
 }
 function profileTraditionalTable(rows,bowling){
  const heads=bowling?['Format','Mat','Inns','Balls','Runs','Wkts','BBI','BBM','Ave','Econ','SR','4w','5w','10w']:['Format','Mat','Inns','NO','Runs','HS','Ave','BF','SR','100s','50s','4s','6s','Ct','St'];
- return `<div class="panel" style="margin-top:8px"><div class="ph"><h3>${bowling?'Bowling':'Batting &amp; Fielding'}</h3></div><div class="tbl-wrap profile-wide-wrap" tabindex="0" role="region" aria-label="${bowling?'Bowling':'Batting and fielding'} statistics, scroll horizontally"><table class="tbl clean profile-wide-table"><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r,j)=>`<tr class="${j===3?'format-break':''}"><th scope="row">${r.label}</th>${profileTraditionalValues(r,bowling).map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+ return `<div class="panel" style="margin-top:8px"><div class="ph"><h3>${bowling?'Bowling':'Batting &amp; Fielding'}</h3></div><div class="tbl-wrap profile-wide-wrap" tabindex="0" role="region" aria-label="${bowling?'Bowling':'Batting and fielding'} statistics, scroll horizontally"><table class="tbl clean profile-wide-table"><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r,j)=>`${j===0||j===3?`<tr class="profile-stat-group"><th scope="row" colspan="${heads.length}"><span>${j===0?'International':'Domestic'}</span></th></tr>`:''}<tr class="${j===3?'format-break':''}"><th scope="row">${r.label}</th>${profileTraditionalValues(r,bowling).map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 }
 function profileTraditional(p,season){
- const mode=ui.profileTraditionalScope||'all',domesticOnly=mode==='dom',tab=season?'stats':'hist';
- const rows=profileTraditionalRows(p,season,domesticOnly);
- return `<div class="panel"><div class="ph"><h3>${season?esc(game.season.label)+' season':'Career totals'}</h3></div><div class="pb">${seg([['all','All cricket'],['dom','Domestic only']],mode,`(t=>{ui.profileTraditionalScope=t;showPlayer('${p.id}','${tab}')})`)}<div class="xs muted" style="margin-top:8px">${domesticOnly?'FC, List A and T20s exclude internationals.':'FC includes Tests, List A includes ODIs and T20s includes T20Is. Do not add these six rows together.'} Swipe tables horizontally for more statistics.</div>${season&&game.season.profileStatCoverage===false?'<div class="xs muted">International season coverage starts at Build 269; combined totals are partial.</div>':''}</div></div>${profileTraditionalTable(rows,false)}${profileTraditionalTable(rows,true)}<div class="panel" style="margin-top:8px"><div class="pb xs muted">Unavailable figures are shown as –. Bowling innings, best match figures, four-wicket innings and ten-wicket matches are recorded from Build 270; older incomplete totals are not estimated. 4w counts exactly four wickets. ${season?'Overseas domestic activity is modelled at rollover and is not available in current-season tables.':'Career totals include existing modelled domestic history where available. '+(p.realCareer?'Imported international records lack some historical detail; affected fields are hidden. ':'')+(p.overseasDomestic?'Overseas domestic totals include modelled performances.':'')}</div></div>`;
+ const rows=profileTraditionalRows(p,season);
+ return `<div class="panel"><div class="ph"><h3>${season?esc(game.season.label)+' season':'Career totals'}</h3></div><div class="pb"><div class="xs muted">International and domestic figures are separate. Swipe tables horizontally for more statistics.</div>${season&&game.season.profileStatCoverage===false?'<div class="xs muted">International season coverage starts at Build 269; international season totals are partial.</div>':''}</div></div>${profileTraditionalTable(rows,false)}${profileTraditionalTable(rows,true)}<div class="panel" style="margin-top:8px"><div class="pb xs muted">Unavailable figures are shown as –. Bowling innings, best match figures, four-wicket innings and ten-wicket matches are recorded from Build 270; older incomplete totals are not estimated. 4w counts exactly four wickets. ${season?'Overseas domestic activity is modelled at rollover and is not available in current-season tables.':'Career totals include existing modelled domestic history where available. '+(p.realCareer?'Imported international records lack some historical detail; affected fields are hidden. ':'')+(p.overseasDomestic?'Overseas domestic totals include modelled performances.':'')}</div></div>`;
 }
 function profileSeasonStats(p){return profileTraditional(p,true);}
 function profileDisclosure(title,body){return `<details class="panel profile-disclosure" style="margin-top:8px"><summary class="ph"><h3>${title}</h3><span class="muted profile-chevron" aria-hidden="true">⌄</span></summary>${body}</details>`;}
