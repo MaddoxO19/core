@@ -1469,6 +1469,7 @@ body.live-mode .actbar{display:none}
 @media(min-width:600px){.profile-wide-table.tbl th,.profile-wide-table.tbl td{padding:7px 8px;font-size:12px}.profile-wide-table.tbl thead th{font-size:11px}}
 
 /* B274: compact, nation-grouped national duty sheet */
+.injury275-name{display:block;font-weight:700}.injury275-detail{display:block;font-size:11px;color:var(--muted,#9ba8b8);margin-top:3px;line-height:1.35}.injury275-remaining{font-size:11px;color:#ff7474;text-align:right;max-width:76px;flex:none;line-height:1.3}.injury275-player{min-height:48px}
 .duty274-summary{font-size:12px;color:var(--muted,#9ba8b8);margin:0 0 10px}
 .duty274-group{border:1px solid var(--line,#303b48);border-radius:10px;overflow:hidden;margin-bottom:10px}
 .duty274-head{display:flex;align-items:center;gap:8px;padding:9px 11px;background:rgba(128,144,164,.09);font-size:14px;font-weight:700}
@@ -1535,7 +1536,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.197 Build 274', title: 'National Duty Overview', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.198 Build 275', title: 'Injury Overview', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -11982,7 +11983,20 @@ function nationalDutySheet(){
   }).join('')+(count?'':'<div class="empty">No players on national duty.</div>');
   sheet('Squad','National duty',body,{key:'national-duty',foot:'<button class="btn pri block" onclick="closeModal()">Done</button>'});
 }
+// B275: compact injury overview, without changing recovery or availability.
+function injuryOverviewSheet(){
+  const end=p=>Number.isFinite(p.injury.until)?p.injury.until:Infinity;
+  const players=squadOf(U()).filter(p=>p.injury).sort((a,b)=>(end(a)-end(b))||pname(a).localeCompare(pname(b)));
+  const count=players.length;
+  const body=`<p class="duty274-summary">${count} injured player${count===1?'':'s'}</p>`+(count?`<section class="duty274-group"><div class="duty274-head"><span>Recovery overview</span><span class="duty274-count">${count} unavailable</span></div>${players.map(p=>{
+    const known=Number.isFinite(end(p)), days=known?Math.max(0,end(p)-game.day):null;
+    const remaining=days===null?'':days===0?'Due today':`${days} day${days===1?'':'s'} remaining`;
+    return `<button type="button" class="duty274-player injury275-player" onclick="showPlayer('${p.id}')"><span class="duty274-player-name"><span class="injury275-name">${esc(pname(p))}</span><span class="injury275-detail">${esc(p.injury.type||'Injury details unavailable')}</span><span class="injury275-detail">${esc(known?'Expected return '+dateStr(end(p)):'Return date unavailable')}</span></span>${remaining?`<span class="injury275-remaining">${esc(remaining)}</span>`:''}<span class="duty274-chevron" aria-hidden="true">›</span></button>`;
+  }).join('')}</section>`:'<div class="empty">No injured players.</div>');
+  sheet('Squad','Injuries',body,{key:'injury-overview',foot:'<button class="btn pri block" onclick="closeModal()">Done</button>'});
+}
 function playerListSheet(title, kind) {
+  if(kind==='injured')return injuryOverviewSheet();
   if(kind==='duty')return nationalDutySheet();
   const sq = squadOf(U()).filter(p => kind === 'injured' ? p.injury : kind === 'duty' ? (p.natDuty||overseasNationalDuty(p)) : (!p.injury && !p.natDuty && !overseasNationalDuty(p) && p.fitness < 75)).sort((a, b) => a.fitness - b.fitness);
   sheet('Squad', title, `<div class="rows">${sq.map(p => playerRow(p, { sub: kind === 'injured' ? `${esc(p.injury.type)} · back ${dateStr(p.injury.until)}` : null })).join('') || '<div class="empty">Nobody.</div>'}</div>`, { flush: true });
