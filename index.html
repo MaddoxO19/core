@@ -1467,6 +1467,16 @@ body.live-mode .actbar{display:none}
 .profile-period{margin:12px 0 3px;font-size:12px;font-weight:700;color:var(--text)}
 .profile-period-note{font-size:11px;line-height:1.35;color:var(--muted);margin:3px 0 6px}
 @media(min-width:600px){.profile-wide-table.tbl th,.profile-wide-table.tbl td{padding:7px 8px;font-size:12px}.profile-wide-table.tbl thead th{font-size:11px}}
+
+/* B274: compact, nation-grouped national duty sheet */
+.duty274-summary{font-size:12px;color:var(--muted,#9ba8b8);margin:0 0 10px}
+.duty274-group{border:1px solid var(--line,#303b48);border-radius:10px;overflow:hidden;margin-bottom:10px}
+.duty274-head{display:flex;align-items:center;gap:8px;padding:9px 11px;background:rgba(128,144,164,.09);font-size:14px;font-weight:700}
+.duty274-head .legacy-flag{width:23px;height:auto;flex:none}
+.duty274-count{margin-left:auto;font-size:11px;font-weight:400;white-space:nowrap;color:var(--muted,#9ba8b8)}
+.duty274-assignment{padding:7px 11px;font-size:11px;color:var(--muted,#9ba8b8);border-top:1px solid var(--line,#303b48);overflow-wrap:anywhere}
+.duty274-player{display:flex;align-items:center;gap:7px;width:100%;border:0;border-top:1px solid var(--line,#303b48);background:transparent;color:inherit;text-align:left;padding:9px 11px;font:inherit;font-size:13px;cursor:pointer}
+.duty274-player-name{flex:1;min-width:0;overflow-wrap:anywhere}.duty274-date{font-size:11px;white-space:nowrap;color:var(--muted,#9ba8b8)}.duty274-chevron{font-size:17px;color:var(--muted,#9ba8b8)}
 </style>
 </head>
 <body>
@@ -1525,7 +1535,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.196 Build 273', title: 'Compact Player Statistics', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.197 Build 274', title: 'National Duty Overview', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -11945,7 +11955,35 @@ function simMenu() {
     <div class="row tap" onclick="closeModal();simDays(30)"><div class="stack"><div class="main-t">Sim a month</div></div></div>
     <div class="row tap" onclick="closeModal();simDays(0,true)"><div class="stack"><div class="main-t">Sim to the end of the season</div><div class="sub-t">Every remaining match is auto-played with your current XIs and tactics</div></div></div></div>`, { flush: true });
 }
+// B274: presentation only; use the same duty predicates as the original popup.
+function nationalDutySheet(){
+  const groups=new Map();
+  for(const p of squadOf(U())){
+    const foreign=p.natDuty?null:foreignDutyFor(p,overseasSelectionFixture);
+    if(!p.natDuty&&!foreign)continue;
+    const nat=p.natDuty?'AUS':p.nat;
+    const w=p.natDuty?(game.season?.windows||[]).find(x=>x.id===p.natDuty):foreign;
+    const end=w?(p.natDuty?nationalDutyEnd(w):w.end):null;
+    const label=w?(p.natDuty?(w.label||'International assignment'):fixtureCompetitionText(w.first)):'';
+    if(!groups.has(nat))groups.set(nat,[]);
+    groups.get(nat).push({p,end:Number.isFinite(end)?end:null,label});
+  }
+  const date=end=>end==null?'Date unavailable':dateStr(end,{weekday:undefined});
+  const order=[...groups.keys()].sort((a,b)=>a===b?0:a==='AUS'?-1:b==='AUS'?1:(NATIONS[a]||a).localeCompare(NATIONS[b]||b));
+  const count=[...groups.values()].reduce((n,rows)=>n+rows.length,0);
+  const body=`<p class="duty274-summary">${count} player${count===1?'':'s'} unavailable · ${order.length} nation${order.length===1?'':'s'}</p>`+order.map(nat=>{
+    const rows=groups.get(nat).sort((a,b)=>pname(a.p).localeCompare(pname(b.p)));
+    const assignments=new Map();
+    for(const r of rows){const key=JSON.stringify([r.label,r.end]);if(!assignments.has(key))assignments.set(key,[]);assignments.get(key).push(r);}
+    return `<section class="duty274-group"><div class="duty274-head">${flagFor(nat)}<span>${esc(NATIONS[nat]||nat)}</span><span class="duty274-count">${rows.length} selected</span></div>`+[...assignments.values()].map(list=>{
+      const r=list[0],shared=assignments.size===1;
+      return `<div class="duty274-assignment">${esc(r.label||'International duty')}${shared?' · '+esc(r.end==null?'End date unavailable':'Duty through '+date(r.end)):''}</div>`+list.map(({p,end})=>`<button type="button" class="duty274-player" onclick="showPlayer('${p.id}')"><span class="duty274-player-name">${esc(pname(p))}</span>${shared?'':`<span class="duty274-date">${esc(end==null?'Date unavailable':'Through '+date(end))}</span>`}<span class="duty274-chevron" aria-hidden="true">›</span></button>`).join('');
+    }).join('')+'</section>';
+  }).join('')+(count?'':'<div class="empty">No players on national duty.</div>');
+  sheet('Squad','National duty',body,{key:'national-duty',foot:'<button class="btn pri block" onclick="closeModal()">Done</button>'});
+}
 function playerListSheet(title, kind) {
+  if(kind==='duty')return nationalDutySheet();
   const sq = squadOf(U()).filter(p => kind === 'injured' ? p.injury : kind === 'duty' ? (p.natDuty||overseasNationalDuty(p)) : (!p.injury && !p.natDuty && !overseasNationalDuty(p) && p.fitness < 75)).sort((a, b) => a.fitness - b.fitness);
   sheet('Squad', title, `<div class="rows">${sq.map(p => playerRow(p, { sub: kind === 'injured' ? `${esc(p.injury.type)} · back ${dateStr(p.injury.until)}` : null })).join('') || '<div class="empty">Nobody.</div>'}</div>`, { flush: true });
 }
