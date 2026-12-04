@@ -1491,6 +1491,10 @@ body.live-mode .actbar{display:none}
 .squad277-formats{margin-bottom:9px}.squad277-formats .seg button{flex:1 1 0;min-width:0;padding-inline:4px}
 .finance277-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.finance277-kpis .kpi{cursor:default;padding:10px 5px}.finance277-kpis .kpi .v{font-size:18px}.finance277-cap{margin:12px 0}.finance277-track{height:6px;background:var(--s3);border-radius:6px;margin-top:6px;overflow:hidden}.finance277-track i{display:block;height:100%;background:var(--gold);border-radius:6px}.finance277-track i.over{background:var(--bad,#ff7474)}.finance277-secondary .kpi .v{font-size:16px}
 .review277-pair{display:grid;gap:9px}.review277-leaders{border:1px solid var(--line2);border-radius:8px;overflow:hidden;min-width:0}.review277-leaders h4{font-size:11px;color:var(--muted);background:var(--s2);margin:0;padding:7px 8px;font-weight:700}.review277-table{width:100%;border-collapse:collapse;table-layout:auto;font-variant-numeric:tabular-nums}.review277-table th,.review277-table td{padding:6px 5px;border-top:1px solid var(--line2);font-size:11px;text-align:right;vertical-align:middle;white-space:nowrap}.review277-table th{color:var(--muted);font-size:10px}.review277-table th:nth-child(2),.review277-table td:nth-child(2){text-align:left;white-space:normal;width:100%}.review277-player .link{font-weight:650;overflow-wrap:anywhere}.review277-player .dim{display:block;font-size:10px;margin-top:1px}.review277-rank.first{color:var(--gold);font-weight:800}.review277-value{font-weight:750}.review277-honour{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line2);font-size:12px}.review277-honour>span{color:var(--muted)}.review277-honour strong{text-align:right;overflow-wrap:anywhere;font-size:12px}.review277-honour small{display:block;color:var(--muted);font-size:10px;font-weight:400}.review277-honour.featured{background:var(--s2);border-left:2px solid var(--gold)}.review277-honour.featured>span{color:var(--gold)}.review277-honour:last-child{border-bottom:0}
+/* B278 descriptive form and compact performance history */
+.form278-label{white-space:nowrap;font-weight:600}.pstat .v .form278-label{font-size:clamp(10px,3vw,14px)}
+.form278-current{font-size:22px}.form278-chart{display:block;width:100%;height:auto;margin:6px 0}.form278-divider{border-top:1px solid var(--line,#303945);margin:10px 0}.form278-scroll{overflow-x:auto}.form278-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}.form278-table th,.form278-table td{padding:6px 3px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line,#303945)}.form278-table th{font-size:10px;color:var(--muted,#a3afbf);font-weight:600}.form278-table th:first-child,.form278-table td:first-child{text-align:left}.form278-table .legacy-flag,.form278-table .domestic-crest{width:15px;height:14px;object-fit:contain;vertical-align:middle}.form278-table tr[hidden]{display:none!important}.form278-more{display:block;margin:8px auto 0}.form278 .chart-filters{margin:6px 0;gap:3px}.form278 .chart-filters button{font-size:10px;padding:5px 7px}
+
 </style>
 </head>
 <body>
@@ -1549,7 +1553,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.200 Build 277', title: 'Season Review & Management Polish', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.201 Build 278', title: 'Player Form & Performance', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -7097,7 +7101,7 @@ function recordMatch(M) {
   });
 }
 // Rolling log of each player's last 15 matches: [fmt, runs, wickets, opponent, intl].
-function logMatchForPlayers(M) {
+function logMatchForPlayers(M, postWear = false) {
   if (M.abandoned) return;
   recordPlayerOpponentStats(M);
   const intl = COMPS[M.comp].intl ? 1 : 0;
@@ -7106,13 +7110,15 @@ function logMatchForPlayers(M) {
     const os = teamDef(opp) ? (teamDef(opp).short || teamDef(opp).id) : opp;
     M.xi[t].forEach(id => {
       const p = P(id);
-      if (!p || (p.teamId && p.teamId.startsWith('X_'))) return;
+      if (!p) return;
       let r = 0, w = 0, batted = false; const inns = [];
       M.innings.forEach(inn => { const c = inn.card.find(x => x.id === id && x.in); if (c) { r += c.r; batted = true; inns.push(c.r + (c.out ? '' : '*')); } if (inn.bw[id]) w += inn.bw[id].w; });
       p.log = p.log || [];
       // [format, match runs (-1 did not bat), wickets, opponent, international, day, innings scores]
-      p.log.push([M.fmt, batted ? r : -1, w, os, intl, game.day, inns]);
-      if (p.log.length > 15) p.log.shift();
+      const result=M.result||{};
+      const outcome=result.winner?(result.winner===t?'W':'L'):result.noResult?'NR':result.tie?'T':result.draw?'D':null;
+      p.log.push([M.fmt, batted ? r : -1, w, os, intl, game.day, inns, postWear?p.form:null, outcome, M.fxId, game.year, opp]);
+      if (p.log.length > 12) p.log.splice(0,p.log.length-12);
     });
   });
 }
@@ -7810,7 +7816,7 @@ function applyIntlMatch(M) {
   recordProfileBowlingDetail(M,inXI,addIntlStat);
   learnFromMatch(M);
   matchWear(M, inXI);
-  recordMatch(M); logMatchForPlayers(M);
+  recordMatch(M); logMatchForPlayers(M, true);
   trackNationalMatchRecord(M);
   fx.result = { winner: M.result.winner, draw: !!M.result.draw, tie: !!M.result.tie, noResult: !!M.result.noResult, text: M.result.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
   fx.result.inns = M.innings.map(i => ({ bat: i.bat, bowl: i.bowl, runs: i.runs, balls: i.allOut ? mOvers(M) * 6 : i.balls }));
@@ -7855,6 +7861,8 @@ function matchWear(M, inXI) {
     if (p.teamId === U()) risk *= 1 - (facLevel('medical') - 1) * FACILITY_MEDICAL_RISK_STEP * facilityBenefit('medical');
     if (!p.injury && rand() < risk*(careerRules().injuries==='reduced'?0.35:careerRules().injuries==='off'?0:1)) injure(p);
     p.form = clamp(Math.round(p.form * 0.75 + matchPerformance(M, id) * 0.25), 15, 92);
+    const last=p.log?.[p.log.length-1];
+    if(last && last[9]===M.fxId && last[10]===game.year && last[7]==null) last[7]=p.form;
   });
 }
 // B265: one commit per completed match instance. A rescheduled abandonment
@@ -11340,7 +11348,8 @@ function statusChip(p) {
   return f >= 88 ? '' : `<span class="tag ${f >= 75 ? 'warn' : 'bad'}">${f}%</span>`;
 }
 function fitText(p) { if (p.injury) return '<span class="loss">Inj</span>'; if (p.natDuty) return '<span class="info-t">AUS</span>'; if(overseasNationalDuty(p))return `<span class="info-t">${esc(p.nat)}</span>`; const f = Math.round(p.fitness); return `<span class="${f >= 88 ? 'dim' : f >= 75 ? 'draw' : 'loss'}">${f}</span>`; }
-function formArrow(f) { return f >= 66 ? '<span class="win" title="Hot form">▲▲</span>' : f >= 55 ? '<span class="win" title="Good form">▲</span>' : f >= 44 ? '<span class="dim" title="Steady form">→</span>' : f >= 33 ? '<span class="loss">▼</span>' : '<span class="loss">▼▼</span>'; }
+function formBand(f) { return f >= 66 ? ['Excellent','win'] : f >= 55 ? ['Good','win'] : f >= 44 ? ['Steady','dim'] : f >= 33 ? ['Poor','draw'] : ['Very poor','loss']; }
+function formArrow(f) { const [label,cls]=formBand(f); return `<span class="form278-label ${cls}" title="Current form: ${label}">${label}</span>`; }
 function compName(f) { return COMPS[FMT_COMP[f]].short; }
 function fmtSeg(active, fn) { return seg(FMT_LIST.map(f => [f, compName(f)]), active, fn); }
 function flash(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2300); }
@@ -12048,7 +12057,7 @@ function cricketRoleIcon(p) {
 // One-line identity used in lists: role tag, style, age and, for specialists, the format he is built for.
 function identityLine(p) {
   const sp = specialistOf(p), st = styleLabel(p);
-  return `<span class="rtag">${ROLES[p.role].short}</span>${st ? esc(st) + ' · ' : ''}${p.age}${sp.label ? ` · <span class="spec ${sp.best}">${sp.best === 'FC' ? 'Red-ball' : compName(sp.best)}</span>` : ''}`;
+  return `<span class="rtag">${ROLES[p.role].short}</span>${st ? esc(st) + ' · ' : ''}${p.age}${p.retired?'':` · ${formArrow(p.form)}`}${sp.label ? ` · <span class="spec ${sp.best}">${sp.best === 'FC' ? 'Red-ball' : compName(sp.best)}</span>` : ''}`;
 }
 function playerRow(p, o) {
   o = o || {};
@@ -12272,7 +12281,7 @@ function renderPlayerList(toggle) {
   const ratingHead = `<div class="squad-rating-head"><span>Player</span><span>Shield</span><span>One-Day</span><span>T20</span></div>`;
   const ratingCells = p => FMT_LIST.map(f => `<span class="squad-rating-number ${overall(p,f)>=90?'elite':''}" title="${compName(f)} ${overall(p,f)}">${overall(p,f)}</span>`).join('');
   const tools = `<div class="squad-filters">${toggle||''}${sel([['BEST','Best format'],['FC','Shield'],['OD','One-Day'],['T20','T20']],sortFmt,"ui.squadRatingSort=this.value;render()")}${sel(GROUP_OPTS,ui.squadGroup,"ui.squadGroup=this.value;render()")}${sel([['ovr','Rating'],['form','Form'],['fit','Fitness'],['age','Age'],['pot','Potential'],['role','Role'],['position','Position'],['sal','Salary']],ui.squadSort,"ui.squadSort=this.value;render()")}</div>`;
-  const rows = sq.map(p => `<div class="squad-rating-row tap" onclick="showPlayer('${p.id}')"><div class="squad-rating-player"><div class="main-t">${esc(pname(p))}${p.id===game.captain?' <span class="dim xs">(c)</span>':''}</div><div class="sub-t">${ROLES[p.role].short}${ui.squadSort==='position'?' · '+BAT_PREF_LABELS[battingPreference(p,sortFmt==='BEST'?'FC':sortFmt)]:''} · ${p.age}${p.natDuty||overseasNationalDuty(p)?' · National duty':''}${p.injury?' · Injured':''}</div></div>${ratingCells(p)}</div>`).join('');
+  const rows = sq.map(p => `<div class="squad-rating-row tap" onclick="showPlayer('${p.id}')"><div class="squad-rating-player"><div class="main-t">${esc(pname(p))}${p.id===game.captain?' <span class="dim xs">(c)</span>':''}</div><div class="sub-t">${ROLES[p.role].short}${ui.squadSort==='position'?' · '+BAT_PREF_LABELS[battingPreference(p,sortFmt==='BEST'?'FC':sortFmt)]:''} · ${p.age} · ${formArrow(p.form)}${p.natDuty||overseasNationalDuty(p)?' · National duty':''}${p.injury?' · Injured':''}</div></div>${ratingCells(p)}</div>`).join('');
   const count90 = FMT_LIST.map(f=>sq.filter(p=>overall(p,f)>=90).length);
   return `${tools}<div style="height:8px"></div>${panel(`Squad ratings · ${sq.length}`,`${ratingHead}<div class="squad-ratings-table">${rows}</div>`,{flush:true})}<div class="xs dim" style="margin-top:8px">90+ ratings: Shield ${count90[0]} · One-Day ${count90[1]} · T20 ${count90[2]}. Gold indicates 90+. Tap a player for their profile.</div><div class="xs dim role-legend" style="margin-top:6px">${Object.values(ROLES).map(r => `<b>${r.short}</b> ${esc(r.label)}`).join(' · ')}</div>`;
 }
@@ -12296,7 +12305,7 @@ function renderXIEditor() {
   const xiIds = auto ? autoXI(U(), f).order : game.userXI[f];
   const issues = auto ? [] : xiIssues(xiIds, f);
   const avgO = Math.round(mean(xiIds.map(id => overall(P(id), f))));
-  const rows = xiIds.map((id, i) => { const p = P(id); return playerRow(p, { n: i + 1, fmt: f, sub: `${ROLES[p.role].short}${styleLabel(p) ? ' · ' + esc(styleLabel(p)) : ''} · bat ${Math.round(batRating(p, f))}${canBowl(p) && bowlRating(p, f) >= BOWL_OPTION - 5 ? ' · bowl ' + Math.round(bowlRating(p, f)) : ''}${p.sk.keep >= 45 ? ' · keeps' : ''}`,
+  const rows = xiIds.map((id, i) => { const p = P(id); return playerRow(p, { n: i + 1, fmt: f, sub: `${ROLES[p.role].short}${styleLabel(p) ? ' · ' + esc(styleLabel(p)) : ''} · bat ${Math.round(batRating(p, f))}${canBowl(p) && bowlRating(p, f) >= BOWL_OPTION - 5 ? ' · bowl ' + Math.round(bowlRating(p, f)) : ''}${p.sk.keep >= 45 ? ' · keeps' : ''} · ${formArrow(p.form)}`,
     end: auto ? `${statusChip(p)}${pill(overall(p, f))}` : `${isAvailable(p) ? '' : statusChip(p)}<button class="btn icon sm" onclick="event.stopPropagation();moveXI('${id}',-1)">↑</button><button class="btn icon sm" onclick="event.stopPropagation();moveXI('${id}',1)">↓</button><button class="btn icon sm ghost" onclick="event.stopPropagation();dropXI('${id}')">✕</button>` }); }).join('');
   return `<div class="flex wrap">${fmtSeg(f, 'setXIFmt')}<span class="grow"></span><span class="switch ${auto ? 'on' : ''}" onclick="toggleAutoXI('${f}')"><i></i>Staff pick</span></div><div style="height:8px"></div>
     ${issues.length ? `<div class="note warn" style="margin-bottom:8px">${issues.map(esc).join(' · ')}</div>` : ''}
@@ -13102,7 +13111,7 @@ function renderFA() {
   fas = keyed.slice(0, limit).map(x => x.p);
   const more = total > fas.length ? `<div style="padding:10px 12px"><button class="btn block" onclick="ui.faLimit=${limit + 60};render()">Show more (${total - fas.length} more)</button></div>` : '';
   return `<div class="flex wrap"><span class="s muted">Cap space <b>${money(capSpace(U()))}</b> · squad ${squadOf(U()).length}/${SQUAD_MAX}</span><span class="grow"></span>${sel(GROUP_OPTS, ui.faGroup, "ui.faGroup=this.value;render()")}${sel([['value','Best'],['ask','Cheapest'],['age','Youngest']], key, "ui.faSort=this.value;render()")}</div><div style="height:8px"></div>
-    ${panel(`${total} available players`, `<div class="rows">${fas.map(p => playerRow(p, { all: true, wrap: true, sub: `${fitTag(p)}${ROLES[p.role].short} · ${p.age} · pot ${potGrade(p)} · ${overseasInterest(p)?'Overseas · ':''}asks ${money(askingSalary(p))}`, end: `<span class="hide-m flex" style="gap:4px">${pill(overall(p, 'FC'))}${pill(overall(p, 'OD'))}${pill(overall(p, 'T20'))}</span><span class="hide-d">${pill(peakOvr(p))}</span><button class="btn sm" onclick="event.stopPropagation();openContract('${p.id}','sign')">Offer</button>` })).join('') || '<div class="empty">No free agents.</div>'}</div>${more}`, { flush: true })}`;
+    ${panel(`${total} available players`, `<div class="rows">${fas.map(p => playerRow(p, { all: true, wrap: true, sub: `${fitTag(p)}${ROLES[p.role].short} · ${p.age} · pot ${potGrade(p)} · ${formArrow(p.form)} · ${overseasInterest(p)?'Overseas · ':''}asks ${money(askingSalary(p))}`, end: `<span class="hide-m flex" style="gap:4px">${pill(overall(p, 'FC'))}${pill(overall(p, 'OD'))}${pill(overall(p, 'T20'))}</span><span class="hide-d">${pill(peakOvr(p))}</span><button class="btn sm" onclick="event.stopPropagation();openContract('${p.id}','sign')">Offer</button>` })).join('') || '<div class="empty">No free agents.</div>'}</div>${more}`, { flush: true })}`;
 }
 function intlYearSelect(field, years) {
   const opts=[['ALL','All years'],...years.map(y=>[String(y),String(y)])];
@@ -13347,11 +13356,11 @@ function profileOverview(p, own) {
     return `<div class="skg"><div class="lbl">${name}${tag}</div><div class="skills">${rows.map(([k, l]) => bar(l, sk[k])).join('')}</div></div>`;
   }).join('');
   const tile = (l, v) => `<div><div class="v">${v}</div><div class="l">${l}</div></div>`;
-  const status = `<div class="pstat">${tile('Form', `${formArrow(p.form)} ${Math.round(p.form)}`)}${tile('Fitness', Math.round(p.fitness))}${tile('Potential', potGrade(p))}${own ? tile('Mood', `<span class="${{ good:'win', warn:'draw', bad:'loss' }[moodClass(p.morale)]}">${moodLabel(p.morale)}</span>`) : tile('Age', p.age)}</div>`;
+  const status = `<div class="pstat">${tile('Form', `${formArrow(p.form)}`)}${tile('Fitness', Math.round(p.fitness))}${tile('Potential', potGrade(p))}${own ? tile('Mood', `<span class="${{ good:'win', warn:'draw', bad:'loss' }[moodClass(p.morale)]}">${moodLabel(p.morale)}</span>`) : tile('Age', p.age)}</div>`;
   const plan = p.focus && p.focus !== 'none' ? DEV_FOCUS[p.focus].label : 'Balanced';
   const training = own ? `<div class="kv tap" onclick="closeModal();ui.squadTab='training';go('squad')"><span>Training</span><span>${esc(plan)} <span class="xs dim">· ${p.focusBy === 'gm' ? 'your call' : 'coach'} ▸</span></span></div>` : '';
   return `${status}${formChart(p)}
-    <div class="panel" style="margin-bottom:10px"><div class="ph"><h3>Batting preference</h3></div><div class="rows">${FMT_LIST.map(f=>`<div class="kv"><span>${compName(f)}</span><span>${BAT_PREF_LABELS[battingPreference(p,f)]} <span class="xs dim">· ${p.batPref?.[f]?'Edited':'Modelled'}</span></span></div>`).join('')}</div></div>
+
     <div class="panel"><div class="ph"><h3>Skills</h3></div><div class="pb">${groups}</div></div>
     <div class="panel" style="margin-top:10px"><div class="ph"><h3>Strengths and weaknesses</h3>${own ? '' : '<div class="end xs dim">scouting</div>'}</div><div class="pb s">${scoutingHtml(p)}</div></div>
     <div class="panel" style="margin-top:10px"><div class="rows">
@@ -15992,41 +16001,22 @@ function renderRecords() {
 const FMT_LETTER = { FC: 'S', OD: 'O', T20: 'T' }, INTL_LETTER = { FC: 'Test', OD: 'ODI', T20: 'T20I' };
 function isBowlerProfile(p) { return ['PACE', 'SPIN'].includes(group(p)) || p.role === 'BWAR'; }
 function formChart(p) {
-  const chartFilter = (ui.playerChartFormat || 'ALL');
-  const log = (p.log || []).filter(x => chartFilter === 'ALL' || x[0] === chartFilter).slice(-12);
-  // Filters only once there is enough cricket to filter: two formats and at least four matches.
-  const fmts = new Set((p.log || []).map(x => x[0]));
-  if ((p.log || []).length < 4 || fmts.size < 2) { if (chartFilter !== 'ALL') ui.playerChartFormat = 'ALL'; }
-  const chartSwitch = `<div class="chart-filters">${[['ALL','All'],['FC','Shield / Test'],['OD','One-Day'],['T20','T20']].map(([k,l]) => `<button class="${chartFilter===k?'on':''}" onclick="ui.playerChartFormat='${k}';showPlayer('${p.id}','over')">${l}</button>`).join('')}</div>`;
-  const showSwitch = (p.log || []).length >= 4 && fmts.size >= 2;
-  if (!log.length) return `<div class="panel" style="margin-bottom:10px"><div class="pb">${showSwitch ? chartSwitch : ''}<div class="xs dim">No matches yet.</div></div></div>`;
-  const bowler = isBowlerProfile(p);
-  const W = 320, H = 118, L = 24, top = 8, base = H - 22, bw = (W - L) / 12;
-  const val = x => bowler ? x[2] : Math.max(0, x[1]);
-  const guides = bowler ? [3, 5] : [50, 100];
-  // Batting scale tops out at 160 so the 50 and 100 lines stay readable; taller bars are labelled.
-  const max = bowler ? Math.max(6, ...log.map(val)) : clamp(Math.max(...log.map(val)), 110, 160);
-  const y = v => base - Math.min(v, max) / max * (base - top);
-  const counted = bowler ? log : log.filter(x => x[1] >= 0);
-  const avg = counted.length ? counted.reduce((a, x) => a + val(x), 0) / counted.length : 0;
-  const tip = x => { const inns = (x[6] && x[6].length) ? x[6].join(' & ') : x[1] < 0 ? 'did not bat' : String(x[1]);
-    return `${inns}${x[2] ? `, ${x[2]} wkt${x[2] > 1 ? 's' : ''}` : ''} v ${x[3]} · ${x[4] ? { FC: 'Test', OD: 'ODI', T20: 'T20I' }[x[0]] : COMPS[FMT_COMP[x[0]]].short}${x[5] != null ? ' · ' + dateStr(x[5]) : ''}`; };
-  const grid = guides.filter(g => g <= max).map(g => `<line x1="${L}" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="#2a465c" stroke-width="1"/><text x="${L - 4}" y="${y(g) + 3}" font-size="8" fill="#6f8aa0" text-anchor="end">${g}${bowler ? 'w' : ''}</text>`).join('');
-  const bars = log.map((x, i) => {
-    const v = val(x), h = Math.max(2, base - y(v)), xx = L + i * bw + 3;
-    const best = Math.max(0, ...(x[6] || []).map(t => parseInt(t, 10) || 0), bowler ? 0 : x[1]);
-    const col = bowler ? (x[2] >= 5 ? '#d9b54a' : x[2] >= 3 ? '#4ade80' : '#fb7185') : x[1] < 0 ? '#24465d' : best >= 100 ? '#d9b54a' : best >= 50 ? '#4ade80' : '#7dd3fc';
-    return `<g class="tap" onclick="flash('${esc(tip(x).replace(/\\/g, '').replace(/'/g, "\\'"))}')"><rect x="${xx - 3}" y="${top}" width="${bw}" height="${H - top}" fill="transparent"/>
-      <rect x="${xx}" y="${base - h}" width="${bw - 6}" height="${h}" rx="2" fill="${col}"/>
-      ${!bowler && v > max ? `<text x="${xx + (bw - 6) / 2}" y="${base - h + 9}" font-size="7.5" font-weight="700" fill="#0d1b26" text-anchor="middle">${v}</text>` : ''}
-      ${!bowler && x[2] ? `<circle cx="${xx + (bw - 6) / 2}" cy="${Math.max(top + 3, base - h - 5)}" r="${Math.min(3.5, 1.5 + x[2] * 0.6)}" fill="#fb7185"/>` : ''}
-      <text x="${xx + (bw - 6) / 2}" y="${H - 8}" font-size="${x[4] ? 6.5 : 8}" fill="${x[4] ? '#d9b54a' : '#6f8aa0'}" text-anchor="middle">${x[4] ? INTL_LETTER[x[0]] : FMT_LETTER[x[0]]}</text></g>`; }).join('');
-  // The average is named in the panel header; the dashed line alone marks it so no label covers a bar.
-  const avgLine = avg > 0 ? `<line x1="${L}" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="#d9b54a" stroke-width="1.2" stroke-dasharray="4 3"/>` : '';
-  return `<div class="panel" style="margin-bottom:10px"><div class="ph"><h3>${log.length === 1 ? 'Last match' : `Last ${log.length} matches`}</h3><div class="end xs dim">${bowler ? 'wickets per match' : 'runs per match'}${avg > 0 ? ` · <span style="color:#d9b54a">avg ${bowler ? avg.toFixed(1) : Math.round(avg)}</span>` : ''}</div></div><div class="pb">${showSwitch ? chartSwitch : ''}
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:128px">${grid}${bars}${avgLine}</svg>
-    <div class="xs dim">S Shield · O One-Day · T T20${log.some(x => x[4]) ? ' · <span style="color:#d9b54a">gold</span> for Australia' : ''}${!bowler && log.some(x => x[2]) ? ' · <span style="color:#fb7185">●</span> wickets' : ''} · tap a bar</div></div></div>`;
+  const all=(p.log||[]).slice(-12), points=all.map((x,i)=>({i,v:x[7]})).filter(x=>Number.isFinite(x.v));
+  const latest=points[points.length-1], base=points[Math.max(0,points.length-5)];
+  const delta=points.length>1?latest.v-base.v:0;
+  const trend=points.length<2?'Trend not yet available':delta>0?'Improving':delta<0?'Declining':'Stable';
+  const trendClass=delta>0?'win':delta<0?'loss':'dim';
+  const y=v=>8+(92-clamp(v,15,92))*1.55, x=i=>59+i*23;
+  const bands=[[66,92,'Excellent','#4ade80'],[55,66,'Good','#4ade80'],[44,55,'Steady','#a3afbf'],[33,44,'Poor','#d9b54a'],[15,33,'Very poor','#fb7185']];
+  const svg=points.length?`<svg class="form278-chart" viewBox="0 0 320 148" role="img" aria-label="Recorded post-match form trajectory">${bands.map(([lo,hi,label,c])=>`<rect x="56" y="${y(hi)}" width="259" height="${y(lo)-y(hi)}" fill="${c}" opacity=".055"/><text x="52" y="${(y(lo)+y(hi))/2+3}" text-anchor="end" font-size="9" fill="${c}">${label}</text><line x1="56" x2="315" y1="${y(lo)}" y2="${y(lo)}" stroke="#34404e" stroke-width=".6"/>`).join('')}<line x1="56" x2="315" y1="${y(50)}" y2="${y(50)}" stroke="#a3afbf" stroke-dasharray="3 3" opacity=".5"/>${points.map((pt,i)=>i&&points[i-1].i===pt.i-1?`<line x1="${x(points[i-1].i)}" x2="${x(pt.i)}" y1="${y(points[i-1].v)}" y2="${y(pt.v)}" stroke="#d9b54a" stroke-width="2"/>`:'').join('')}${points.map(pt=>`<circle cx="${x(pt.i)}" cy="${y(pt.v)}" r="3" fill="#d9b54a"/>`).join('')}<text x="59" y="143" font-size="9" fill="#8392a4">Earlier</text><text x="315" y="143" text-anchor="end" font-size="9" fill="#8392a4">Latest</text></svg>`:'<div class="xs dim" style="padding:8px 0">Form history starts with the next recorded match.</div>';
+  const filt=ui.form278Filter||'ALL';
+  const filter=all.some(v=>v[0]===filt)?filt:'ALL';
+  const logs=all.filter(v=>filter==='ALL'||v[0]===filter).slice().reverse();
+  const row=(v,i)=>{const opp=v[11];const id=v[9];const available=id&&v[10]===game.year&&game.scorecards?.[id];const emblem=opp?(v[4]?flagFor(teamNat(opp)):teamCrest(opp,true)):'';const label=v[4]?INTL_LETTER[v[0]]:compName(v[0]);const result=v[8]||'–';return `<tr${i>=5?' hidden class="form278-extra"':''}${available?` onclick="showScorecard('${esc(id)}',0)" style="cursor:pointer"`:''}><td>${emblem} ${esc(v[3]||'–')}</td><td>${esc(label)}</td><td>${v[1]<0?'DNB':v[6]?.length?v[6].map(esc).join(' &amp; '):Number(v[1]).toLocaleString('en-AU')}</td><td>${v[2]??'–'}</td><td class="${result==='W'?'win':result==='L'?'loss':'dim'}">${result}${available?' ›':''}</td></tr>`;};
+  const filters=all.length&&new Set(all.map(v=>v[0])).size>1?`<div class="chart-filters">${[['ALL','All'],['FC','FC / Test'],['OD','OD / ODI'],['T20','T20']].filter(([k])=>k==='ALL'||all.some(v=>v[0]===k)).map(([k,l])=>`<button class="${filter===k?'on':''}" onclick="ui.form278Filter='${k}';showPlayer('${p.id}','over')">${l}</button>`).join('')}</div>`:'';
+  return `<div class="panel form278" style="margin-bottom:10px"><div class="ph"><h3>Form &amp; performance</h3></div><div class="pb"><div class="flex"><div class="grow"><b class="form278-current">${formArrow(p.form)}</b><div class="xs ${trendClass}">${trend}</div></div>${base?`<div class="xs dim" style="text-align:right">Earlier recorded form<br>${formArrow(base.v)}</div>`:''}</div>${svg}${latest&&latest.v!==p.form?'<div class="xs dim">Current form also reflects changes since the last match.</div>':''}${points.length?`<div class="xs dim">${points.length} recorded post-match ${points.length===1?'rating':'ratings'} · last ${Math.min(5,points.length)} for trend</div>`:''}<div class="form278-divider"></div><div class="lbl">Recent performances</div>${filters}${logs.length?`<div class="form278-scroll"><table class="form278-table"><thead><tr><th>Opponent</th><th>Format</th><th>Runs</th><th>Wkts</th><th>Res</th></tr></thead><tbody>${logs.map(row).join('')}</tbody></table></div>${logs.length>5?`<button class="link form278-more" onclick="const b=this;const open=b.getAttribute('aria-expanded')==='true';b.closest('.form278').querySelectorAll('.form278-extra').forEach(r=>r.hidden=open);b.setAttribute('aria-expanded',String(!open));b.textContent=open?'View all ${logs.length} matches':'Show last five matches'" aria-expanded="false">View all ${logs.length} matches</button>`:''}`:'<div class="xs dim">No recorded matches yet.</div>'}</div></div>`;
 }
+
 // Build 219: compact lifetime opponent aggregates; no per-match archive or RNG use.
 function recordPlayerOpponentStats(M) {
   const scope = COMPS[M.comp].intl ? 'i' : 'd';
