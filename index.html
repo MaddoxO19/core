@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <link rel="icon" href="data:,">
 <meta name="theme-color" content="#090d13">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1498,6 +1498,18 @@ body.live-mode .actbar{display:none}
 
 /* B283 tournament presentation */
 .tp283{--tp-accent:#d9b54a}.tp283-platinum{--tp-accent:#ccd5df}.tp283-hero{padding:15px 12px 8px;border-top:2px solid var(--tp-accent)}.tp283-trophy{color:var(--tp-accent);margin:0 auto 4px}.tp283-label{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}.tp283-title{font-size:clamp(21px,5.6vw,28px);font-weight:850;margin:6px 0 5px;line-height:1.15}.tp283-champ{border:1px solid var(--line);border-radius:9px;padding:8px;margin:12px 0;display:flex;flex-direction:column;gap:5px}.tp283-champ small{font-size:10px;color:var(--muted);letter-spacing:.06em}.tp283-champ b{color:var(--tp-accent);font-size:15px}.tp283-meta{margin:10px 0 0}.tp283-ranks{padding:0 12px 12px;display:grid;gap:11px}.tp283-rank{display:grid;grid-template-columns:13px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12px}.tp283-track{height:4px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.tp283-track i{display:block;height:100%;background:var(--muted)}.tp283-rank:first-child .tp283-track i{background:var(--tp-accent)}.tp283-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:0 10px 10px}.tp283-card{min-width:0;border:1px solid var(--line2);background:rgba(255,255,255,.018);border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}.tp283-name{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:750;color:var(--tp-accent)}.tp283-name .link{white-space:normal;min-width:0}.tp283-stat{font-size:17px;font-weight:800;line-height:1.2}.tp283-stat small{font-size:10px;font-weight:500;color:var(--muted)}.tp283-basis{font-size:10px;color:var(--muted);line-height:1.4;border-top:1px solid var(--line2);padding-top:5px}.tp283-details{border-top:1px solid var(--line2);padding:9px 11px;font-size:12px}.tp283-details summary{cursor:pointer;font-weight:650;color:var(--text);padding:3px 0}.tp283-details>div{margin-top:8px;line-height:1.5}.tp283-details .tp283-grid{padding:0}.tp283-versus{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:8px 10px;text-align:center}.tp283-versus b{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;font-size:13px;overflow-wrap:anywhere}.tp283-versus .legacy-flag{width:30px!important;max-width:30px!important;height:20px!important;max-height:20px!important}.tp283-date{text-align:center;font-size:11px;color:var(--muted);padding:0 10px 12px}.tp283 .kv{gap:8px;font-size:12px;align-items:flex-start}.tp283 .kv b{text-align:right;white-space:normal;overflow-wrap:anywhere}.tp283 .wc-v2-crown{color:var(--tp-accent)}
+
+/* Intl/Legacy UI patch on Build 291 */
+.intl-filter-row291UI{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:6px}.intl-filter-row291UI.two{grid-template-columns:1fr 1fr}
+.intl-filter-row291UI select,.rr-row291UI select{width:100%;min-width:0;min-height:44px}
+.career-seg-row291UI{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}.career-seg-row291UI>.seg{min-width:0}
+.tool-row>select.rank-cat291UI{flex:0 0 38%;min-width:0;min-height:44px}
+.rr-row291UI{display:grid;grid-template-columns:38% 1fr;gap:6px}.rr-row291UI.one{grid-template-columns:1fr}
+.career-cabinet-h291UI{margin:4px 2px 8px}
+.ms-season291UI{border-top:1px solid var(--line2)}.ms-season291UI:first-child{border-top:0}
+.ms-season291UI>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:9px 13px;cursor:pointer;list-style:none;font-weight:700;font-size:13px}
+.ms-season291UI>summary::-webkit-details-marker{display:none}
+.ms-season291UI>summary:after{content:'\25B8';color:var(--dim);margin-left:8px}.ms-season291UI[open]>summary:after{content:'\25BE'}
 </style>
 </head>
 <body>
@@ -1556,7 +1568,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.208 Build 285', title: 'Career Stability & Chase Calibration', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.215 Build 292', title: 'International & Legacy Interface', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2757,14 +2769,12 @@ function createMatch(fx) {
     M.bowlRank[t] = s.order.slice().sort((a, b) => bowlRating(P(b), fmt) - bowlRating(P(a), fmt)).slice(0, 2);
     if (t === U() && s.replaced && s.replaced.length) M.notes.push(s.replaced.map(([o, n]) => `${pname(o)} unavailable, ${pname(n)} comes in`).join('; '));
   });
-  M.override = {};
-  [fx.home, fx.away].forEach(t => {
-    const mo = game.matchOverride;
-    // New matches always delegate the plan to the head coach; old saves still load.
-  });
+  // Match tactics are delegated to the coaching staff.
+  M.tacticalArchitecture289 = 1;
+  M.superOverRules290 = 1;
   rollConditions(M, fx);
   M.outcomeRules=227;
-  M.whiteBallEngine281=285; M.chaseCalibration285=2; // Existing in-progress fixtures finish under their original engine.
+  M.whiteBallEngine281=285; M.chaseCalibration285=2; M.engineCalibration287=1; // Existing in-progress fixtures finish under their original engine.
   M.talentCalibration229={};
   for(const id of [...M.xi[M.home],...M.xi[M.away]]){const p=P(id);if(p)M.talentCalibration229[id]=[group(p),batRating(p,fmt),bowlRating(p,fmt),formMod(p),overall(p,fmt)];}
   return M;
@@ -2795,7 +2805,7 @@ function startInnings(M, bat, bowl, opts) {
   if (M.fmt === 'FC' && !M.dayT) M.dayT = { runs: 0, wkts: 0, balls: 0, bat: {}, bowl: {} };
   M.hatTrack={bowler:null,count:0};
   if (M.fmt === 'FC' && M.innings.length > 1) wlBreak(M, 'innings');
-  if (M.pendingBrief) applyPendingBrief(M, 'Innings break');
+  if (!M.tacticalArchitecture289 && M.pendingBrief) applyPendingBrief(M, 'Innings break');
   if (M.cond) coachUpdate(M, M.innings.length > 1 ? 'Innings break' : null);
   return inn;
 }
@@ -3401,17 +3411,38 @@ function completion285(M,inn,batter,sc,ctx){
  const risk=need<=2?1-.20*z:1-.06*z;
  return {...ctx,weights:w,pW:clamp(ctx.pW*risk,M.fmt==='T20'?.014:.009,M.fmt==='T20'?.095:.065),completion285:{need,left,z}};
 }
+// B287: modest phase adjustments, gated to new matches. Preserve Test probabilities.
+const WHITE_BALL_BOUNDS287={OD:[.010,.065],T20:[.016,.095]};
+function phaseCalibration287(M,inn,batter,ctx){
+ if(M.engineCalibration287!==1||!whiteBallMatch(M)||M.superOver)return ctx;
+ const phase=phaseOf(M.fmt,inn.overNo,mOvers(M)), w=ctx.weights.slice();
+ const left=mOvers(M)*6-inn.balls, need=inn.target?inn.target-inn.runs:0;
+ // Do not interfere with close-target completion or urgent chases.
+ if(inn.target&&(left<=18||need*6/Math.max(1,left)>FORMATS[M.fmt].baseRR*1.15))return ctx;
+ if(phase==='middle'){
+  const t20=M.fmt==='T20'; w[0]*=t20?1.08:1.045; w[1]*=1.025;
+  w[4]*=t20?.88:.94; w[5]*=t20?.84:.91;
+ }else if(M.fmt==='OD'&&phase==='death'&&!inn.target){
+  const resource=clamp((10-inn.wkts)/7,0,1);
+  w[4]*=1+.08*resource; w[5]*=1+.13*resource;
+ }
+ return {...ctx,weights:w};
+}
+function finalBounds287(M,ctx){
+ const bounds=WHITE_BALL_BOUNDS287[M.fmt];
+ return M.engineCalibration287===1&&bounds&&!M.superOver?{...ctx,pW:clamp(ctx.pW,...bounds)}:ctx;
+}
 function ballContext(M,inn,batter,bowler,sc){
- const base=ballContext280(M,inn,batter,bowler,sc);
+ const base=phaseCalibration287(M,inn,batter,ballContext280(M,inn,batter,bowler,sc));
  const ctx=completion285(M,inn,batter,sc,endgame282(M,inn,batter,sc,whiteBallSituation281(M,inn,batter,bowler,sc,base)));
- if(M.chaseCalibration285!==2||!whiteBallMatch(M)||!inn.target||M.superOver)return ctx;
+ if(M.chaseCalibration285!==2||!whiteBallMatch(M)||!inn.target||M.superOver)return finalBounds287(M,ctx);
  const w=ctx.weights.slice(), total=w.reduce((a,b)=>a+b,0), bt=base.weights.reduce((a,b)=>a+b,0);
  // Bound the combined normalized boundary probabilities, not just raw weights.
  const skill=clamp((matchBatSkill(batter,M.fmt)-45)/45,0,1), cap=1+1.5*skill;
  const probs=w.map(x=>x/total); let excess=0;
  for(const j of [4,5]){const limit=cap*base.weights[j]/bt;if(probs[j]>limit){excess+=probs[j]-limit;probs[j]=limit;}}
  const rest=probs.slice(0,4).reduce((a,b)=>a+b,0);if(rest>0)for(let j=0;j<4;j++)probs[j]+=excess*probs[j]/rest;
- return {...ctx,weights:probs};
+ return finalBounds287(M,{...ctx,weights:probs});
 }
 const RUN_VALUES = [0, 1, 2, 3, 4, 6];
 function sampleRuns(w) {
@@ -3434,7 +3465,7 @@ function whiteBallLeadership(M, team) {
   const q=h?clamp(.45+(h.rating-STAFF_SHIFT)/180,.5,.95)*(isUserTeam(team)&&(game.coachRel??60)<35?.8:1):coachQuality(team);
   return {quality:clamp(.55*q+.45*captain,.4,.95),lean};
 }
-function whiteBallManual(M,team){return M.override?.[team]?.inn===M.innings.length;}
+function whiteBallManual(M,team){return !M.tacticalArchitecture289 && M.override?.[team]?.inn===M.innings.length;}
 function whiteBallFinishing(M,inn,batter,bowler,sc,ctx){
   if(!whiteBallMatch(M)||!inn.target)return ctx;
   const left=mOvers(M)*6-inn.balls, need=inn.target-inn.runs;
@@ -3669,7 +3700,7 @@ function endOver(M, inn) {
   swapStrike(inn);
   if (M.fmt === 'FC') wlOver(M, inn, id);
   if (M.fmt === 'FC') checkBreaks(M, inn);
-  else if (inn.overNo % drinksEvery(M.fmt) === 0) { if (M.pendingBrief) applyPendingBrief(M, 'Drinks'); coachUpdate(M, 'Drinks'); }
+  else if (inn.overNo % drinksEvery(M.fmt) === 0) { if (!M.tacticalArchitecture289 && M.pendingBrief) applyPendingBrief(M, 'Drinks'); coachUpdate(M, 'Drinks'); }
   if (M.fmt === 'FC' && !inn.closed && shouldDeclare(M, inn)) { inn.declared = true; inn.closed = true; }
 }
 
@@ -3878,7 +3909,7 @@ function finishMatch(M) {
     else { winner = last.bowl; text = `${nm(winner)} won by ${diff} run${diff === 1 ? '' : 's'}`; }
   } else { draw = true; text = 'Match drawn'; }
   M.result = { winner, draw, tie, text };
-  if(tie && !M.superOver && isWorldCupKnockout({stage:M.stage,comp:M.comp,event:fixtureById(M.fxId)?.event}))playKnockoutSuperOvers(M);
+  if(tie && !M.superOver && eligibleSuperOver290(M,fixtureById(M.fxId)))playKnockoutSuperOvers(M);
   M.potm = playerOfMatch(M);
 }
 
@@ -4027,7 +4058,7 @@ function shortComm(M, inn, ev, bowler, batter, sc) {
   if (ev.extra === 'wd') return ev.runs > 1 ? 'Wide, runs away for five' : 'Wide';
   if (ev.extra === 'nb') return 'No-ball' + (ev.bat ? `, ${ev.bat} off the bat` : '');
   if (ev.extra === 'b' || ev.extra === 'lb') return `${ev.runs} ${ev.extra === 'b' ? 'bye' : 'leg-bye'}${ev.runs > 1 ? 's' : ''}`;
-  rand();   // keeps the random sequence the same as before; the phrase is shared with the long line
+  if(M.engineCalibration287!==1)rand(); // preserve the legacy stream for existing live matches
   let t = `${commentaryPlayerName(batter)} ${ev.phrase || shotPhrase(inn, ev, bowler, 0)}`;
   if (sc.r >= 100 && sc.r - ev.bat < 100) t += `. Hundred for ${commentaryPlayerName(batter)}`;
   else if (sc.r >= 50 && sc.r - ev.bat < 50) t += `. Fifty for ${commentaryPlayerName(batter)}`;
@@ -4039,7 +4070,9 @@ function commentary(M, inn, ev, bowler, batter, sc) {
   if (ev.extra === 'wd') return head + (ev.runs > 1 ? 'wide and it races away for five wides.' : 'wide, drifting down leg.');
   if (ev.extra === 'nb') return head + 'no-ball, overstepped' + (ev.bat ? `, and ${ev.bat} off the bat.` : '.');
   if (ev.extra === 'b' || ev.extra === 'lb') return head + `${ev.runs} ${ev.extra === 'b' ? 'bye' : 'leg-bye'}${ev.runs > 1 ? 's' : ''}.`;
-  ev.phrase = shotPhrase(inn, ev, bowler, rand());
+  ev.phrase = shotPhrase(inn, ev, bowler, M.engineCalibration287===1
+    ? hash01(`commentary:${M.fxId}:${M.innings.length}:${inn.balls}:${inn.overNo}:${inn.overBalls}:${batter.id}:${bowler.id}:${ev.bat}`)
+    : rand());
   let t = ev.bat === 4 ? `FOUR, ${ev.phrase.replace(/ for four$/, '')}.` : ev.bat === 6 ? `SIX, ${ev.phrase.replace(/ for six$/, '')}.` : `${ev.phrase}.`;
   if (ev.bat < 4 && sc.r >= 50 && sc.r - ev.bat < 50) t += ` That brings up a fifty for ${commentaryPlayerName(batter)}.`;
   if (sc.r >= 100 && sc.r - ev.bat < 100) t += ` HUNDRED for ${commentaryPlayerName(batter)}! A superb innings.`;
@@ -4308,7 +4341,7 @@ function checkBreaks(M, inn) {
     const b = br[M.breakIdx++];
     M.breakSeq = (M.breakSeq || 0) + 1; M.lastBreak = b.type;
     const label = { drinks: 'Drinks', lunch: 'Lunch', tea: 'Tea', stumps: 'Stumps' }[b.type];
-    if (M.pendingBrief) applyPendingBrief(M, label);
+    if (!M.tacticalArchitecture289 && M.pendingBrief) applyPendingBrief(M, label);
     wlBreak(M, b.type);
     coachUpdate(M, label);
     if (b.type !== 'drinks') recordBreak(M, b, inn);
@@ -4528,6 +4561,7 @@ function migrateGame(g) {
   assignPhysicalGrounds(g.season?.fixtures,true,g.day,g.live?.fxId); // B197: repair pending fixture venue codes only.
   reconcileWorldCupDuty(g); // B133: restore national call-ups released too early by older builds.
   initGlobalDomestic(g);
+  if(!g.live || g.live.careerCommitted) Object.keys(NATION_STRENGTH).forEach(ensureIntlSquad); // B286: idempotent depth migration.
   restoreForeignCommitments(g);
   for(const p of Object.values(g.players)){const d=p.supplementary280;if(d&&(d.year!==g.year||g.live?.fxId!==d.fx||g.live?.careerCommitted)){p.teamId=null;p.contract=null;p.academy=!!d.wasAcademy;delete p.supplementary280;}}
   game = prev;
@@ -4686,7 +4720,7 @@ function staffOffseason() {
     if (!s.teamId) return;
     s.years--;
     if (s.years > 0) return;
-    if (s.teamId === U() && s.role === 'head' && (game.coachRel != null ? game.coachRel : 60) < 25) { s.teamId = null; addNews('Club', `${s.first} ${s.last} walks out`, 'Your head coach has left, saying his plans were overruled too often. Hire a replacement before the season.'); return; }
+    if (s.teamId === U() && s.role === 'head' && (game.coachRel != null ? game.coachRel : 60) < 25) { s.teamId = null; addNews('Club', `${s.first} ${s.last} walks out`, 'Your head coach has left following a breakdown in the working relationship. Hire a replacement before the season.'); return; }
     if (s.teamId === U()) { game.offseason.expiringStaff = game.offseason.expiringStaff || []; game.offseason.expiringStaff.push({ id: s.id, ask: staffAsk(s), status: 'pending' }); return; }
     if (rand() < 0.75 && s.age < 74) { s.salary = staffAsk(s); s.years = randInt(1, s.age >= 68 ? 2 : 3); } else s.teamId = null;
   });
@@ -4776,7 +4810,7 @@ function coachBrief(M, teamId) {
 function coachUpdate(M, why) {
   [M.home, M.away].forEach(t => {
     const ov = M.override && M.override[t];
-    if (ov && ov.inn === M.innings.length) return;
+    if (!M.tacticalArchitecture289 && ov && ov.inn === M.innings.length) return;
     const prev = M.brief[t], next = coachBrief(M, t);
     M.brief[t] = next;
     if (M.live && isUserTeam(t) && prev && why && briefSummary(prev) !== briefSummary(next)) M.log.unshift({ cls:'sys', text: `${why}: the coach changes the plan. ${briefSummary(next)}.` });
@@ -4786,12 +4820,6 @@ function coachUpdate(M, why) {
 function briefSummary(b, role) {
   const bat = `Batting: ${TACTICS.bat[b.bat].label}`, bowl = `Bowling: ${TACTICS.field[b.field].label} · ${TACTICS.bowl[b.bowl].label}`;
   return role === 'bat' ? bat : role === 'bowl' ? bowl : `${bat} · ${bowl}`;
-}
-// Overruling the coach costs trust; a thriving relationship slowly rebuilds after matches.
-function overrideCost() { const h = staffIn(U(), 'head'); return h && h.rating >= 80 ? 6 : 4; }
-function noteOverride() {
-  game.coachRel = clamp((game.coachRel != null ? game.coachRel : 60) - overrideCost(), 0, 100);
-  if (game.coachRel < 30 && !game.coachRelWarned) { game.coachRelWarned = true; const h = staffIn(U(), 'head'); if (h) addNews('Club', `${h.last} frustrated`, `Your head coach feels his match plans are being overruled. His trust is low, and he may not stay.`); }
 }
 function coachRelLabel(v) { return v >= 70 ? 'Strong' : v >= 50 ? 'Good' : v >= 35 ? 'Strained' : 'Poor'; }
 function aiBrief(teamId) {
@@ -4835,32 +4863,36 @@ function reconcileWorldCupDuty(g) {
     }
   }
 }
+// B286: shared national player pools, with genuine red-ball specialists.
+// Existing players, caps, locked tour squads and career records remain untouched.
+function intlPoolTarget286(nat){return ['IND','ENG','SA','NZ','PAK','SL','WI','BAN','AFG','IRE','ZIM'].includes(nat)?24:20;}
 function ensureIntlSquad(nat) {
-  const tid = 'X_' + nat;
-  const sq = Object.values(game.players).filter(p => nationalMember(p,tid));
-  if (sq.length >= 16) return;
-  // Squad quality follows NATION_STRENGTH, one rating point per strength point. With Australia's
-  // best XI around 87-88, India's XI lands about level, New Zealand about five below and the
-  // weakest nations about ten below.
-  const base = INTL_BASE + (NATION_STRENGTH[nat] - 82);
-  const need = ['OPEN','OPEN','TOP','MID','MID','WK','BAR','BWAR','PACE','PACE','PACE','SEAM','OFF','SPIN2','TOP','BAR'];
-  const counts = {}; sq.forEach(p => counts[p.role] = (counts[p.role] || 0) + 1);
-  need.forEach(r => {
-    const role = r === 'SPIN2' ? 'LEG' : r;
-    if ((counts[role] || 0) > 0) { counts[role]--; return; }
-    if (Object.values(game.players).filter(p => nationalMember(p,tid)).length >= 16) return;
-    // Preserve initial world generation; subsequent vacancies admit younger players.
+  if(!Object.hasOwn(NATION_STRENGTH,nat))return;
+  const tid='X_'+nat, target=intlPoolTarget286(nat);
+  const sq=Object.values(game.players).filter(p=>foreignNationalEligible(p,tid));
+  if(sq.length>=target)return;
+  const base=INTL_BASE+(NATION_STRENGTH[nat]-82);
+  const core=['OPEN','OPEN','TOP','MID','MID','WK','BAR','BWAR','PACE','PACE','PACE','SEAM','OFF','LEG','TOP','BAR'];
+  const extra=['OPEN','WK','PACE','MID','TOP','SEAM','LEG','BWAR'];
+  const counts={};sq.forEach(p=>counts[p.role]=(counts[p.role]||0)+1);
+  const missing=[];
+  for(const role of core.concat(extra.slice(0,target-16))){if(counts[role]>0)counts[role]--;else missing.push(role);}
+  let size=sq.length;
+  for(const role of missing){
+    if(size>=target)break;
+    const specialist=size>=16;
     const debut=!!game.season;
-    const age=debut?clamp(Math.round(22+randn()*2.1),18,27):clamp(Math.round(27+randn()*3.5),20,36);
+    const age=debut?clamp(Math.round((specialist?25:22)+randn()*2.1),18,30):clamp(Math.round(27+randn()*3.5),20,36);
     const q=base+randn()*3+(rand()<0.12?6:0)-(debut?Math.max(0,24-age)*0.75:0);
-    const p = makePlayer({ role: r, q, age, nat, teamId: tid });
-    p.contract = null;
-    if(!debut)seedCareer(p);
-    else {p.intlIntake=true;if(game.phase!=='season')p.generatedYear=game.year+1;}
-    ensureOverseasCareer(p);
-  });
-  // Only an entirely newly generated squad at initial world creation may be balanced.
-  if (!sq.length && !game.season && game.meta?.rosterMode === 'fictional') normaliseIntlSquad(nat);
+    const p=makePlayer({role,q,age,nat,teamId:tid});p.contract=null;
+    if(specialist){
+      p.apt={FC:randInt(4,7),OD:randInt(-1,2),T20:-randInt(4,8)};
+      p.pot=boundedPotential(p,p.pot);p.intlDepth286=true;
+    }
+    if(!debut)seedCareer(p);else {p.intlIntake=true;if(game.phase!=='season')p.generatedYear=game.year+1;}
+    ensureOverseasCareer(p);size++;
+  }
+  if(!sq.length&&!game.season&&game.meta?.rosterMode==='fictional')normaliseIntlSquad(nat);
 }
 // Target XI level for a nation, averaged over the three formats.
 function intlTarget(nat) { return INTL_BASE + 1 + (NATION_STRENGTH[nat] - 82); }
@@ -7866,7 +7898,7 @@ function balanceStartingSquads() {
 function createGame(gmName, teamId, year, nationGm, rosterMode) {
   const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
   if (typeof cancelAutosave === 'function') cancelAutosave();
-  game = null; applyTeamEdits();
+  game = null; fixtureFault285=null; applyTeamEdits();
   seedRng(seed);
   game = {
     meta: { created: new Date().toISOString(), build: BUILD.version, seed, slot: 1, rosterMode: rosterMode === 'authentic' ? 'authentic' : 'fictional' },
@@ -7874,13 +7906,12 @@ function createGame(gmName, teamId, year, nationGm, rosterMode) {
     year, phase: 'season', day: 0,
     players: {}, nextPid: 1,
     season: null, scorecards: {}, news: [], offers: [], transactions: [],
-    tactics: { FC:{ bat:'balanced', field:'balanced', bowl:'balanced' }, OD:{ bat:'balanced', field:'balanced', bowl:'balanced' }, T20:{ bat:'balanced', field:'balanced', bowl:'balanced' } },
     autoXI: { FC:true, OD:true, T20:true }, userXI: { FC:[], OD:[], T20:[] }, captain: null,
     training: 'balanced', deadMoney: 0, plans: {}, scout: {}, scoutedFx: {},
     defaultPlan: { FC: Object.assign({}, DEFAULT_PLAN), OD: Object.assign({}, DEFAULT_PLAN), T20: Object.assign({}, DEFAULT_PLAN) },
     board: { confidence: 60, objectives: [] },
     history: [], live: null, pendingFx: null, offseason: null, rng: 0, staff: {}, nextSid: 1, scaleV: SCALE_VERSION, realCareersV: REAL_CAREERS_VERSION,
-    commissionerRules: {morale:'balanced',injuries:'normal',development:'balanced'}, contractManager: { mode:'manual', doNotRenew:[] }, philosophy: { FC:'balanced', OD:'balanced', T20:'balanced' }, coachRel: 60, matchOverride: null, clashMode: 'ask', clashPreferenceV: 1,
+    commissionerRules: {morale:'balanced',injuries:'normal',development:'balanced'}, contractManager: { mode:'manual', doNotRenew:[] }, philosophy: { FC:'balanced', OD:'balanced', T20:'balanced' }, coachRel: 60, clashMode: 'ask', clashPreferenceV: 1,
     nation: { gm: !!nationGm, conf: 60, rankings: null, history: [] }
   };
   game.nation.rankings = initRankings();
@@ -7932,7 +7963,7 @@ function fixtureById(id) { return game.season.fixtures.find(f => f.id === id); }
 function compactScorecard(M) {
   return {
     condText: condSummary(M), overs: M.overs || null, crowd: M.crowd || null, crowdDays: M.crowdDays || null, crowdBasis: M.crowdBasis || null,
-    comp: M.comp, fmt: M.fmt, home: M.home, away: M.away, venue: M.venue, dayNight:!!M.dayNight, stage: M.stage, toss: M.toss, result: M.result, potm: M.potm, xi: M.xi, milestones: (M.milestones || []).slice(),
+    comp: M.comp, fmt: M.fmt, home: M.home, away: M.away, venue: M.venue, dayNight:!!M.dayNight, stage: M.stage, toss: M.toss, result: M.result, superOvers: M.superOvers || [], potm: M.potm, xi: M.xi, milestones: (M.milestones || []).slice(),
     innings: M.innings.map(i => ({ closed:!!i.closed, maxOvers: M.overs || null, bat: i.bat, bowl: i.bowl, runs: i.runs, wkts: i.wkts, balls: i.balls, ext: i.ext, declared: i.declared, allOut: i.allOut, followOn: i.followOn, target: i.target,
       card: i.card.map(c => ({ id: c.id, r: c.r, b: c.b, f4: c.f4, f6: c.f6, out: c.out, in: c.in, shots: c.shots })),
       bw: Object.keys(i.bw).map(id => Object.assign({ id }, i.bw[id])), fow: i.fow, overRuns: i.overRuns }))
@@ -7975,11 +8006,13 @@ function injure(p) {
 function playKnockoutSuperOvers(M){
   const rounds=[];
   for(let n=1;n<=12;n++){
-    const S={...M,fxId:M.fxId+'-super'+n,fmt:'T20',overs:1,superOver:true,
+    const base=M.superOverRules290===1?JSON.parse(JSON.stringify(M)):M;
+    const S={...base,fxId:M.fxId+'-super'+n,fmt:'T20',overs:1,superOver:true,
       innings:[],balls:0,done:false,result:null,abandoned:false,live:false,log:[],notes:[],
       inningsWin:null,timeUp:false,mapBalls:[],potm:null};
     // Swap batting order on alternating rounds for fairness.
-    const bat=n%2?M.home:M.away, bowl=bat===M.home?M.away:M.home;
+    const first=M.superOverRules290===1?(M.innings[1]?.bat||M.home):M.home;
+    const bat=n%2?first:(first===M.home?M.away:M.home), bowl=bat===M.home?M.away:M.home;
     startInnings(S,bat,bowl,{});
     playMatchFast(S);
     const scores=S.innings.map(i=>({team:i.bat,runs:i.runs,wickets:i.wkts,balls:i.balls}));
@@ -7993,6 +8026,16 @@ function playKnockoutSuperOvers(M){
   let h=0,a=0;while(h===a){h+=randInt(0,6);a+=randInt(0,6);}
   M.superOvers=rounds;M.result={winner:h>a?M.home:M.away,draw:false,tie:true,text:`Match tied. ${teamName(h>a?M.home:M.away)} won after extended Super Overs`};
 }
+// B290: new T20 internationals (including World Cup group games) and domestic T20 knockouts.
+// Existing in-progress matches retain their original eligibility.
+function eligibleSuperOver290(M,fx){
+  if(isWorldCupKnockout(fx))return true;
+  return M.superOverRules290===1&&M.fmt==='T20'&&!!fx&&
+    (COMPS[fx.comp]?.intl===true||(fx.comp==='T20C'&&fx.stage!=='league'));
+}
+function resolveTiedMatch290(M,fx){
+  if(M.result?.tie&&!M.result.winner&&!M.result.noResult&&!M.abandoned&&!M.superOvers?.length&&eligibleSuperOver290(M,fx))playKnockoutSuperOvers(M);
+}
 function isWorldCupKnockout(fx){return /^(wc(semi|final)|global(semi|final))/.test(fx?.stage||'')&&(fx.comp==='WC'||fx.event==='ODIWC');}
 function applyIntlMatch(M) {
   const fx = fixtureById(M.fxId), fmt = M.fmt;
@@ -8005,7 +8048,8 @@ function applyIntlMatch(M) {
     addNews('World','World Cup reserve day',`${teamName(fx.home)} v ${teamName(fx.away)} moved to ${dateStr(fx.day)} after abandonment.`);
     return;
   }
-  if(isWorldCupKnockout(fx)&&(M.result.tie||M.result.noResult)&&!M.superOvers?.length)playKnockoutSuperOvers(M);
+  resolveTiedMatch290(M,fx);
+  if(isWorldCupKnockout(fx)&&M.result.noResult&&!M.superOvers?.length)playKnockoutSuperOvers(M);
   M.potm=playerOfMatch(M);
   if (!M.abandoned && !M.result.noResult) captureRankPositions(fmt);
   const inXI = M.abandoned ? [] : [...M.xi[M.home], ...M.xi[M.away]];
@@ -8087,6 +8131,7 @@ function applyMatchOnce(M) {
   if (COMPS[M.comp].intl) return applyIntlMatch(M);
   const fx = fixtureById(M.fxId);
   const comp = COMPS[M.comp], fmt = M.fmt;
+  resolveTiedMatch290(M,fx);
   M.potm=playerOfMatch(M);
   if (!M.abandoned && !M.result.noResult) captureRankPositions(fmt);
   const inXI = M.abandoned ? [] : [...M.xi[M.home], ...M.xi[M.away]];
@@ -8141,6 +8186,7 @@ function applyMatchOnce(M) {
     counts[fmt] = (counts[fmt] || 0) + 1;
   }
   fx.result = { winner: res.winner, draw: !!res.draw && !res.advanced, tie: !!res.tie, noResult: !!res.noResult && !res.advanced, text: res.text, summary: M.abandoned ? 'No play' : matchSummary(M), potm: M.potm, cond: condSummary(M), milestones: (M.milestones || []).slice() };
+  if(M.superOvers?.length)fx.result.superOvers=M.superOvers;
   recordWeatherOutcome(fx,M);
   recordPersistentCalibrationMatch(M);
   groundRecordMatch(M);
@@ -8230,6 +8276,16 @@ function quickPlay(fx) {
   return M;
 }
 let fixtureFault285=null;
+// B291: fail closed on unexpected career errors; do not invent competition results.
+function haltCareer291(error,id=null){
+ if(!game||fixtureFault285)return;
+ fixtureFault285={id,message:String(error),year:game.year,day:game.day};
+ cancelAutosave();
+ console.error('Career halted',fixtureFault285);
+ flash('Career paused after an unexpected error. Reload the last verified save before continuing.');
+}
+window.addEventListener('error',e=>{if(e.error)haltCareer291(e.error);});
+window.addEventListener('unhandledrejection',e=>haltCareer291(e.reason));
 function repairOverdue285(g){
  if(!g||g.phase!=='season'||g.live)return 0;
  const fs=g.season.fixtures;let n=0;
@@ -8251,9 +8307,11 @@ function playAIFixturesToday() {
   for (const fx of game.season.fixtures.filter(f=>f.day===game.day)) {
     if (fx.day !== game.day || fx.result || !fx.home || !fx.away || isUserTeam(fx.home) || isUserTeam(fx.away)) continue;
     if ((fx.stage === 'intl' || (fx.comp === 'WC' && (fx.home === 'AUS' || fx.away === 'AUS'))) && !activeWindow()) { fx.result = { winner: null, noResult: true, text: 'Not played', summary: '' }; continue; }
-    if (fx.home.startsWith('X_')) ensureIntlSquad(teamNat(fx.home));
-    if (fx.away.startsWith('X_')) ensureIntlSquad(teamNat(fx.away));
-    try{quickPlay(fx);}catch(e){fixtureFault285={id:fx.id,message:String(e)};cancelAutosave();console.error('Fixture halted',fixtureFault285);flash('Fixture processing halted. Restore your last save before continuing.');return;}
+    try{
+      if (fx.home.startsWith('X_')) ensureIntlSquad(teamNat(fx.home));
+      if (fx.away.startsWith('X_')) ensureIntlSquad(teamNat(fx.away));
+      quickPlay(fx);
+    }catch(e){haltCareer291(e,fx.id);return;}
   }
 }
 function seasonDone() { return game.season.fixtures.every(f => f.result); }
@@ -8783,7 +8841,7 @@ function foreignDutyWindows(tid){
 function foreignSquad(f,tid,lock=false){
  const key=foreignSquadKey(f,tid),stored=game.season.foreignSquads?.[key];
  if(stored)return stored;
- const fmt=COMPS[f.comp].fmt,pool=squadOf(tid).filter(p=>!p.injury);
+ const fmt=COMPS[f.comp].fmt,pool=squadOf(tid).filter(p=>!p.injury); // B286: select from expanded shared pool by format.
  const xi=autoXI(tid,fmt,pool),ids=xi.order.slice();
  const score=p=>overall(p,fmt)+fitAdj(p)+(p.caps?.[fmt]?1:0);
  const reserve=filter=>{const p=pool.filter(p=>!ids.includes(p.id)&&filter(p)).sort((a,b)=>score(b)-score(a)||a.id.localeCompare(b.id))[0];if(p&&ids.length<15)ids.push(p.id);};
@@ -9785,7 +9843,9 @@ function groundRecordsHtml(){
  const venue=venues.some(x=>x[0]===ui.groundVenue)?ui.groundVenue:venues[0][0];
  const comps=[...new Set(values.filter(x=>x.venue===venue).map(x=>x.comp))];
  if(comps.includes('WC')&&!comps.includes('T20I'))comps.push('T20I');
- if(!comps.length)comps.push('SHIELD','ODC','T20C','TEST','ODI','T20I');
+ // B292: allow viewing a format before its first recorded match.
+ for(const c of ['SHIELD','ODC','T20C','TEST','ODI','T20I'])if(!comps.includes(c))comps.push(c);
+ if(ui.groundComp==='WC'&&!comps.includes('WC'))comps.push('WC');
  const preferred=(ui.page==='intl'?['TEST','ODI','T20I','SHIELD','ODC','T20C']:['SHIELD','ODC','T20C','TEST','ODI','T20I']);
  comps.sort((a,b)=>preferred.indexOf(a)-preferred.indexOf(b));
  const comp=comps.includes(ui.groundComp)?ui.groundComp:comps[0];
@@ -9795,7 +9855,7 @@ function groundRecordsHtml(){
  const careerRows=(title,field)=>row(title,career.filter(x=>(x[field]||0)>0).sort((a,b)=>b[field]-a[field]||a.id.localeCompare(b.id)).slice(0,10).map(x=>({...x,v:x[field]})),x=>esc(P(x.id)?pname(P(x.id)):x.n||x.id));
  const tab=['team','bat','bowl'].includes(ui.groundRecordTab)?ui.groundRecordTab:'team';
  const label=(x)=>`${esc(x.name||teamName(x.team)||'Team')} · ${x.year} ${x.opp?'v '+esc(teamName(x.opp)):''}`;
- const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${sel(venues,venue,'ui.groundVenue=this.value;ui.groundComp=null;render()','full')}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,groundFormatLabel268(c)]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
+ const controls=`<div class="ground-record-controls"><label class="ground-record-field"><span>Ground</span>${groundVenueSelect291UI(venues,venue)}</label><label class="ground-record-field"><span>Competition</span>${sel(comps.map(c=>[c,groundFormatLabel268(c)]),comp,'ui.groundComp=this.value;render()','full')}</label></div>`;
  return `${controls}${groundRecordOverview(venue,comp)}<div class="mhead">${esc(groundFormatLabel268(comp))} records</div><div class="note ground-record-summary">${g?`${g.matches} ${g.matches===1?'match':'matches'} recorded since ${g.since}${g.noPlay?` · ${g.noPlay} without play`:''}${g.combined?' · Combined international records; older retired career totals may be incomplete.':''}`:'No records yet for this competition.'}</div>${!g?'':`
  ${seg([['team','Team'],['bat','Batting'],['bowl','Bowling']],tab,'setGroundRecordTab')}
  ${tab==='team'?`${row('Highest innings totals',g.top.totals,label)}${row('Lowest innings totals',validatedGroundLowest(g),label)}${row('Highest successful chases',g.top.chases,label)}${row('Highest match aggregates',g.top.aggregate,x=>`${esc(teamName(x.home))} v ${esc(teamName(x.away))} · ${x.year}`)}`:tab==='bat'?`${careerRows('Most runs','r')}${row('Highest individual scores',g.top.bat,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most centuries','c100')}${careerRows('Most half-centuries','c50')}${careerRows('Most ducks','ducks')}${row('Fastest hundreds (balls)',g.top.fast100,x=>`${esc(x.name)} · ${x.year}`)}`:`${careerRows('Most wickets','w')}${row('Best bowling figures',g.top.bowl,x=>`${esc(x.name)} · ${x.year}`)}${careerRows('Most five-wicket hauls','w5')}${careerRows('Most hat-tricks','hats')}${g.format==='FC'?careerRows('Most ten-wicket matches','w10'):''}${g.format==='FC'?row('Best match bowling',g.top.bowlingMatch,x=>`${esc(x.name)} · ${x.year}`):''}`}`}`;
@@ -11047,7 +11107,37 @@ const Store = {
   }
 };
 function metaOf(g) { return { revision: Number(g.meta?.saveRevision)||0, name: g.gm.name, team: g.gm.teamId, label: g.season.label, phase: g.phase, day: g.day, year: g.year, wins: g.gm.wins, losses: g.gm.losses, build: g.meta.build, saved: g.meta.saved || null, edited: !!g.edited }; }
-function safeParse(raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+function unpackRetired288(g) {
+  const a=g?.retiredArchive288;if(!a)return g;
+  if(a.v!==1||!Array.isArray(a.keys)||!Array.isArray(a.rows)||!g.players)throw new Error('Invalid retired archive');
+  if(new Set(a.keys).size!==a.keys.length||a.keys.some(k=>typeof k!=='string'||['__proto__','constructor','prototype'].includes(k)))throw new Error('Invalid archive keys');
+  for(const row of a.rows){
+    if(!Array.isArray(row)||row.length<2||typeof row[0]!=='string'||!/^p\d+$/.test(row[0])||Object.hasOwn(g.players,row[0])||row.length%2!==1)throw new Error('Invalid archive row');
+    const p={};for(let i=1;i<row.length;i+=2){const k=a.keys[row[i]];if(typeof k!=='string'||Object.hasOwn(p,k))throw new Error('Invalid archive field');p[k]=row[i+1];}
+    if(p.id!==row[0]||p.retired!==true)throw new Error('Invalid archived player');g.players[p.id]=p;
+  }
+  if(!Array.isArray(a.positions)||a.positions.length!==a.rows.length)throw new Error('Invalid archive positions');
+  const retired=new Map(a.positions.map((pos,i)=>[pos,a.rows[i][0]]));
+  const total=Object.keys(g.players).length;
+  if(retired.size!==a.rows.length||a.positions.some(pos=>!Number.isInteger(pos)||pos<0||pos>=total))throw new Error('Invalid archive order');
+  const archived=new Set(a.rows.map(r=>r[0])),active=Object.keys(g.players).filter(id=>!archived.has(id));let j=0;const ordered={};
+  for(let i=0;i<total;i++){const id=retired.has(i)?retired.get(i):active[j++];ordered[id]=g.players[id];}g.players=ordered;
+  delete g.retiredArchive288;return g;
+}
+function safeParse(raw) { try { return unpackRetired288(JSON.parse(raw)); } catch (e) { return null; } }
+function packRetired288(g,replacer){
+  const keys=[],indices=new Map(),rows=[],positions=[],players={...g.players};let position=-1;
+  for(const [id,p] of Object.entries(g.players||{})){
+    position++;if(!p||p.retired!==true||p.id!==id||!/^p\d+$/.test(id))continue;
+    const row=[id];for(const [k,v] of Object.entries(p)){if(v===undefined)continue;if(!indices.has(k)){indices.set(k,keys.length);keys.push(k);}row.push(indices.get(k),v);}
+    rows.push(row);positions.push(position);delete players[id];
+  }
+  if(!rows.length)return null;
+  const archive={v:1,keys,rows,positions};
+  const old=JSON.stringify(g.players,replacer).length;
+  if(JSON.stringify(players,replacer).length+JSON.stringify(archive,replacer).length+24>=old)return null;
+  return {...g,players,retiredArchive288:archive};
+}
 // Save ordering: revision is authoritative when both saves have one; timestamp
 // maintains backwards compatibility with Build 111 and earlier save files.
 // B153: saves begin with a small header ({"_h":{...},...}) carrying the fields
@@ -11175,10 +11265,12 @@ function writeLocalSaveMirror(slot, str, meta) {
   // localStorage.setItem is atomic; a quota error preserves the old primary.
   let ok=false;
   // Build 164: a career too large for localStorage is not retried on every save.
-  if (Store.mirrorTooBig && str.length >= Store.mirrorTooBig * 0.97) return false;
-  try { localStorage.setItem(localRawKey(slot),str); ok=localStorage.getItem(localRawKey(slot))===str; if (ok) Store.mirrorTooBig=0; } catch(e) {
+  Store.mirrorLimits288 ||= {};
+  Store.mirrorState288 ||= {};
+  if (Store.idbOk && Store.mirrorLimits288[slot] && str.length >= Store.mirrorLimits288[slot]*0.97) {Store.mirrorState288[slot]='limited';return false;}
+  try { localStorage.setItem(localRawKey(slot),str); ok=localStorage.getItem(localRawKey(slot))===str; if (ok) delete Store.mirrorLimits288[slot]; } catch(e) {
     Store.lastError=String(e);
-    if (e?.name==='QuotaExceededError' || /quota|storage full/i.test(String(e))) Store.mirrorTooBig=str.length;
+    if (e?.name==='QuotaExceededError' || /quota|storage full/i.test(String(e))) Store.mirrorLimits288[slot]=str.length;
     // An older recovery copy can consume the quota needed for the current save.
     // Only remove a same-slot recovery when a separately readable PRIMARY exists
     // and is at least as recent. Never discard the sole remaining career copy.
@@ -11204,10 +11296,12 @@ function writeLocalSaveMirror(slot, str, meta) {
     try { localStorage.setItem(localMetaKey(slot),JSON.stringify(meta)); } catch(e) {}
     try { localStorage.setItem(SAVE_BACKUP_PREFIX+'last_slot',String(slot)); } catch(e) {}
   }
+  Store.mirrorState288[slot]=ok?'current':'limited';if(ok)delete Store.mirrorLimits288[slot];
   return ok;
 }
 function clearLocalSaveMirror(slot) {
   if (!Store.lsOk) return;
+  if(Store.mirrorLimits288)delete Store.mirrorLimits288[slot];if(Store.mirrorState288)delete Store.mirrorState288[slot];
   [localRawKey(slot), localMetaKey(slot), backupRawKey(slot), backupMetaKey(slot)].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
 }
 async function recoverMetaFromStoredSave(slot, raw) {
@@ -11233,7 +11327,9 @@ function unpackStats(o) {
 }
 function serialiseGame() {
   game.rng = rngState;
-  const body = JSON.stringify(game, function (k, v) { return k === '_names' || (k === '_h' && this === game) ? undefined : isStatLine(v) ? packStats(v) : v; });
+  const replacer=function(k,v){return k==='_names'||k==='_h' ? undefined : isStatLine(v)?packStats(v):v;};
+  const packed=packRetired288(game,replacer);
+  const body=JSON.stringify(packed||game,replacer);
   const rest = body.slice(1);
   return SAVE_HEADER_TAG + JSON.stringify(buildSaveHeader(game, rest.length)) + ',' + rest;
 }
@@ -11366,7 +11462,7 @@ function saveGame(slot, notify) {
     }
   }
   let str, meta;
-  try { str = serialiseGame(); meta = metaOf(game); }
+  try { str = serialiseGame(); Store.saveSize288={slot,chars:str.length}; meta = metaOf(game); }
   catch (e) { Store.lastError=String(e); if(notify) flash('Save failed. Download a backup file.'); return Promise.resolve(false); }
   // Keep a best-effort synchronous fallback for Safari page suspension.
   const mirrorSaved=Store.lsOk && writeLocalSaveMirror(slot, str, meta);
@@ -11378,7 +11474,7 @@ function saveGame(slot, notify) {
   return mirrorSaved ? Promise.resolve(true) : _saving;
 }
 function autosave() {
-  if (!game) return;
+  if (!game || fixtureFault285) return;
   cancelAutosave();
   _autosaveTimer = setTimeout(() => { _autosaveTimer = null; if (game && game.meta) saveGame(game.meta.slot, false); }, AUTOSAVE_DELAY_MS);
 }
@@ -11390,7 +11486,7 @@ async function loadGame(slot) {
 }
 function loadFromString(raw, slot) {
   cancelAutosave();
-  const g = JSON.parse(raw);
+  const g = safeParse(raw);
   if (!g || !g.gm || !g.players || !g.season) throw new Error('bad save');
   delete g._h;
   unpackStats(g);
@@ -11400,6 +11496,7 @@ function loadFromString(raw, slot) {
 }
 function exportSave() {
   if (!game) return;
+  if(fixtureFault285){flash('Reload the last verified save before exporting a career backup.');return;}
   game.meta.lastBackup = { at: new Date().toISOString(), label: game.season.label, year: game.year };
   const str = serialiseGame();
   const blob = new Blob([str], { type: 'application/json' });
@@ -11508,7 +11605,7 @@ async function installBackup(slot) {
       } catch (e) { Store.lastError = String(e); }
     }
     clearLocalSaveMirror(slot);
-    Store.mirrorTooBig = 0;
+    Store.mirrorLimits288 = {};
     const mirrored = writeLocalSaveMirror(slot, str, meta);
     if (!stored && !mirrored) {
       if (localBefore) { try { localStorage.setItem(localRawKey(slot), localBefore); } catch (e) {} }
@@ -11709,6 +11806,10 @@ function normaliseRoute() {
   if (ui.page === 'league' && ui.leagueTab === 'world') { ui.page = 'intl'; ui.intlTab = 'world'; ui.leagueTab = 'ladders'; }
   if (ui.page === 'league' && ui.leagueTab === 'records') { ui.page = 'legacy'; ui.legacyTab = 'records'; ui.leagueTab = 'ladders'; }
   if (ui.page === 'league' && ui.leagueTab === 'history') { ui.page = 'legacy'; ui.legacyTab = 'honours'; ui.leagueTab = 'ladders'; }
+  // Intl/Legacy UI patch: Grounds moved to International; Seasons folded into Career; Nations folded into Records.
+  if (ui.page === 'league' && ui.leagueTab === 'grounds') { ui.page = 'intl'; ui.intlTab = 'grounds'; ui.leagueTab = 'ladders'; }
+  if (ui.page === 'legacy' && ui.legacyTab === 'seasons') { ui.legacyTab = 'career'; ui.careerSide = 'club'; ui.careerView = 'summary'; }
+  if (ui.page === 'legacy' && ui.legacyTab === 'international') { ui.legacyTab = 'records'; ui.rrMode = 'nations'; }
   if (ui.page === 'squad' && ui.squadTab === 'tactics') { ui.page = 'club'; ui.clubTab = 'philosophy'; ui.squadTab = 'list'; }
 }
 function navIcon(k) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`; }
@@ -12635,15 +12736,13 @@ function dropXI(id) { game.userXI[ui.xiFmt] = game.userXI[ui.xiFmt].filter(x => 
 function addXI(id) { const a = game.userXI[ui.xiFmt]; if (a.length >= 11) { closeModal(); return flash('XI is full.'); } a.push(id); autosave(); render(); if (a.length >= 11) closeModal(); }
 
 function setTacFmt(f) { ui.tacFmt = f; render(); }
-function tacticSel(fmt, key) { const o = TACTICS[key]; return sel(Object.keys(o).map(k => [k, o[k].label]), game.tactics[fmt][key], `game.tactics['${fmt}'].${key}=this.value;autosave()`, 'full'); }
-function tacticGrid(fmt) { return `<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"><div><label class="lbl">Batting</label>${tacticSel(fmt, 'bat')}</div><div><label class="lbl">Bowling</label>${tacticSel(fmt, 'field')}</div><div><label class="lbl">Attack</label>${tacticSel(fmt, 'bowl')}</div></div>`; }
 function renderTactics() {
   const f = ui.tacFmt;
   return `${fmtSeg(f, 'setTacFmt')}<div style="height:8px"></div><div class="grid g2">
     ${(() => { const ph = (game.philosophy || {})[f] || 'balanced', h = staffIn(U(), 'head'), rel = game.coachRel != null ? game.coachRel : 60;
       return panel(`${FORMATS[f].name} philosophy`, `${seg(Object.keys(PHILOSOPHY).map(k => [k, PHILOSOPHY[k].label]), ph, `(v=>setPhilosophy('${f}',v))`)}
         <p class="s" style="margin:10px 0 4px">${PHILOSOPHY[ph].desc}</p>
-        <p class="xs muted" style="margin:0;line-height:1.5">The head coach turns the philosophy into a plan for every innings and adjusts it at each break, reading chases, collapses, declarations and conditions. A better coach reads the game more reliably, and his own style colours every call. You shape results through who you hire, sign and develop. You can still overrule the coach on match day or during play, but it costs his trust.</p>
+        <p class="xs muted" style="margin:0;line-height:1.5">The head coach turns the philosophy into a plan for every innings and adjusts it at each break, reading chases, collapses, declarations and conditions. A better coach reads the game more reliably, and his own style colours every call. You shape results through who you hire, sign and develop. Match-day tactical decisions are delegated to the coach and captain. Set your preferred philosophy here for each format.</p>
         ${h ? `<div class="rows" style="margin-top:10px"><div class="kv"><span>Head coach</span><span>${esc(h.first + ' ' + h.last)} · ${COACH_STYLES[h.style]} ${pill(h.rating)}</span></div><div class="kv"><span>Trust in you</span><span>${chip(rel >= 50 ? 'good' : rel >= 35 ? 'warn' : 'bad', coachRelLabel(rel))} ${rel}</span></div></div>` : '<div class="note warn" style="margin-top:10px">No head coach. The assistant staff set the plan and read the game poorly.</div>'}`);
     })()}
     ${panel('Coaching staff', `<div class="rows">${STAFF_ORDER.slice(0, 4).map(r => { const st = staffIn(U(), r); return `<div class="kv"><span>${STAFF_ROLES[r].label}</span><span>${st ? `${esc(st.first + ' ' + st.last)} ${pill(st.rating)}` : '<span class="loss">Vacant</span>'}</span></div>`; }).join('')}</div><div class="pb"><button class="btn sm" onclick="ui.officeTab='staff';go('office')">Manage staff ▸</button></div>`, { flush: true })}
@@ -12800,6 +12899,7 @@ function scorecardHtml(S, k, fnName, noWorm) {
   const tabs = S.innings.length > 1 ? `<div class="sc-innings-tabs">${seg(S.innings.map((x, j) => [String(j), innLabel(S, j)]), String(k), fnName)}</div>` : '';
   const shots = []; inn.card.forEach(c => (c.shots || []).forEach(s => shots.push(s)));
   return `
+    ${S.superOvers?.length ? `<div class="panel" style="margin-bottom:8px"><div class="ph"><h3>Super Over</h3></div><div class="pb"><div class="b">${esc(S.result?.text||'Match tied')}</div>${S.superOvers.map(r=>`<div class="kv"><span>Round ${r.number}</span><span>${r.scores.map(x=>esc(teamName(x.team))+' '+x.runs+'/'+x.wickets).join(' · ')}</span></div>`).join('')}</div></div>` : ''}
     ${tabs}
     <div class="sc-head"><div><div class="sc-team">${teamName(inn.bat)}</div><div class="xs dim">${S.fmt === 'FC' ? ordinal(nth) + ' innings' : 'Innings'}${inn.followOn ? ' · following on' : ''}${inn.target ? ' · target ' + inn.target : ''}</div></div></div>
     <div class="panel"><table class="tbl sc"><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th class="hide-xs">SR</th></tr></thead><tbody>
@@ -12828,8 +12928,8 @@ function scInn(k) { showScorecard(_scFx, k); }
 function setLeagueTab(t) { ui.leagueTab = t; render(); }
 function renderLeague() {
   const t = ui.leagueTab;
-  const body = t === 'grounds' ? groundRecordsHtml() : t === 'leaders' ? renderLeaders() : t === 'fixtures' ? renderFixturesBody() : t === 'players' ? renderPlayerSearch() : t === 'records' ? renderRecords() : renderLadders();
-  return `${pageTitle('League', game.season.label)}${seg([['ladders','Ladders'],['fixtures','Fixtures'],['leaders','Leaders'],['grounds','Grounds'],['players','Players']], t, 'setLeagueTab')}<div style="height:10px"></div>${body}`;
+  const body = t === 'leaders' ? renderLeaders() : t === 'fixtures' ? renderFixturesBody() : t === 'players' ? renderPlayerSearch() : t === 'records' ? renderRecords() : renderLadders();
+  return `${pageTitle('League', game.season.label)}${seg([['ladders','Ladders'],['fixtures','Fixtures'],['leaders','Leaders'],['players','Players']], t, 'setLeagueTab')}<div style="height:10px"></div>${body}`;
 }
 function setLadComp(c) { ui.ladComp = c; render(); }
 function renderLadders() {
@@ -13020,7 +13120,9 @@ function savesSheetBody(earlier) {
     ? `<div class="save-status bad"><b>${Store.status === 'none' ? 'This browser is not keeping saves' : 'Your last save was not confirmed'}</b><span>Download a backup file now so no progress is lost.</span></div>`
     : `<div class="save-status ok"><b>${Store.lastSaved ? 'Saved automatically · ' + savedTimeText(+Store.lastSaved) : 'Saved automatically'}</b><span>Slot ${slot} · ${Store.idbOk ? 'browser database' : 'browser storage'}</span></div>`;
   // Build 163: only press for a backup file when this browser is not keeping saves.
-  const behind = Store.status !== 'ok' && (!game.meta.lastBackup || (Number(game.year) || 0) > (Number(game.meta.lastBackup.year) || 0));
+  const limited=Store.mirrorState288?.[slot]==='limited';
+  const behind = !game.meta.lastBackup || (Number(game.year)||0)>(Number(game.meta.lastBackup.year)||0);
+  const size=Store.saveSize288?.slot===slot?Store.saveSize288.chars:0;
   let earlierHtml;
   if (earlier === null) earlierHtml = '<div class="empty">Checking…</div>';
   else if (!Store.idbOk) earlierHtml = '<div class="empty">Not available in this browser.</div>';
@@ -13033,9 +13135,9 @@ function savesSheetBody(earlier) {
     earlierHtml = rows || '<div class="empty">None yet. A save is kept at the start of each season.</div>';
   }
   return `<div class="pb">${status}</div>
-    <div class="save-sec"><div class="save-sec-h">Backup file</div><p class="xs ${behind ? 'warn-t' : 'muted'}">${backupReminderText()}</p>
+    <div class="save-sec"><div class="save-sec-h">Backup file</div><p class="xs ${behind ? 'warn-t' : 'muted'}">${backupReminderText()}${game.meta.lastBackup?.at?` · ${esc(new Date(game.meta.lastBackup.at).toLocaleDateString('en-AU'))}`:''}</p>${size?`<p class="xs muted">Last serialised save: approximately ${(size/1000000).toFixed(2)} million characters.</p>`:''}${limited?'<p class="xs warn-t">Local recovery mirror is not current. Keep an external backup; browser database storage may be your only current copy.</p>':''}
     <div class="save-btns"><button class="btn" onclick="exportSave()">Download backup file</button><button class="btn ghost" onclick="importSave()">Restore from backup file</button></div>
-    <p class="xs muted">Your career saves in this browser automatically, so a backup file is optional. It is useful for moving to another device or keeping a copy. Restoring a backup of a career that is already here asks before replacing it.</p></div>
+    <p class="xs muted">Download a backup at least once per season. Browser storage can be cleared by the device or browser. On iPhone, consider adding the game to your Home Screen, but keep external backups regardless. A backup request does not confirm the file was saved. Restoring a backup of a career that is already here asks before replacing it.</p></div>
     <div class="save-sec"><div class="save-sec-h">Earlier saves on this device</div><div class="rows">${earlierHtml}</div>
     <p class="xs muted">Restoring an earlier save replaces your current save. The save you replace is kept, so you can switch back.</p></div>`;
 }
@@ -13097,15 +13199,48 @@ function renderClubPage() {
   const body = t === 'staff' ? renderStaff() : t === 'philosophy' ? renderTactics() : t === 'facilities' ? renderFacilities() : renderClub();
   return `${pageTitle('Club', teamName(U()))}${seg([['overview','Finances'],['facilities','Facilities'],['staff','Staff'],['philosophy','Philosophy']], t, '(v=>{ui.clubTab=v;render();})')}<div style="height:10px"></div>${body}`;
 }
+// Intl/Legacy UI patch helpers
+function defaultTournamentFormat291UI(){
+ const fx=game.season.fixtures||[];
+ const sets=[['T20',fx.filter(f=>f.comp==='WC')],['OD',fx.filter(f=>f.event==='ODIWC')],['CT',fx.filter(f=>f.event==='CT')],['FC',fx.filter(f=>f.stage==='wtcfinal')]].filter(([,l])=>l.length);
+ if(!sets.length)return 'T20';
+ const first=l=>Math.min(...l.map(f=>f.day||0)),last=l=>Math.max(...l.map(f=>f.day||0));
+ const live=sets.filter(([,l])=>l.some(f=>f.result)&&l.some(f=>!f.result));
+ if(live.length)return live[0][0];
+ const soon=sets.filter(([,l])=>l.every(f=>!f.result)&&first(l)>=game.day&&first(l)-game.day<=21).sort((a,b)=>first(a[1])-first(b[1]));
+ if(soon.length)return soon[0][0];
+ const done=sets.filter(([,l])=>l.every(f=>f.result)).sort((a,b)=>last(b[1])-last(a[1]));
+ if(done.length)return done[0][0];
+ return sets.sort((a,b)=>first(a[1])-first(b[1]))[0][0];
+}
+function tournamentViewTabs291UI(){
+ const v=ui.tournamentView==='fixtures'?'fixtures':'overview';
+ return `${seg([['overview','Overview'],['fixtures','Fixtures']],v,'(v=>{ui.tournamentView=v;render();})')}<div style="height:9px"></div>`;
+}
+function tournamentFixturesPanel291UI(list,title){
+ const rows=list.slice().sort((a,b)=>(a.day||0)-(b.day||0)||String(a.id||'').localeCompare(String(b.id||''))).map(f=>fixtureRow(f,false)).join('');
+ return panel(title||'Fixtures and results',`<div class="rows">${rows||'<div class="empty">No fixtures.</div>'}</div>`,{flush:true});
+}
+function intlFxFmt291UI(f){return f.fmt||COMPS[f.comp]?.fmt||(f.event==='ODIWC'||f.event==='CT'||f.comp==='CWC'?'OD':f.event==='T20WC'?'T20':'');}
+function groundVenueSelect291UI(venues,venue){
+ const by={};
+ for(const [id,label] of venues){const m=/^GND_([A-Z]+)_/.exec(id);const n=m&&NATIONS[m[1]]?m[1]:'OTHER';(by[n]=by[n]||[]).push([id,label]);}
+ const order=Object.keys(by).sort((a,b)=>a==='AUS'?-1:b==='AUS'?1:a==='OTHER'?1:b==='OTHER'?-1:(NATIONS[a]||a).localeCompare(NATIONS[b]||b));
+ return `<select class="full" onchange="ui.groundVenue=this.value;ui.groundComp=null;render()">${order.map(n=>`<optgroup label="${esc(n==='OTHER'?'Other grounds':NATIONS[n])}">${by[n].map(([v,l])=>`<option value="${v}" ${v===venue?'selected':''}>${esc(l)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+}
 function renderIntl() {
-  const t = ['aus','wc','world'].includes(ui.intlTab)?ui.intlTab:'aus';
-  const body = t === 'wc' ? renderTournaments() : t === 'world' ? renderWorld() : renderNational();
-  return `${pageTitle('International', 'Australia and world cricket')}${seg([['aus','Australia'],['wc','Tournaments'],['world','World']], t, '(v=>{ui.intlTab=v;render();})')}<div style="height:10px"></div>${body}`;
+  const t = ['aus','wc','world','grounds'].includes(ui.intlTab)?ui.intlTab:'aus';
+  const body = t === 'wc' ? renderTournaments() : t === 'world' ? renderWorld() : t === 'grounds' ? groundRecordsHtml() : renderNational();
+  return `${pageTitle('International', 'Australia and world cricket')}${seg([['aus','Australia'],['wc','Events'],['world','World'],['grounds','Grounds']], t, '(v=>{ui.intlTab=v;render();})')}<div style="height:10px"></div>${body}`;
 }
 function renderLegacy() {
-  const t = ui.legacyTab || 'career';
-  const body = t === 'honours' ? renderHistory() : t === 'seasons' ? renderGMSeasons() : t === 'records' ? renderLegacyRecords() : t === 'international' ? renderIntlLegacyRecords() : renderGMCareer();
-  return `${pageTitle('Legacy', `${esc(game.gm.name)} · GM career`)}${seg([['career','Career'],['seasons','Seasons'],['honours','Honours'],['records','Records'],['international','Nations']], t, '(v=>{ui.legacyTab=v;render();})')}<div style="height:10px"></div>${body}`;
+  let t = ui.legacyTab || 'career';
+  if (t === 'seasons') { t = 'career'; ui.careerSide = 'club'; }
+  if (t === 'international') { t = 'records'; ui.rrMode = 'nations'; }
+  if (!['career','honours','records'].includes(t)) t = 'career';
+  ui.legacyTab = t;
+  const body = t === 'honours' ? renderHistory() : t === 'records' ? renderLegacyRecords() : renderGMCareer();
+  return `${pageTitle('Legacy', `${esc(game.gm.name)} · GM career`)}${seg([['career','Career'],['honours','Honours'],['records','Records']], t, '(v=>{ui.legacyTab=v;render();})')}<div style="height:10px"></div>${body}`;
 }
 // Build 106: distinct, self-contained vector trophies; no image assets or save migration.
 function careerTrophyArt(kind) {
@@ -13258,17 +13393,19 @@ function careerOpponentRecord(rows,fmt,national) {
   return `${filter}<div class="career-opponent-header"><span>Opponent</span><span><b>W</b><b>${national?'D':'O'}</b><b>L</b></span></div><div class="career-opponent-list">${body||'<div class="empty">No opponent results retained for this format.</div>'}</div><div class="xs muted" style="margin-top:10px">${national?'Completed bilateral series across this save, including delegated selection. Older missing results cannot be reconstructed. Tap a country for individual series.':'Match results are counted by opponent. O includes draws, ties, no results and unclassified outcomes; tap a club to see the individual result. Older seasons without retained opponent fixtures cannot be reconstructed; future seasons are archived automatically. Tap a club for match history.'}</div>`;
 }
 function renderGMCareer() {
-  const g=game.gm,N=game.nation,side=ui.careerSide||'club',view=ui.careerView||'overview',isNation=side==='nation';
-  const sideTabs=sel([['club','Club'],['nation','Nation']],side,"ui.careerSide=this.value;ui.careerRecordFmt=null;render()");
-  const viewTabs=sel([['overview','Overview'],['records','Records'],['cabinet','Trophy cabinet']],view,"ui.careerView=this.value;render()");
+  const g=game.gm,N=game.nation,side=ui.careerSide==='nation'?'nation':'club',isNation=side==='nation';
+  const view=ui.careerView==='opponents'||ui.careerView==='records'?'opponents':'summary';
+  const sideTabs=seg([['club','Club'],['nation','Nation']],side,"(v=>{ui.careerSide=v;ui.careerRecordFmt=null;render();})");
+  const viewTabs=seg([['summary','Summary'],['opponents','Opponents']],view,"(v=>{ui.careerView=v;render();})");
   const fmt=ui.careerRecordFmt||'ALL';
+  const gap='<div style="height:9px"></div>';
+  const cabinet=`${gap}<div class="lbl career-cabinet-h291UI">Trophy cabinet</div>${careerTrophyCabinet(isNation)}`;
   let content='';
-  if (view==='cabinet') content=careerTrophyCabinet(isNation);
-  else if(isNation) {
+  if(isNation) {
     const {rows:series,unresolved}=careerNationSeries();
     const record={w:series.filter(x=>x.wins>x.losses).length,d:series.filter(x=>x.wins===x.losses).length,l:series.filter(x=>x.wins<x.losses).length};
     const trophyCount=[['ODIWC',/odi world cup|50.over world cup/i],['T20WC',/t20 world cup/i],['CHAMP',/champions trophy/i],['WTC',/world test championship|test championship/i]].reduce((n,[k,re])=>n+new Set(nationalTitleYears(k,re)).size,0);
-    content=view==='overview'?`${careerBoard('Australia · National career',record,series.length,trophyCount,N.conf||0,`${series.length} completed bilateral series recorded across this save, including delegated selection.`)}${panel('National career',`<div class="rows"><div class="kv"><span>National selector</span><b>${N.gm?'Yes':'No'}</b></div><div class="kv"><span>Series recorded</span><b>${series.length}</b></div><div class="kv"><span>International titles</span><b>${trophyCount}</b></div></div>`,{flush:true})}`
+    content=view==='summary'?`${careerBoard('Australia · National career',record,series.length,trophyCount,N.conf||0,`${series.length} completed bilateral series recorded across this save, including delegated selection.`)}${panel('National career',`<div class="rows"><div class="kv"><span>National selector</span><b>${N.gm?'Yes':'No'}</b></div><div class="kv"><span>Series recorded</span><b>${series.length}</b></div><div class="kv"><span>International titles</span><b>${trophyCount}</b></div></div>`,{flush:true})}${cabinet}`
       :panel('Series records by nation',careerOpponentRecord(series,fmt,true))+unresolvedAustraliaSeriesPanel(unresolved);
   } else {
     const matches=careerClubMatches();const available=careerWdl(matches);
@@ -13277,10 +13414,10 @@ function renderGMCareer() {
     const missing=Math.max(0,totalRecord.w+totalRecord.d+totalRecord.l-(available.w+available.d+available.l));
     const note=missing?`Opponent tables cover ${countNum(available.w+available.d+available.l)} of ${countNum(totalRecord.w+totalRecord.d+totalRecord.l)} matches. The rest were played before match details were kept.`:'';
     const jobs=(g.jobs||[]).map(j=>`<div class="kv"><span>${tdot(j.teamId)} ${esc(teamName(j.teamId))}</span><span class="dim">from ${j.from}</span></div>`).join('');
-    content=view==='overview'?`${careerBoard(`${teamName(U())} · Club career`,totalRecord,g.seasons,g.titles.length,game.board.confidence,note)}${panel('Clubs managed',`<div class="rows">${jobs||'<div class="empty">No club appointments recorded.</div>'}<div class="kv"><span>Seasons managed</span><b>${g.seasons}</b></div></div>`,{flush:true})}`
+    content=view==='summary'?`${careerBoard(`${teamName(U())} · Club career`,totalRecord,g.seasons,g.titles.length,game.board.confidence,note)}${panel('Clubs managed',`<div class="rows">${jobs||'<div class="empty">No club appointments recorded.</div>'}<div class="kv"><span>Seasons managed</span><b>${g.seasons}</b></div></div>`,{flush:true})}${gap}${renderGMSeasons()}${cabinet}`
       :panel('Match records by club',careerOpponentRecord(matches,fmt,false));
   }
-  return `<div class="career-filter-row">${sideTabs}${viewTabs}</div>${content}`;
+  return `<div class="career-seg-row291UI">${sideTabs}${viewTabs}</div>${content}`;
 }
 
 function renderGMSeasons() {
@@ -13434,11 +13571,21 @@ function intlResultFixtures(onlyAus) {
   return game.season.fixtures.filter(f=>f.result && isInternationalResultFixture(f) && (!onlyAus||f.home==='AUS'||f.away==='AUS'));
 }
 function intlResultsPanel(onlyAus) {
+  const pre=onlyAus?'aus':'world';
   const all=intlResultFixtures(onlyAus),years=[...new Set(all.map(f=>String(f.year||game.year)))].sort((a,b)=>b-a);
-  const yr=ui[onlyAus?'ausResultYear':'worldResultYear']||'ALL';
-  const filtered=all.filter(f=>yr==='ALL'||String(f.year||game.year)===yr).slice().sort((a,b)=>(b.day||0)-(a.day||0)||String(b.id||'').localeCompare(String(a.id||'')));
-  const helper=`<div class="intl-helper xs" style="margin-top:10px">Includes retained <strong>bilateral series</strong>, <strong>World Cups</strong>, the <strong>Champions Trophy</strong> and standalone international results for the selected year.</div>`;
-  return `${intlYearSelect(onlyAus?'ausResultYear':'worldResultYear',years)}<div style="height:9px"></div>${panel(onlyAus?'Australia results':'International results',`<div class="rows">${filtered.map(f=>fixtureRow(f,false)).join('')||'<div class="empty">No recorded results for this year. Previous-season results may not be retained as fixtures.</div>'}</div>${helper}`,{flush:true})}`;
+  const yr=ui[pre+'ResultYear']||'ALL',fm=ui[pre+'ResultFmt']||'ALL',tm=onlyAus?'ALL':(ui.worldResultTeam||'ALL');
+  const lim=Math.max(25,Number(ui[pre+'ResultLimit'])||25);
+  const teams=onlyAus?[]:[...new Set(all.flatMap(f=>[f.home,f.away]).filter(Boolean))].sort((a,b)=>String(internationalTeamName(a)).localeCompare(String(internationalTeamName(b))));
+  const filtered=all.filter(f=>(yr==='ALL'||String(f.year||game.year)===yr)&&(fm==='ALL'||intlFxFmt291UI(f)===fm)&&(tm==='ALL'||(tm==='NOAUS'?f.home!=='AUS'&&f.away!=='AUS':f.home===tm||f.away===tm)))
+    .slice().sort((a,b)=>(b.day||0)-(a.day||0)||String(b.id||'').localeCompare(String(a.id||'')));
+  const shown=filtered.slice(0,lim);
+  const reset=`ui.${pre}ResultLimit=null;`;
+  const yearSel=sel([['ALL','All years'],...years.map(y=>[y,y])],yr,`ui.${pre}ResultYear=this.value;${reset}render()`);
+  const fmtSel=sel([['ALL','Format'],['FC','Tests'],['OD','ODIs'],['T20','T20Is']],fm,`ui.${pre}ResultFmt=this.value;${reset}render()`);
+  const teamSel=onlyAus?'':sel([['ALL','All teams'],['NOAUS','Not Australia'],...teams.map(t=>[t,esc(internationalTeamName(t))])],tm,`ui.worldResultTeam=this.value;${reset}render()`);
+  const more=filtered.length>shown.length?`<div class="pb"><button class="btn sm block" onclick="ui.${pre}ResultLimit=${lim+25};render()">Show ${Math.min(25,filtered.length-shown.length)} more of ${filtered.length-shown.length}</button></div>`:'';
+  const helper=`<div class="intl-helper xs" style="margin-top:10px">Includes retained bilateral series, World Cups, the Champions Trophy and standalone international results.</div>`;
+  return `<div class="intl-filter-row291UI${onlyAus?' two':''}">${yearSel}${fmtSel}${teamSel}</div><div style="height:9px"></div>${panel(`${onlyAus?'Australia results':'International results'} · ${filtered.length}`,`<div class="rows">${shown.map(f=>fixtureRow(f,false)).join('')||'<div class="empty">No recorded results match these filters. Previous-season results may not be retained as fixtures.</div>'}</div>${more}${helper}`,{flush:true})}`;
 }
 function australiaSeriesRecords() {
  const {rows:all,unresolved}=careerNationSeries();
@@ -13447,8 +13594,15 @@ function australiaSeriesRecords() {
    if(s.wins===s.losses)r.drawn++;else if(s.wins>s.losses)r.won++;else r.lost++;
  }
  const rows=Object.keys(table).sort((a,b)=>(NATIONS[a]||a).localeCompare(NATIONS[b]||b));
+ const fmtName={TEST:'Tests',ODI:'ODIs',T20I:'T20Is',FC:'Tests',OD:'ODIs',T20:'T20Is'};
  const reviews=(game.internationalSeriesReviews||[]).filter(r=>r.home==='AUS'||r.away==='AUS');
- const summary=reviews.length?panel('Series reviews',`<div class="rows">${reviews.map(r=>`<div class="kv"><span>${r.year} · ${esc(r.fmt)} · ${esc(internationalTeamName(r.home==='AUS'?r.away:r.home))}</span><button class="btn sm" onclick="openInternationalSeriesReview('${r.id}')">Review · ${r.hw}–${r.aw}</button></div>`).join('')}</div>`,{flush:true}):'';
+ // Scores are shown Australia first, matching the series cards and Legacy > Honours.
+ const summary=reviews.length?panel('Series reviews',`<div class="rows">${reviews.map(r=>{
+   const opp=r.home==='AUS'?r.away:r.home,aw=r.home==='AUS'?r.hw:r.aw,ow=r.home==='AUS'?r.aw:r.hw;
+   const res=!r.winner?`Drawn ${aw}–${ow}`:r.winner==='AUS'?`Won ${aw}–${ow}`:`Lost ${aw}–${ow}`;
+   const cls=!r.winner?'':r.winner==='AUS'?'win':'loss';
+   return `<div class="row tap" onclick="openInternationalSeriesReview('${r.id}')"><div class="stack"><div class="main-t">${seasonSpan(r.year)} · ${esc(fmtName[r.fmt]||r.fmt)} v ${esc(internationalTeamName(opp))}</div><div class="sub-t">${r.home==='AUS'?'Home series':'Away series'} · Tap for review</div></div><div class="end ${cls} b">${res}</div></div>`;
+ }).join('')}</div>`,{flush:true}):'';
  return `${currentAustraliaSeriesProgress()}${summary}${panel('Completed series by opponent',`<div class="rows">${rows.map(n=>`<div class="kv"><span>${nationTag(n)} ${esc(NATIONS[n]||n)}</span><span class="s">${table[n].won} W · ${table[n].drawn} D · ${table[n].lost} L</span></div>`).join('')||'<div class="empty">No completed Australia series found in the retained series history.</div>'}</div><div class="pb xs muted">Counts completed bilateral series, not individual matches. Only series retained in this save are included.</div>`,{flush:true})}${unresolvedAustraliaSeriesPanel(unresolved)}`;
 }
 function renderNational(){
@@ -14663,8 +14817,8 @@ function setMatchDayHistoryComp(comp){
 function openMatchDayGroundRecords(venue,comp){
  ui.groundVenue=canonicalGroundRecordVenue(venue);
  ui.groundComp=comp;
- ui.leagueTab='grounds';
- go('league');
+ ui.intlTab='grounds';
+ go('intl');
 }
 // Build 214: display verified ground record holders, not just numbers.
 // This reads the already-persisted top-five record arrays; older saves need no migration.
@@ -15819,25 +15973,28 @@ function bracketBox(round, home, away, res, fxId) {
   return `<div class="bk ${fxId && game.scorecards[fxId] ? 'tap' : ''}" ${fxId && game.scorecards[fxId] ? `onclick="showScorecard('${fxId}',0)"` : ''}><div class="bk-r">${esc(round)}</div>${side(home)}${side(away)}${res ? `<div class="bk-x">${esc(displayInternationalSummary(res.text || ''))}</div>` : ''}</div>`;
 }
 function renderTournaments(){
- const mode=ui.tournamentFormat||'T20';
- const tabs=seg([['OD','ODI World Cup'],['CT','Champions Trophy'],['T20','T20 World Cup'],['FC','Test Championship']],mode,'(v=>{ui.tournamentFormat=v;render();})');
+ if(!['OD','CT','T20','FC'].includes(ui.tournamentFormat))ui.tournamentFormat=defaultTournamentFormat291UI();
+ const mode=ui.tournamentFormat;
+ const tabs=seg([['OD','ODI WC'],['CT','Champions'],['T20','T20 WC'],['FC','Test Ch.']],mode,'(v=>{ui.tournamentFormat=v;render();})');
  if(mode==='T20')return `${tabs}<div style="height:10px"></div>${renderWorldCup()}`;
  if(mode==='CT')return `${tabs}<div style="height:10px"></div>${renderChampionsTrophy()}`;
- if(mode==='FC'){const w=ensureWtc(),rows=wtcRows(),fin=game.season.fixtures.find(f=>f.stage==='wtcfinal');return `${tabs}<div style="height:10px"></div>${panel('World Test Championship',`<div class="pb xs muted">${w.start}–${w.start+1} cycle · percentage of points earned</div><div class="rows">${rows.map((r,i)=>`<div class="kv"><span>${i+1}. ${esc(NATIONS[r.nat])} · ${r.p} Tests</span><b>${r.pct.toFixed(1)}%</b></div>`).join('')}</div>`,{flush:true})}${fin?wtcFinalCard(fin):''}<div style="height:8px"></div>${pastWinnersPanel((game.wtcHistory||[]).map(x=>({season:`${x.start}–${String(x.end).slice(2)} cycle`,winner:x.winner,runnerUp:x.winner?(x.winner===x.home?x.away:x.home):null,joint:x.winner?null:wtcWinners(x),jointNote:'final drawn'})),'No Test Championship final played yet in this career.')}`;}
+ if(mode==='FC'){const w=ensureWtc(),rows=wtcRows();return `${tabs}<div style="height:10px"></div>${panel('World Test Championship',`<div class="pb xs muted">${w.start}–${w.start+1} cycle · percentage of points earned</div><div class="rows">${rows.map((r,i)=>`<div class="kv"><span>${i+1}. ${esc(NATIONS[r.nat])} · ${r.p} Tests</span><b>${r.pct.toFixed(1)}%</b></div>`).join('')}</div>`,{flush:true})}<div style="height:9px"></div>${wtcFinalCard()}<div style="height:8px"></div>${pastWinnersPanel((game.wtcHistory||[]).map(x=>({season:`${x.start}–${String(x.end).slice(2)} cycle`,winner:x.winner,runnerUp:x.winner?(x.winner===x.home?x.away:x.home):null,joint:x.winner?null:wtcWinners(x),jointNote:'final drawn'})),'No Test Championship final played yet in this career.')}`;}
  const matches=game.season.fixtures.filter(f=>f.event==='ODIWC');
- const history=(game.globalTournamentHistory||[]).filter(h=>h.event==='ODIWC');
  const group=matches.filter(f=>f.stage==='globalgroup');
  const superFx=matches.filter(f=>f.stage==='globalsuper');
  const qualified=group.length&&group.every(f=>f.result)&&superFx.some(f=>f.home)?[...new Set(superFx.flatMap(f=>[f.home,f.away]).filter(Boolean))]:[];
  const superTable=qualified.length?internationalTable(group.filter(f=>qualified.includes(f.home)&&qualified.includes(f.away)).concat(superFx),qualified):[];
  const ko=matches.filter(f=>f.stage==='globalsemi'||f.stage==='globalfinal');
- const current=group.length?`<div class="note">ODI World Cup ${game.season.label} · Host ${tournamentHostLabel('ODIWC',game.year)} · 14 nations · Two groups, Super Six and knockouts</div>
+ const nextYear=game.year+((3-game.year%4+4)%4||4);
+ const head=`${currentWorldCupPreviewButton('ODIWC')}${worldCupReviewButton('ODIWC')}`;
+ if(!group.length)return `${tabs}<div style="height:10px"></div>${head}<div class="note">No ODI World Cup this season. Next edition: ${seasonSpan(nextYear)}.</div>${globalPastWinners('ODIWC')}`;
+ const note=`<div class="note">ODI World Cup ${game.season.label} · Host ${tournamentHostLabel('ODIWC',game.year)} · 14 nations · Two groups, Super Six and knockouts</div>`;
+ if(ui.tournamentView==='fixtures')return `${tabs}<div style="height:10px"></div>${head}${note}${tournamentViewTabs291UI()}${tournamentFixturesPanel291UI(matches)}`;
+ return `${tabs}<div style="height:10px"></div>${head}${note}${tournamentViewTabs291UI()}
    <div class="grid g2">${['A','B'].map(g=>panel('Group '+g,wcGroupTable(globalTournamentTable('ODIWC',g),{cutoff:wcQualificationCutoff('ODIWC','group',g),destination:'to Super Six',final:group.filter(f=>f.group===g).every(f=>!!f.result)}),{flush:true})).join('')}</div>
    ${superTable.length?panel('Super Six · carried results included',wcGroupTable(superTable,{cutoff:wcQualificationCutoff('ODIWC','super'),destination:'to semi-finals',final:superFx.every(f=>!!f.result)}),{flush:true}):''}
    ${panel('Knockouts',`<div class="mc-list">${ko.map(matchCard).join('')}</div>`,{flush:true})}
-   ${panel('Australia’s path',`<div class="rows">${matches.filter(f=>f.home==='AUS'||f.away==='AUS').map(f=>fixtureRow(f,false)).join('')||'<div class="empty">No fixtures</div>'}</div>`,{flush:true})}
-   ${panel('Tournament fixtures and results',`<div class="rows">${matches.map(f=>fixtureRow(f,false)).join('')}</div>`,{flush:true})}`:'';
- return `${tabs}<div style="height:10px"></div>${currentWorldCupPreviewButton('ODIWC')}${worldCupReviewButton('ODIWC')}${current}${!group.length?'<div class="note">No ODI World Cup scheduled this season.</div>':''}
+   ${panel('Australia’s path',`<div class="rows">${matches.filter(f=>f.home==='AUS'||f.away==='AUS').map(f=>fixtureRow(f,false)).join('')||'<div class="empty">Australia has no scheduled matches in this tournament.</div>'}</div>`,{flush:true})}
    ${globalPastWinners('ODIWC')}`;
 }
 // B155: one Past winners layout for every international tournament.
@@ -15866,32 +16023,34 @@ function renderIntlLegacyRecords(){const n=ui.intlRecNat||'AUS',f=ui.intlRecFmt|
 // B120: Full Champions Trophy hub, works with an already active or completed CT save.
 function renderChampionsTrophy(){
  const event='CT',matches=game.season.fixtures.filter(f=>f.event===event);
- const history=(game.globalTournamentHistory||[]).filter(h=>h.event===event);
  const groups=matches.filter(f=>f.stage==='globalgroup');
  const ko=matches.filter(f=>f.stage==='globalsemi'||f.stage==='globalfinal');
- const current=groups.length?`<div class="note">Champions Trophy ${game.season.label} · Host ${tournamentHostLabel('CT',game.year)} · 8 nations · Two groups of four · Top two reach semi-finals</div>
+ const nextYear=game.year+((1-game.year%4+4)%4||4);
+ const head=`${currentWorldCupPreviewButton('CT')}${worldCupReviewButton('CT')}`;
+ if(!groups.length)return `${head}<div class="note">No Champions Trophy this season. Next edition: ${seasonSpan(nextYear)}.</div>${globalPastWinners('CT')}`;
+ const note=`<div class="note">Champions Trophy ${game.season.label} · Host ${tournamentHostLabel('CT',game.year)} · 8 nations · Two groups of four · Top two reach semi-finals</div>`;
+ if(ui.tournamentView==='fixtures')return `${head}${note}${tournamentViewTabs291UI()}${tournamentFixturesPanel291UI(matches)}`;
+ return `${head}${note}${tournamentViewTabs291UI()}
  <div class="grid g2">${['A','B'].map(g=>panel('Group '+g,wcGroupTable(globalTournamentTable(event,g),{cutoff:2,destination:'to semi-finals',final:groups.filter(f=>f.group===g).every(f=>!!f.result)}),{flush:true})).join('')}</div>
  ${panel('Knockouts',`<div class="mc-list">${ko.map(matchCard).join('')}</div>`,{flush:true})}
  ${panel('Australia’s path',`<div class="rows">${matches.filter(f=>f.home==='AUS'||f.away==='AUS').map(f=>fixtureRow(f,false)).join('')||'<div class="empty">Australia has no scheduled matches in this tournament.</div>'}</div>`,{flush:true})}
- ${panel('Fixtures and results',`<div class="rows">${matches.map(f=>fixtureRow(f,false)).join('')}</div>`,{flush:true})}`:'';
- const historyPanel=globalPastWinners('CT');
- const nextYear=game.year+( (1-game.year%4+4)%4||4 );
- return `${currentWorldCupPreviewButton('CT')}${worldCupReviewButton('CT')}${current||`<div class="note">No Champions Trophy scheduled this season. Next cycle: ${nextYear}.</div>`}${historyPanel}`;
+ ${globalPastWinners('CT')}`;
 }
 function renderWorldCup() {
   const w=game.season.windows.find(x=>x.wc&&x.groups),arch=game.wcArchive||[];
   if(!w){const next=game.year%2===1?game.year+2:game.year+1;
-    return `${worldCupReviewButton('T20WC')}${arch.length?renderWCArchive(arch[0]):`<div class="note">Next T20 World Cup: ${next}.</div>`}${pastWinners()}`;}
+    return `${worldCupReviewButton('T20WC')}<div class="note">No T20 World Cup this season. Next edition: ${seasonSpan(next)}.</div>${arch.length?renderWCArchive(arch[0]):''}${pastWinners()}`;}
   const fx=game.season.fixtures.filter(f=>f.comp==='WC');
   const allGroups=Object.keys(w.groups),knock=fx.filter(f=>f.stage.startsWith('wcsemi')||f.stage==='wcfinal');
   const aus=fx.filter(f=>f.home==='AUS'||f.away==='AUS');const L=wcLeaders(w,5);
   const phase=w.champion?'Champions: '+wcName(w.champion):knock.some(f=>f.home)?'Knockouts':w.groups.E?'Super Eight':'Group stage';
-  return `${currentWorldCupPreviewButton('T20WC')}${worldCupReviewButton('T20WC')}<div class="note">T20 World Cup ${game.season.label} · Host ${tournamentHostLabel('T20WC',game.year)} · <b>${esc(phase)}</b> · 20 teams</div>
+  const head=`${currentWorldCupPreviewButton('T20WC')}${worldCupReviewButton('T20WC')}<div class="note">T20 World Cup ${game.season.label} · Host ${tournamentHostLabel('T20WC',game.year)} · <b>${esc(phase)}</b> · 20 teams</div>${tournamentViewTabs291UI()}`;
+  if(ui.tournamentView==='fixtures')return `${head}${tournamentFixturesPanel291UI(fx)}`;
+  return `${head}
     <div class="grid g2">${allGroups.map(g=>panel('Group '+g,wcGroupTable(wcTable(w,g),{cutoff:wcQualificationCutoff('T20WC',g==='E'||g==='F'?'super':'group',g),destination:g==='E'||g==='F'?'to semi-finals':(game.season.fixtures.some(f=>f.stage==='wcsuper')?'to Super Eight':'to semi-finals'),final:fx.filter(f=>f.group===g && (g==='E'||g==='F'?f.stage==='wcsuper':f.stage==='wcgroup')).every(f=>!!f.result)}),{flush:true})).join('')}</div>
     ${panel('Knockouts',`<div class="mc-list">${knock.map(matchCard).join('')}</div>`,{flush:true})}
     <div class="grid g2">${panel("Australia's path",`<div class="rows">${aus.map(f=>fixtureRow(f,false)).join('')||'<div class="empty">No fixtures.</div>'}</div>`,{flush:true})}
     ${panel('Tournament leaders',wcLeaderRows(L.bat.map(x=>({id:x.id,v:x.r+' runs',sub:x.inn+' inns'})),L.bowl.map(x=>({id:x.id,v:x.w+' wkts',sub:oversStr(x.balls)+' ov'}))),{flush:true})}</div>
-    ${panel('Results',`<div class="rows">${fx.filter(f=>f.result).slice().reverse().map(f=>fixtureRow(f,false)).join('')||'<div class="empty">No results yet.</div>'}</div>`,{flush:true})}
     ${pastWinners()}`;
 }
 function wcLeaderRows(bat, bowl) {
@@ -15939,44 +16098,40 @@ function globalTournamentPanel() {
 function worldCricketRoundup() {
   const fx = (game.season?.fixtures || []).filter(f =>
     isInternationalResultFixture(f) && (['TEST','ODI','T20I','WC','CWC'].includes(f.comp) || ['T20WC','ODIWC','CT'].includes(String(f.event||''))));
-  const completed = fx.filter(f => !!f.result).sort((a,b) => b.day-a.day || String(b.id).localeCompare(String(a.id)));
   const up = fx.filter(f => !f.result && f.stage!=='wtcfinal' && f.home && f.away && f.day >= game.day)
     .sort((a,b) => a.day-b.day || String(a.id).localeCompare(String(b.id)));
-  const results = completed.slice(0,6).map(f => {
-    const winner = f.result.winner ? internationalTeamName(f.result.winner) : f.result.tie ? 'Tied' : f.result.noResult ? 'No result' : 'Drawn';
-    const star = f.result.potm && P(f.result.potm);
-    return `<div class="row" style="align-items:flex-start"><div class="stack"><span class="main-t">${esc(internationalTeamName(f.home))} v ${esc(internationalTeamName(f.away))}</span><span class="sub-t">${esc(f.comp==='TEST'?'Test':f.comp)} · ${esc(dateStr(f.day))} · ${esc(displayInternationalSummary(f.result.summary||f.result.text||''))}</span>${star?`<span class="sub-t">Player of the match: ${esc(pname(star))}</span>`:''}</div><span class="xs" style="text-align:right;max-width:90px">${esc(winner)}</span></div>`;
-  }).join('');
   const recentSeries = (game.worldSeriesHistory || []).filter(s => s.year===game.year).slice(0,4).map(s => {
     const result = s.winner ? `${internationalTeamName(s.winner)} won` : 'Series drawn';
     const star = s.honours?.playerName;
     return `<div class="row"><div class="stack"><span class="main-t">${esc(internationalTeamName(s.home))} v ${esc(internationalTeamName(s.away))}</span><span class="sub-t">${esc(s.comp)} · ${s.winsHome}–${s.winsAway}${s.draws?' · '+s.draws+' other results':''}${star?' · Leading player: '+esc(star):''}</span></div><span class="xs muted">${esc(result)}</span></div>`;
   }).join('');
   const upcoming = up.slice(0,5).map(f => `<div class="row"><div class="stack"><span class="main-t">${esc(internationalTeamName(f.home))} v ${esc(internationalTeamName(f.away))}</span><span class="sub-t">${esc(f.comp==='TEST'?'Test':f.comp)} · ${esc(dateStr(f.day))}</span></div></div>`).join('');
-  return `${panel('World Cricket Roundup', `<div class="rows">${results || '<div class="empty">World match results will appear as the season progresses.</div>'}</div>`, {flush:true})}
-    <div style="height:9px"></div>${panel('International series completed', `<div class="rows">${recentSeries || '<div class="empty">No completed bilateral series recorded this season yet.</div>'}</div>`, {flush:true})}
-    <div style="height:9px"></div>${panel('Coming up around the world', `<div class="rows">${upcoming || '<div class="empty">No further bilateral fixtures currently scheduled.</div>'}</div>`, {flush:true})}${wtcFinalCard()}`;
+  // The latest-results list duplicated the filtered results panel below it, and the WTC final card
+  // duplicated Events > Test Ch. Both are dropped here; series and upcoming fixtures stay.
+  return `${panel('Coming up around the world', `<div class="rows">${upcoming || '<div class="empty">No further international fixtures currently scheduled.</div>'}</div>`, {flush:true})}
+    <div style="height:9px"></div>${panel('Series completed this season', `<div class="rows">${recentSeries || '<div class="empty">No completed bilateral series recorded this season yet.</div>'}</div>`, {flush:true})}`;
 }
 function renderWorld(){
   const mode=ui.worldView||'rankings';
   const tabs=seg([['rankings','Rankings'],['results','Results'],['qualification','Qualification']],mode,'(v=>{ui.worldView=v;render();})');
-  if(mode==='results')return `${tabs}<div style="height:10px"></div>${worldCricketRoundup()}<div style="height:9px"></div>${intlResultsPanel(false)}`;
+  if(mode==='results')return `${tabs}<div style="height:10px"></div>${intlResultsPanel(false)}<div style="height:9px"></div>${worldCricketRoundup()}`;
   if(mode==='qualification'){
    const events=[['CWCQ','ODI qualification'],['T20Q','T20I qualification']];
    const panels=events.map(([key,label])=>{const rows=associateQualificationTable(key);const results=game.season.fixtures.filter(f=>f.stage==='associatequal'&&f.event===key&&f.result);return panel(label,`<div class="rows">${rows.map((r,i)=>`<div class="row"><span class="n">${i+1}</span><div class="grow s">${esc(teamName(r.t))}</div><span class="xs dim">${r.P} P</span><b>${r.Pts} pts</b></div>`).join('')||'<div class="empty">No qualifying standings available.</div>'}</div>${results.length?`<details class="away-more"><summary>View qualification results</summary>${delegatedResultRows(results)}</details>`:''}`,{flush:true});}).join('<div style="height:8px"></div>');
    return `${tabs}<div style="height:10px"></div>${panels}`;
   }
   const fmt=ui.worldRankFmt||'FC',kind=ui.worldRankKind||'teams',cat=ui.worldRankCat||'bat';
-  const selector = `${seg([['teams','Teams'],['players','Players']],kind,'(v=>{ui.worldRankKind=v;render();})')}<div style="height:7px"></div>${seg([['FC','Test'],['OD','ODI'],['T20','T20I']],fmt,'(v=>{ui.worldRankFmt=v;render();})')}`;
+  // Format and discipline share one row, so Players rankings no longer stack three controls.
+  const catSel=kind==='players'?sel([['bat','Batting'],['bowl','Bowling'],['all','All-rounder']],cat,'ui.worldRankCat=this.value;render()','rank-cat291UI'):'';
+  const selector = `${seg([['teams','Teams'],['players','Players']],kind,'(v=>{ui.worldRankKind=v;render();})')}<div style="height:7px"></div><div class="tool-row">${seg([['FC','Test'],['OD','ODI'],['T20','T20I']],fmt,'(v=>{ui.worldRankFmt=v;render();})')}${catSel}</div>`;
   let body;
   if(kind==='teams'){
     const R=teamWorldRanks(fmt),rk=Object.keys(R).filter(n=>fmt!=='FC'||!ASSOCIATE_NATIONS.includes(n)).sort((a,b)=>R[b]-R[a]||a.localeCompare(b));
     body=panel(`${WORLD_RANK_LABELS[fmt]} team rankings`,`<div class="rows">${rk.map((n,i)=>`<div class="row tap ${n==='AUS'?'me':''}" onclick="showTeam('${n==='AUS'?'AUS':'X_'+n}')"><span class="n">${i+1}</span><div class="grow s">${nationTag(n)} ${esc(NATIONS[n]||n)}</div><b>${Math.round(R[n])}</b></div>`).join('')}</div><div class="pb xs muted">Independent Elo rating for each international format. Select a nation for its profile.</div>`,{flush:true});
   }else{
-    const types=seg([['bat','Batting'],['bowl','Bowling'],['all','All-rounder']],cat,'(v=>{ui.worldRankCat=v;render();})');
     const ranks=rankedWorldPlayers(fmt,cat).slice(0,25);
     const prev=game.nation.rankPrevious?.[fmt+':'+cat]||{};
-    body=`${types}<div style="height:8px"></div>`+panel(`${WORLD_RANK_LABELS[fmt]} ${cat==='bat'?'batting':cat==='bowl'?'bowling':'all-rounder'} rankings`,`<div class="rows">${ranks.map((r,i)=>{
+    body=panel(`${WORLD_RANK_LABELS[fmt]} ${cat==='bat'?'batting':cat==='bowl'?'bowling':'all-rounder'} rankings`,`<div class="rows">${ranks.map((r,i)=>{
       const old=prev[r.id],delta=old?old-(i+1):null,peak=game.nation.rankPeaks?.[r.id]?.[fmt+':'+cat];
       return `<div class="row tap ${r.p.nat==='AUS'?'me':''}" onclick="showPlayer('${r.id}')"><span class="n">${i+1}</span><div class="stack"><span class="main-t">${esc(pname(r.p))}</span><span class="sub-t">${nationTag(r.p.nat)} ${esc(NATIONS[r.p.nat]||r.p.nat)}${peak?' · Peak #'+peak.rank:''}</span></div><div class="end"><span class="xs ${delta>0?'win':delta<0?'loss':'dim'}">${delta===null?'NEW':delta>0?'▲'+delta:delta<0?'▼'+(-delta):'•'}</span><b>${r.score}</b></div></div>`;
     }).join('')||'<div class="empty">No qualified international players yet.</div>'}</div><div class="pb xs muted">Performance-based points (not player ability). Movement compares with the previous completed international match in this format. Rankings use a game-specific model, not official ICC ratings.</div>`,{flush:true});
@@ -16224,8 +16379,9 @@ function legacyRecordNote(row, set) {
 }
 // Legacy > Records: real all-time tables with this save's players ranked among them, or this save's own book.
 function renderLegacyRecords() {
-  const mode = ['all','save','miles'].includes(ui.rrMode)?ui.rrMode:'all';
-  const top = seg([['all','All-time'],['save','This save'],['miles','Milestones']], mode, '(v=>{ui.rrMode=v;render();})');
+  const mode = ['all','nations','save','miles'].includes(ui.rrMode)?ui.rrMode:'all';
+  const top = seg([['all','All-time'],['nations','Nations'],['save','This save'],['miles','Milestones']], mode, '(v=>{ui.rrMode=v;render();})');
+  if (mode === 'nations') return `${top}<div style="height:8px"></div>${renderIntlLegacyRecords()}`;
   if (mode === 'save') return `${top}<div style="height:8px"></div>${renderRecords()}`;
   if (mode === 'miles') return `${top}<div style="height:8px"></div>${renderMilestones()}`;
   const set = ui.rrSet || 'TEST', aus = set !== 'SHIELD' && ui.rrScope === 'aus';
@@ -16236,9 +16392,11 @@ function renderLegacyRecords() {
   const rows = m.rows.map((x, i) => `<tr class="${x.real ? '' : 'me tap'}" ${x.id ? `onclick="showPlayer('${x.id}')"` : ''}><td class="n2">${i + 1}</td><td class="l"><b>${legacyRecordFlag(x, set)}${esc(x.n)}</b> <span class="dim xs">${esc(x.t || '')}</span>${x.real ? '' : ' ' + chip('good', 'This save')}${x.real && m.beaten && x === m.top ? ' ' + chip('', 'Previous record') : ''}<div class="xs dim">${esc(legacyRecordNote(x, set))}</div></td><td class="b big">${x.d}</td></tr>`).join('');
   const best = m.best && !m.rows.includes(m.rows.find(r => !r.real)) ? `<div class="note" style="margin-top:8px">Best in this save: <b>${esc(m.best.n)}</b> ${m.best.d}${m.best.note ? ' · ' + esc(m.best.note) : ''}, which would rank ${ordinal(m.best.rank)}.</div>` : !m.best ? '<div class="note" style="margin-top:8px">No one in this save has an entry here yet.</div>' : '';
   const broken = (game.legacyLog || []).slice(0, 8);
+  // Scope and category share one row, so the page shows two control rows instead of three.
+  const scopeSel = set === 'SHIELD' ? '' : sel([['world','World'],['aus','Australia']], aus ? 'aus' : 'world', 'ui.rrScope=this.value;render()', 'rr-scope291UI');
   return `${top}<div style="height:8px"></div>
-    <div class="tool-row">${seg(Object.keys(REAL_RECORDS).map(k => [k, RR_LABEL[k]]), set, '(v=>{ui.rrSet=v;render();})')}${set === 'SHIELD' ? '' : seg([['world','World'],['aus','Australia']], aus ? 'aus' : 'world', '(v=>{ui.rrScope=v;render();})')}</div>
-    <div style="height:8px"></div>${sel(cats.map(c => [c, RR_CATS[c]]), cat, 'ui.rrCat=this.value;render()', 'full')}<div style="height:8px"></div>
+    ${seg(Object.keys(REAL_RECORDS).map(k => [k, RR_LABEL[k]]), set, '(v=>{ui.rrSet=v;render();})')}
+    <div style="height:8px"></div><div class="rr-row291UI${scopeSel ? '' : ' one'}">${scopeSel}${sel(cats.map(c => [c, RR_CATS[c]]), cat, 'ui.rrCat=this.value;render()', 'full')}</div><div style="height:8px"></div>
     ${panel(`${aus ? 'Australia · ' : ''}${RR_LABEL[set]} · ${RR_CATS[cat]}`, `<table class="tbl rec"><tbody>${rows}</tbody></table>`, { flush: true, end: `<span class="xs dim">${/^rechecked/.test(m.tab.asOf) ? m.tab.asOf : 'as of ' + m.tab.asOf}</span>` })}
     ${best}${m.tab.note ? `<div class="xs dim" style="margin-top:6px">${esc(m.tab.note)}</div>` : ''}
     <div class="xs dim" style="margin-top:6px">Real figures: ${RR_SRC}.</div>
@@ -16249,9 +16407,14 @@ function renderMilestones() {
   const miles = (game.milestones || []).map(e => Object.assign({ kind: 'mile' }, e));
   const filter = ui.msFilter || 'all';
   const all = (filter === 'record' ? recs : filter === 'mile' ? miles : recs.concat(miles)).sort((a, b) => (b.year - a.year) || ((b.day || 0) - (a.day || 0)));
-  const row = e => { const pl = e.id && P(e.id); return `<div class="row${pl ? ' tap' : ''}"${pl ? ` onclick="showPlayer('${e.id}')"` : ''}><div class="stack"><div class="main-t" style="white-space:normal">${e.nat && NATIONS[e.nat] ? nationTag(e.nat) + ' ' : ''}${esc(e.text)}</div><div class="sub-t">${e.kind === 'record' ? 'Real record broken' : 'Career milestone'} · ${e.year ? seasonSpan(e.year) : ''}${e.day != null ? ' · ' + dateStr(e.day, null, e.year) : ''}</div></div></div>`; };
-  return `${seg([['all','All'],['record','Records broken'],['mile','Career milestones']], filter, '(v=>{ui.msFilter=v;render();})')}<div style="height:8px"></div>
-    ${panel('Milestones', all.length ? `<div class="rows">${all.map(row).join('')}</div>` : '<div class="empty">Landmarks reached in this save appear here, such as 10,000 Test runs or a real record broken.</div>', { flush: true })}
+  const row = e => { const pl = e.id && P(e.id); return `<div class="row${pl ? ' tap' : ''}"${pl ? ` onclick="showPlayer('${e.id}')"` : ''}><div class="stack"><div class="main-t" style="white-space:normal">${e.nat && NATIONS[e.nat] ? nationTag(e.nat) + ' ' : ''}${esc(e.text)}</div><div class="sub-t">${e.kind === 'record' ? 'Real record broken' : 'Career milestone'}${e.day != null ? ' · ' + dateStr(e.day, null, e.year) : ''}</div></div></div>`; };
+  // Grouped by season; the latest season opens by default and older seasons collapse.
+  const grouped = new Map();
+  for(const e of all){const y=e.year||0;if(!grouped.has(y))grouped.set(y,[]);grouped.get(y).push(e);}
+  const years = [...grouped.keys()].sort((a, b) => b - a);
+  const body = years.map((y, i) => { const list = grouped.get(y); return `<details class="ms-season291UI"${i === 0 ? ' open' : ''}><summary><span>${y ? seasonSpan(y) : 'Undated'}</span><span class="xs dim">${list.length} ${list.length === 1 ? 'entry' : 'entries'}</span></summary><div class="rows">${list.map(row).join('')}</div></details>`; }).join('');
+  return `${seg([['all','All'],['record','Records broken'],['mile','Milestones']], filter, '(v=>{ui.msFilter=v;render();})')}<div style="height:8px"></div>
+    ${panel('Milestones', all.length ? body : '<div class="empty">Landmarks reached in this save appear here, such as 10,000 Test runs or a real record broken.</div>', { flush: true })}
     <div class="xs dim" style="margin-top:6px">Career milestones count from Build 162. Landmarks passed before that, including real careers before the save began, are not listed.</div>`;
 }
 function renderRecords() {
