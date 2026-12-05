@@ -1568,7 +1568,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.215 Build 292', title: 'International & Legacy Interface', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.217 Build 294', title: 'Ageing, Retirement & Long Career Assurance', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -4866,6 +4866,23 @@ function reconcileWorldCupDuty(g) {
 // B286: shared national player pools, with genuine red-ball specialists.
 // Existing players, caps, locked tour squads and career records remain untouched.
 function intlPoolTarget286(nat){return ['IND','ENG','SA','NZ','PAK','SL','WI','BAN','AFG','IRE','ZIM'].includes(nat)?24:20;}
+// B293: prospective international intake. Nation strength remains a quality anchor,
+// not a guarantee of immediate elite ability. No existing player is re-rated.
+function intlIntake293(base){
+  const r=rand();
+  const tier=r<.40?'developing':r<.75?'squad':r<.95?'emerging':'exceptional';
+  const profile={developing:[20,7,12,8,15],squad:[25,3,7,2,7],emerging:[22,1,5,6,12],exceptional:[20,-2,2,10,17]}[tier];
+  const age=clamp(Math.round(profile[0]+randn()*1.8),18,29);
+  const q=base-randInt(profile[1],profile[2])+clamp(randn()*2,-4,4);
+  return {tier,age,q,headroom:randInt(profile[3],profile[4])};
+}
+function intlApt293(){
+  const r=rand();
+  if(r<.20)return {FC:randInt(4,7),OD:randInt(-1,2),T20:-randInt(4,7)};
+  if(r<.40)return {FC:-randInt(4,7),OD:randInt(0,3),T20:randInt(4,7)};
+  if(r<.50)return {FC:-randInt(1,3),OD:randInt(4,7),T20:-randInt(1,3)};
+  return {FC:randInt(-2,2),OD:randInt(-2,2),T20:randInt(-2,2)};
+}
 function ensureIntlSquad(nat) {
   if(!Object.hasOwn(NATION_STRENGTH,nat))return;
   const tid='X_'+nat, target=intlPoolTarget286(nat);
@@ -4882,13 +4899,16 @@ function ensureIntlSquad(nat) {
     if(size>=target)break;
     const specialist=size>=16;
     const debut=!!game.season;
-    const age=debut?clamp(Math.round((specialist?25:22)+randn()*2.1),18,30):clamp(Math.round(27+randn()*3.5),20,36);
-    const q=base+randn()*3+(rand()<0.12?6:0)-(debut?Math.max(0,24-age)*0.75:0);
+    const intake=debut?intlIntake293(base):null;
+    const age=intake?intake.age:clamp(Math.round(27+randn()*3.5),20,36);
+    const q=intake?intake.q:base+randn()*3+(rand()<0.12?6:0);
     const p=makePlayer({role,q,age,nat,teamId:tid});p.contract=null;
-    if(specialist){
-      p.apt={FC:randInt(4,7),OD:randInt(-1,2),T20:-randInt(4,8)};
-      p.pot=boundedPotential(p,p.pot);p.intlDepth286=true;
+    if(debut||specialist){
+      p.apt=intlApt293();
+      p.pot=boundedPotential(p,intake?Math.min(97,peakOvr(p)+intake.headroom):p.pot);
+      if(specialist)p.intlDepth286=true;
     }
+    if(intake)p.intlIntake293={tier:intake.tier,age,ratings:Object.fromEntries(FMT_LIST.map(f=>[f,overall(p,f)])),potential:p.pot};
     if(!debut)seedCareer(p);else {p.intlIntake=true;if(game.phase!=='season')p.generatedYear=game.year+1;}
     ensureOverseasCareer(p);size++;
   }
@@ -7950,6 +7970,7 @@ function createGame(gmName, teamId, year, nationGm, rosterMode) {
   addNews('Club', `${gmName} appointed GM of ${teamName(teamId)}`, `The board has handed you control of the ${teamDef(teamId).nick} for the ${game.season.label} season. Objectives are waiting in the Office.`);
   addNews('League', 'Season fixtures released', 'The One-Day Cup opens the summer, followed by the Sheffield Shield. The T20 Championship runs through December and January.');
   announceWtcHost();
+  recordEliteRatingSnapshot();
   return game;
 }
 
@@ -9330,8 +9351,8 @@ function aiMinimumSquadRepair() {
 // Never alter ratings, development, RNG or career results from this diagnostic.
 function eliteRatingAudit() {
   if (!game || !game.players) return null;
-  const bands = [90, 95, 97];
-  const empty = () => ({players:0, at90:0, at95:0, at97:0});
+  const bands = [88, 90, 95, 97];
+  const empty = () => ({players:0, at88:0, at90:0, at95:0, at97:0});
   const aggregate = (dst, n) => {dst.players++; for(const x of bands) if(n>=x) dst['at'+x]++;};
   const formats=Object.fromEntries(FMT_LIST.map(f=>[f,empty()]));
   const club=Object.fromEntries(TEAM_DEFS.map(t=>[t.id,{name:t.name,...empty()}]));
@@ -9339,6 +9360,8 @@ function eliteRatingAudit() {
   const populations={domestic:empty(),international:empty(),freeAgents:empty()};
   const peak=empty();
   const talent={current97:0,potential97:0};
+  const byNation={},byAgeFormat={},intake293={};
+  const formatBuckets=()=>Object.fromEntries(FMT_LIST.map(f=>[f,empty()]));
   const roster=Object.fromEntries(TEAM_DEFS.map(t=>[t.id,{FC:empty(),OD:empty(),T20:empty()}]));
   for(const p of Object.values(game.players)) {
     if (!p || p.retired || p.prospect || p.academy || !p.sk) continue;
@@ -9346,6 +9369,11 @@ function eliteRatingAudit() {
     const ageKey=a<23?'Under 23':a<=27?'23–27':a<=32?'28–32':a<=37?'33–37':'38+';
     const scores=FMT_LIST.map(f=>overall(p,f));
     const max=Math.max(...scores);
+    const nation=byNation[p.nat]||(byNation[p.nat]={formats:formatBuckets(),age38:0,over38:0});
+    nation.age38+=a>=38; nation.over38+=a>38;
+    const ageFormats=byAgeFormat[ageKey]||(byAgeFormat[ageKey]=formatBuckets());
+    FMT_LIST.forEach((f,i)=>{aggregate(nation.formats[f],scores[i]);aggregate(ageFormats[f],scores[i]);});
+    if(p.intlIntake293){const k=p.intlIntake293.tier;const t=intake293[k]||(intake293[k]={active:0,entry:formatBuckets(),current:formatBuckets()});t.active++;FMT_LIST.forEach((f,i)=>{aggregate(t.entry[f],p.intlIntake293.ratings[f]);aggregate(t.current[f],scores[i]);});}
     const groupKey=p.teamId && club[p.teamId]?'domestic':p.teamId && teamDef(p.teamId)?.intl?'international':'freeAgents';
     aggregate(populations[groupKey],max);aggregate(peak,max);aggregate(ages[ageKey],max);
     if(max>=97) talent.current97++;
@@ -9356,13 +9384,13 @@ function eliteRatingAudit() {
       if(p.teamId && roster[p.teamId]) aggregate(roster[p.teamId][f],scores[i]);
     });
   }
-  return {year:game.year,season:game.season?.label||'',population:'Active, non-prospect players (domestic clubs, international teams and free agents). Thresholds use displayed overall ratings.',peak,formats,populations,ages,clubs:club,rosters:roster,talent};
+  return {year:game.year,season:game.season?.label||'',population:'Active, non-prospect players (domestic clubs, international teams and free agents). Thresholds use displayed overall ratings.',peak,formats,populations,ages,clubs:club,rosters:roster,talent,byNation,byAgeFormat,intake293};
 }
 function recordEliteRatingSnapshot() {
   if(!game)return;
-  const current=eliteRatingAudit();if(!current)return;
   const history=Array.isArray(game.eliteRatingHistory)?game.eliteRatingHistory:[];
   if(history.some(x=>x.year===game.year))return;
+  const current=eliteRatingAudit();if(!current)return;
   // Preserve the first available baseline and subsequent new-season snapshots.
   history.push(current);
   game.eliteRatingHistory=history.slice(-30);
@@ -9384,6 +9412,7 @@ function downloadEliteRatingAudit() {
   const data={report:'Legacy Cricket Elite Rating Audit',reportVersion:1,build:BUILD,
     exportedAt:new Date().toISOString(),current:eliteRatingAudit(),generation:talentGenerationBalance(),
     snapshots:Array.isArray(game.eliteRatingHistory)?game.eliteRatingHistory:[],
+    lifecycle294:Array.isArray(game.lifecycle294)?game.lifecycle294:[],
     limitations:'Historical per-season snapshots begin only when Build 168 first records them. Active player totals exclude retired players and unsigned draft/academy prospects. No historic ratings are reconstructed.'};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
@@ -10508,14 +10537,22 @@ function retires(p) {
   return retirementStatus(p)==='announced';
 }
 function runDevelopment() {
+  // B294: cover opening-season and mid-season arrivals without rerolling existing intentions.
+  assessRetirementIntentions();
   const rep = { up: [], down: [], retired: [] };
+  const lifecycle = {year:game.year, groups:{}};
   Object.values(game.players).forEach(p => {
     if (p.retired || p.prospect) return;
+    const key=(p.teamId?.startsWith("X_")?"international":p.teamId?"domestic":"unsigned")+":"+group(p);
+    const row=lifecycle.groups[key]||(lifecycle.groups[key]={players:0,age38:0,over38:0,retired:0,retiredAgeSum:0,ratingDeltaSum:0});
+    row.players++;row.age38+=p.age>=38;row.over38+=p.age>38;
     p.age++;
     const d = developPlayer(p);
+    row.ratingDeltaSum+=d;
     if (p.teamId === U()) { if (d >= 2) rep.up.push([p.id, d]); else if (d <= -2) rep.down.push([p.id, d]); }
     p.form = Math.round(50 + (p.form - 50) * 0.3); p.fitness = 100; p.injury = null; p.natDuty = null;
     if (retires(p)) {
+      row.retired++;row.retiredAgeSum+=p.age;
       const wasMine = p.teamId === U();
       rep.retired.push({ id: p.id, team: p.teamId, mine: wasMine });
       p.retired = true; p.retiredYear=game.year; p.retiredTeam= p.teamId; p.teamId = null; p.contract = null; removeFromUserXI(p.id);
@@ -10525,6 +10562,7 @@ function runDevelopment() {
   for(const g of Object.values(game.groundRecords||{}))pruneGroundCareer(g);
   rep.up.sort((a, b) => b[1] - a[1]); rep.down.sort((a, b) => a[1] - b[1]);
   game.offseason.dev = rep;
+  game.lifecycle294=(Array.isArray(game.lifecycle294)?game.lifecycle294:[]).filter(x=>x.year!==game.year).concat(lifecycle).slice(-50);
   const mine = rep.retired.filter(r => r.mine).map(r => pname(P(r.id)));
   addNews('League', `${rep.retired.length} players retire`, mine.length ? `From your squad: ${mine.join(', ')}.` : 'None from your squad.');
 }
