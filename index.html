@@ -1495,6 +1495,9 @@ body.live-mode .actbar{display:none}
 .form278-label{white-space:nowrap;font-weight:600}.pstat .v .form278-label{font-size:clamp(10px,3vw,14px)}
 .form278-current{font-size:22px}.form278-chart{display:block;width:100%;height:auto;margin:6px 0}.form278-divider{border-top:1px solid var(--line,#303945);margin:10px 0}.form278-scroll{overflow-x:auto}.form278-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}.form278-table th,.form278-table td{padding:6px 3px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line,#303945)}.form278-table th{font-size:10px;color:var(--muted,#a3afbf);font-weight:600}.form278-table th:first-child,.form278-table td:first-child{text-align:left}.form278-table .legacy-flag,.form278-table .domestic-crest{width:15px;height:14px;object-fit:contain;vertical-align:middle}.form278-table tr[hidden]{display:none!important}.form278-more{display:block;margin:8px auto 0}.form278 .chart-filters{margin:6px 0;gap:3px}.form278 .chart-filters button{font-size:10px;padding:5px 7px}
 
+
+/* B283 tournament presentation */
+.tp283{--tp-accent:#d9b54a}.tp283-platinum{--tp-accent:#ccd5df}.tp283-hero{padding:15px 12px 8px;border-top:2px solid var(--tp-accent)}.tp283-trophy{color:var(--tp-accent);margin:0 auto 4px}.tp283-label{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}.tp283-title{font-size:clamp(21px,5.6vw,28px);font-weight:850;margin:6px 0 5px;line-height:1.15}.tp283-champ{border:1px solid var(--line);border-radius:9px;padding:8px;margin:12px 0;display:flex;flex-direction:column;gap:5px}.tp283-champ small{font-size:10px;color:var(--muted);letter-spacing:.06em}.tp283-champ b{color:var(--tp-accent);font-size:15px}.tp283-meta{margin:10px 0 0}.tp283-ranks{padding:0 12px 12px;display:grid;gap:11px}.tp283-rank{display:grid;grid-template-columns:13px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12px}.tp283-track{height:4px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.tp283-track i{display:block;height:100%;background:var(--muted)}.tp283-rank:first-child .tp283-track i{background:var(--tp-accent)}.tp283-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:0 10px 10px}.tp283-card{min-width:0;border:1px solid var(--line2);background:rgba(255,255,255,.018);border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}.tp283-name{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:750;color:var(--tp-accent)}.tp283-name .link{white-space:normal;min-width:0}.tp283-stat{font-size:17px;font-weight:800;line-height:1.2}.tp283-stat small{font-size:10px;font-weight:500;color:var(--muted)}.tp283-basis{font-size:10px;color:var(--muted);line-height:1.4;border-top:1px solid var(--line2);padding-top:5px}.tp283-details{border-top:1px solid var(--line2);padding:9px 11px;font-size:12px}.tp283-details summary{cursor:pointer;font-weight:650;color:var(--text);padding:3px 0}.tp283-details>div{margin-top:8px;line-height:1.5}.tp283-details .tp283-grid{padding:0}.tp283-versus{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:8px 10px;text-align:center}.tp283-versus b{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;font-size:13px;overflow-wrap:anywhere}.tp283-versus .legacy-flag{width:30px!important;max-width:30px!important;height:20px!important;max-height:20px!important}.tp283-date{text-align:center;font-size:11px;color:var(--muted);padding:0 10px 12px}.tp283 .kv{gap:8px;font-size:12px;align-items:flex-start}.tp283 .kv b{text-align:right;white-space:normal;overflow-wrap:anywhere}.tp283 .wc-v2-crown{color:var(--tp-accent)}
 </style>
 </head>
 <body>
@@ -1553,7 +1556,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.205 Build 282', title: 'Batting Partnership & Endgame Intelligence', engine: 'C3.1R Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.206 Build 283', title: 'Tournament Presentation & Player Watch', engine: 'C3.1R Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -5869,6 +5872,8 @@ function refreshPendingWorldCupPreview(r){
   if(!fx.length||fx.some(f=>!!f.result))return r;
   const first=Math.min(...fx.map(f=>f.day));
   if(game.day>first)return r;
+  if(r.year!==game.year)return r;
+  if(r.watchVersion!==283)tournamentPreviewSnapshot283(r,fx);
   if(r.rankingSource==='format-v151')return r;
   const all=worldCupPreviewFavourites(r.event,fx.flatMap(f=>[f.home,f.away]));
   r.ranked=all.slice(0,3);
@@ -5877,6 +5882,52 @@ function refreshPendingWorldCupPreview(r){
   r.rankingSource='format-v151';
   return r;
 }
+// B283: read-only pre-event selection snapshot. Season statistics, not a reconstructed rolling year.
+function tournamentWatch283(event,fx){
+ const fmt=worldCupPreviewFormat(event),teams=[...new Set(fx.flatMap(f=>[f.home,f.away]).filter(Boolean))],pool=[];
+ for(const t of teams){
+  const f=fx.find(x=>x.home===t||x.away===t);let ids,confirmed=false;
+  if(t==='AUS'){
+   const w=game.season.windows.find(x=>x.fx?.includes(f.id));
+   if(w?.squad?.length){ids=w.squad;confirmed=true;}else if(w?.locked?.length){ids=w.locked;confirmed=true;}
+   else if(w){ids=recommendSquad(w);}else{ids=nationEligible().filter(p=>!p.injury).sort((a,b)=>overall(b,fmt)-overall(a,fmt)).slice(0,15).map(p=>p.id);}
+  }else{const stored=game.season.foreignSquads?.[foreignSquadKey(f,t)];confirmed=!!stored;ids=(stored||foreignSquad(f,t,false)).ids;}
+  for(const id of new Set(ids||[])){const p=P(id);if(!p||p.retired||p.prospect||p.academy||p.supplementary280||p.injury||p.nat!==teamNat(t))continue;
+   const st=p.intlStatYear===game.year?p.stats?.intlSeason?.[fmt]:null;
+   pool.push({p,confirmed,st:st||blankStats(),bat:batRating(p,fmt),bowl:bowlRating(p,fmt)});
+  }
+ }
+ const used=new Set(),minBat=fmt==='T20'?60:90,minBowl=fmt==='T20'?48:90;
+ const coverage=game.season.profileStatCoverage!==false;
+ const bOK=x=>coverage&&x.st.inn>=3&&x.st.b>=minBat,wOK=x=>coverage&&canBowl(x.p)&&x.st.bb>=minBowl&&x.st.m>=3;
+ const ratio=(n,d)=>d>0?n/d:0;
+ const pct=(x,arr,fn)=>100*(arr.filter(y=>fn(y)<fn(x)).length+.5*arr.filter(y=>fn(y)===fn(x)).length)/Math.max(1,arr.length);
+ const bs=pool.filter(bOK),ws=pool.filter(wOK);
+ const role=x=>group(x.p)==='AR'?'all':(['PACE','SPIN'].includes(group(x.p))?'bowl':'bat');
+ const bp=x=>.4*pct(x,bs,y=>y.st.r)+.35*pct(x,bs,y=>ratio(y.st.r,Math.max(1,y.st.inn-y.st.no)))+.25*pct(x,bs,y=>ratio(y.st.r,y.st.b));
+ const wp=x=>.4*pct(x,ws,y=>y.st.w)+.25*pct(x,ws,y=>ratio(y.st.w,Math.max(1,y.st.rc)))+.2*pct(x,ws,y=>-ratio(y.st.rc,y.st.bb))+.15*pct(x,ws,y=>ratio(y.st.w,y.st.bb));
+ const perf=(x,k)=>k==='bat'?bp(x):k==='bowl'?wp(x):(bp(x)+wp(x))/2;
+ const skill=(x,k)=>k==='bat'?x.bat:k==='bowl'?x.bowl:(x.bat+x.bowl)/2;
+ const qualified=(x,k)=>k==='bat'?bOK(x):k==='bowl'?wOK(x):bOK(x)&&wOK(x);
+ function pick(kind,pred){
+  let a=pool.filter(x=>!used.has(x.p.id)&&pred(x));if(!a.length)return null;
+  const k=x=>kind==='rising'?role(x):kind;
+  const q=a.filter(x=>qualified(x,k(x)));const performance=q.length>0;if(performance)a=q;
+  const score=x=>{const ability=skill(x,k(x)),form=clamp(Number(x.p.form??50),0,100),base=performance?.5*perf(x,k(x))+.3*ability+.2*form:ability;return kind==='rising'?.8*base+.2*Number(x.p.pot||ability):base;};
+  a.sort((x,y)=>score(y)-score(x)||x.p.id.localeCompare(y.p.id));const x=a[0],p=x.p,st=x.st;used.add(p.id);
+  return {id:p.id,name:pname(p),nat:p.nat,age:p.age,role:role(x),confirmed:x.confirmed,basis:performance?'Season watch index':'Ability fallback',rating:Math.round(skill(x,k(x))),form:Math.round(p.form??50),potential:Math.round(p.pot||skill(x,k(x))),caps:p.caps?.[fmt]||0,m:st.m,r:st.r,w:st.w,avg:st.inn>st.no?st.r/(st.inn-st.no):null,sr:st.b?100*st.r/st.b:null,bavg:st.w?st.rc/st.w:null,econ:st.bb?6*st.rc/st.bb:null};
+ }
+ return {batter:pick('bat',x=>['BAT','WK','AR'].includes(group(x.p))),bowler:pick('bowl',x=>canBowl(x.p)),allrounder:pick('all',x=>group(x.p)==='AR'&&canBowl(x.p)),rising:pick('rising',x=>x.p.age<=23)};
+}
+function tournamentPreviewSnapshot283(r,fx){
+ r.stars=tournamentWatch283(r.event,fx);r.watchVersion=283;r.watchDay=game.day;
+ r.groups=Object.entries(fx.reduce((a,f)=>{const k=f.group||'League';a[k]=[...new Set([...(a[k]||[]),f.home,f.away].filter(Boolean))];return a;},{})).sort((a,b)=>a[0].localeCompare(b[0]));
+ r.campaign=fx.filter(f=>f.home==='AUS'||f.away==='AUS').sort((a,b)=>a.day-b.day).map(f=>({day:f.day,opponent:f.home==='AUS'?f.away:f.home}));
+ r.pastChampions=(r.event==='T20WC'?(game.worldHistory||[]).filter(h=>h.event==='T20 World Cup'):(game.globalTournamentHistory||[]).filter(h=>h.event===r.event)).filter(h=>h.year<r.year&&h.winner).sort((a,b)=>b.year-a.year).slice(0,3).map(h=>({year:h.year,winner:h.winner}));
+ r.watchPartial=game.season.profileStatCoverage===false;
+ r.groupMatches=fx.length;r.matches=game.season.fixtures.filter(f=>r.event==='T20WC'?f.comp==='WC':f.event===r.event).length;
+ return r;
+}
 function createWorldCupPreview(info){
   const {event,id,fx,first}=info;
   const teams=[...new Set(fx.flatMap(f=>[f.home,f.away]).filter(Boolean))];
@@ -5884,22 +5935,12 @@ function createWorldCupPreview(info){
   const favorites=worldCupPreviewFavourites(event,teams).slice(0,3);
   // A dark horse is a competitive team outside the leading three, not a random selection.
   const darkHorse=ranked.length>3?{id:ranked[3],nat:teamNat(ranked[3])}:null;
-  const participants=new Set(teams.map(teamNat));
-  const eligible=Object.values(game.players).filter(p=>!p.retired&&participants.has(p.nat));
-  const scored=(type)=>eligible.slice().sort((a,b)=>{
-    const metric=p=>type==='bat'?batRating(p,event==='T20WC'?'T20':'OD'):type==='bowl'?bowlRating(p,event==='T20WC'?'T20':'OD'):(batRating(p,event==='T20WC'?'T20':'OD')+bowlRating(p,event==='T20WC'?'T20':'OD'))/2;
-    return metric(b)-metric(a)||a.id.localeCompare(b.id);
-  });
-  const selectedNations={};
-  const pickStar=(list,used,pred)=>{const pool=list.filter(p=>!used.has(p.id)&&(!pred||pred(p)));const p=pool.find(p=>(selectedNations[p.nat]||0)<2)||pool[0];if(p){used.add(p.id);selectedNations[p.nat]=(selectedNations[p.nat]||0)+1;return{id:p.id,name:pname(p),nat:p.nat,age:p.age};}return null;};
-  const used=new Set();
-  const stars={batter:pickStar(scored('bat'),used),bowler:pickStar(scored('bowl').filter(p=>canBowl(p)),used),allrounder:pickStar(scored('all'),used,p=>['BAR','BWAR'].includes(p.role)),rising:pickStar(scored('bat'),used,p=>p.age<=23)};
   const previous=(event==='T20WC'?(game.worldHistory||[]).filter(h=>h.event==='T20 World Cup'):(game.globalTournamentHistory||[]).filter(h=>h.event===event)).sort((a,b)=>b.year-a.year)[0];
   const champ=previous?(previous.winner||null):null;
   const australia=fx.filter(f=>f.home==='AUS'||f.away==='AUS').sort((a,b)=>a.day-b.day)[0]||null;
   const opening=fx.slice().sort((a,b)=>a.day-b.day)[0];
-  const result={id,year:game.year,event,title:event==='T20WC'?'T20 World Cup':event==='CT'?'Champions Trophy':'ODI World Cup',teams:teams.length,first,host:tournamentHost(event,game.year),ranked:favorites,rankingFormat:worldCupPreviewFormat(event),rankingSource:'format-v151',darkHorse,stars,champion:champ,opening:{home:opening.home,away:opening.away,day:opening.day},ausOpening:australia?{opponent:australia.home==='AUS'?australia.away:australia.home,day:australia.day}:null,viewed:false};
-  worldCupPreviewStore().push(result);return result;
+  const result={id,year:game.year,event,title:event==='T20WC'?'T20 World Cup':event==='CT'?'Champions Trophy':'ODI World Cup',teams:teams.length,first,host:tournamentHost(event,game.year),ranked:favorites,rankingFormat:worldCupPreviewFormat(event),rankingSource:'format-v151',darkHorse,stars:{},champion:champ,opening:{home:opening.home,away:opening.away,day:opening.day},ausOpening:australia?{opponent:australia.home==='AUS'?australia.away:australia.home,day:australia.day}:null,viewed:false};
+  tournamentPreviewSnapshot283(result,fx);worldCupPreviewStore().push(result);return result;
 }
 // Build 128: tournament histories store international nation codes (e.g. SA),
 // which must never be resolved through the domestic team lookup (SA = South Australia).
@@ -5912,16 +5953,21 @@ function worldCupChampionHtml(id){
   const nat=worldCupChampionNation(id);
   return nat?`${flagFor(nat)} ${esc(NATIONS[nat])}`:'';
 }
+function tournamentTrophy283(){return `<svg viewBox="0 0 48 48" width="45" height="45" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 7h18v12c0 7-4 12-9 12s-9-5-9-12V7Z M15 11H7v4c0 6 4 10 10 10 M33 11h8v4c0 6-4 10-10 10 M24 31v8 M16 41h16 M19 39h10"/></svg>`;}
 function worldCupPreviewHtml(r){
-  const nationLine=x=>x?`${flagFor(x.nat)} ${esc(NATIONS[x.nat]||x.nat)}`:'–';
-  const starLine=(label,p)=>p?`<div class="kv"><span>${label}</span><span><span class="link" onclick="closeModal();showPlayer('${p.id}')">${esc(p.name)}</span> ${flagFor(p.nat)}</span></div>`:'';
-  return `<div class="series-review-head wc-preview-head"><div class="xs muted">PRE-TOURNAMENT PREVIEW · ${r.year}</div><div class="series-review-nations">${esc(r.title)}</div>
-    <div class="wc-preview-meta"><div><span>TEAMS</span><b>${r.teams}</b></div><div><span>HOST</span><b>${r.host?`${flagFor(r.host)} ${esc(NATIONS[r.host]||r.host)}`:'TBC'}</b></div><div><span>OPENS</span><b>${dateStr(r.first)}</b></div></div></div>
-    <div class="panel" style="margin-bottom:10px"><div class="ph"><h3>Pre-tournament favourites · ${r.event==='T20WC'?'T20I':'ODI'} rankings</h3></div><div class="rows">${r.ranked.map((t,i)=>`<div class="kv"><span>${i+1}. ${nationLine(t)}</span><b>${Math.round(t.rating)} pts</b></div>`).join('')}</div></div>
-    <div class="panel" style="margin-bottom:10px"><div class="ph"><h3>Players to watch</h3></div><div class="rows">${starLine('Leading batter',r.stars.batter)}${starLine('Leading bowler',r.stars.bowler)}${starLine('All-rounder',r.stars.allrounder)}${starLine('Rising star',r.stars.rising)}</div></div>
-    <div class="panel"><div class="ph"><h3>Tournament storylines</h3></div><div class="rows">${worldCupChampionNation(r.champion)?`<div class="kv"><span>Defending champions</span><span>${worldCupChampionHtml(r.champion)}</span></div>`:''}${r.darkHorse?`<div class="kv"><span>Dark horse</span><span>${nationLine(r.darkHorse)}</span></div>`:''}<div class="kv"><span>Opening fixture</span><span>${esc(teamName(r.opening.home))} v ${esc(teamName(r.opening.away))}</span></div>${r.ausOpening?`<div class="kv"><span>Australia's first match</span><span>${esc(teamName(r.ausOpening.opponent))} · ${dateStr(r.ausOpening.day)}</span></div>`:''}</div></div>`;
+ const fmt=r.event==='T20WC'?'T20I':'ODI',nationLine=x=>x?`${flagFor(x.nat)} ${esc(NATIONS[x.nat]||x.nat)}`:'–', team=t=>`${flagFor(teamNat(t))} ${esc(internationalTeamName(t))}`,date=d=>dateStr(d,null,r.year),num=v=>v==null?'–':Number(v).toFixed(2);
+ const star=(label,p,k)=>{if(!p)return `<div class="tp283-card"><small>${label}</small><div class="muted xs">No eligible player</div></div>`;
+ const main=k==='batter'?`${p.r??'–'} <small>runs</small>`:k==='bowler'?`${p.w??'–'} <small>wickets</small>`:k==='allrounder'?`${p.r??'–'} <small>runs</small> · ${p.w??'–'} <small>wkts</small>`:`${p.age??'–'} <small>years</small> · ${p.caps??'–'} <small>caps</small>`;
+ const details=k==='batter'?`AVG ${num(p.avg)} · SR ${num(p.sr)}`:k==='bowler'?`AVG ${num(p.bavg)} · ECON ${num(p.econ)}`:k==='allrounder'?`Bat avg ${num(p.avg)} · Bowl avg ${num(p.bavg)}`:`${esc(p.role==='all'?'All-rounder':p.role==='bowl'?'Bowler':'Batter')} · Potential ${p.potential??'–'}`;
+ return `<div class="tp283-card"><div class="tp283-label">${label}</div><div class="tp283-name">${flagFor(p.nat)} <span class="link" onclick="closeModal();showPlayer('${esc(p.id)}')">${esc(p.name)}</span></div>${p.basis?`<div class="tp283-stat">${main}</div><div class="xs muted">${details}</div><div class="tp283-basis">${esc(p.basis)} · ${p.rating} rating<br>${p.confirmed?'Named squad':'Projected squad'} · ${p.m} ${fmt} matches</div>`:'<div class="xs muted">Historical rating-based selection</div>'}</div>`;};
+ const max=Math.max(1,...(r.ranked||[]).map(t=>t.rating));
+ return `<div class="wc-review-v2 tp283 ${r.event==='CT'?'tp283-platinum':''}"><header class="wc-v2-hero tp283-hero"><div class="tp283-trophy">${tournamentTrophy283()}</div><div class="tp283-label">${r.year}–${String(r.year+1).slice(-2)} EDITION</div><div class="tp283-title">${esc(r.title)}</div><div class="muted xs">${r.host?flagFor(r.host)+' '+esc(NATIONS[r.host]||r.host):'Host TBC'} · ${date(r.first)}</div>${worldCupChampionNation(r.champion)?`<div class="tp283-champ"><small>DEFENDING CHAMPIONS</small><b>${worldCupChampionHtml(r.champion)}</b></div>`:''}<div class="wc-v2-record tp283-meta"><div><strong>${r.teams}</strong><span>Nations</span></div><div><strong>${r.groups?.length??'–'}</strong><span>Groups</span></div><div><strong>${r.matches??r.groupMatches??'–'}</strong><span>${r.matches!=null?'Matches':'Group matches'}</span></div></div></header>
+ <section class="wc-v2-section"><h3>TOURNAMENT FAVOURITES · ${fmt} RANKINGS</h3><div class="tp283-ranks">${(r.ranked||[]).map((t,i)=>`<div class="tp283-rank"><span class="muted">${i+1}</span><div><b>${nationLine(t)}</b><div class="tp283-track"><i style="width:${clamp(100*t.rating/max,0,100)}%"></i></div></div><b>${Math.round(t.rating)} pts</b></div>`).join('')}</div></section>
+ <section class="wc-v2-section"><h3>PLAYERS TO WATCH</h3><div class="tp283-grid">${star('Leading batter',r.stars?.batter,'batter')}${star('Leading bowler',r.stars?.bowler,'bowler')}${star('Leading all-rounder',r.stars?.allrounder,'allrounder')}${star('Rising star',r.stars?.rising,'rising')}</div><details class="tp283-details"><summary>How players are selected</summary><div class="xs muted">${r.watchVersion===283?(r.watchPartial?'Current season statistics have partial coverage; ability fallback used. ':'')+'Current season international performances in this format (50%), discipline ability (30%), and current form (20%). Batting index rewards runs, average and strike rate; bowling rewards wickets, bowling average, economy and strike rate. Each metric is percentile-ranked against qualifying candidates. Minimum three batting innings and '+(fmt==='T20I'?'60':'90')+' balls faced, or three matches and '+(fmt==='T20I'?'48':'90')+' balls bowled. All-rounders must meet both. Rising stars aged 23 or under use their role-specific index (80%) and potential (20%). If no qualified candidate remains, ability is used instead. Each player appears once; no nationality quota. Squad projections are not confirmed selections.':'Legacy preview: format-specific ratings, not performance rankings.'}</div></details></section>
+ <section class="wc-v2-section"><h3>AUSTRALIA'S CAMPAIGN</h3>${r.ausOpening?`<div class="tp283-versus"><b>${team('AUS')}</b><span class="muted xs">VS</span><b>${team(r.ausOpening.opponent)}</b></div><div class="tp283-date">${date(r.ausOpening.day)} · Opening group match</div>`:'<div class="pb muted xs">Australia not qualified</div>'}${r.campaign?.length?`<details class="tp283-details"><summary>Group fixtures · ${r.campaign.length}</summary>${r.campaign.map(f=>`<div class="kv"><span>${date(f.day)}</span><b>${team(f.opponent)}</b></div>`).join('')}</details>`:''}</section>
+ <section class="wc-v2-section"><h3>TOURNAMENT STORYLINES</h3>${r.darkHorse?`<div class="kv"><span>Dark horse</span><b>${nationLine(r.darkHorse)}</b></div>`:''}<div class="kv"><span>Opening fixture</span><b>${team(r.opening.home)} v ${team(r.opening.away)}</b></div>${r.groups?.length?`<details class="tp283-details"><summary>View tournament groups</summary><div class="tp283-grid">${r.groups.map(([g,ts])=>`<div class="tp283-card"><small>GROUP ${esc(g)}</small>${ts.map(t=>`<div class="xs">${team(t)}</div>`).join('')}</div>`).join('')}</div></details>`:''}${r.pastChampions?.length?`<details class="tp283-details"><summary>Previous champions</summary>${r.pastChampions.map(h=>`<div class="kv"><span>${h.year}–${String(h.year+1).slice(-2)}</span><b>${worldCupChampionHtml(h.winner)}</b></div>`).join('')}</details>`:''}</section></div>`;
 }
-function openWorldCupPreview(id){const r=worldCupPreviewStore().find(p=>p.id===id);if(!r)return;refreshPendingWorldCupPreview(r);sheet('Tournament preview',r.title,worldCupPreviewHtml(r),{center:true,key:'wc-preview',foot:`<button class="btn pri block" onclick="dismissWorldCupPreview('${r.id}')">Begin Tournament</button>`});}
+function openWorldCupPreview(id){const r=worldCupPreviewStore().find(p=>p.id===id);if(!r)return;refreshPendingWorldCupPreview(r);sheet('Tournament preview',r.title,worldCupPreviewHtml(r),{center:true,key:'wc-preview',foot:`<button class="btn pri block" onclick="dismissWorldCupPreview('${r.id}')">${r.viewed?'Close preview':'Begin Tournament'}</button>`});}
 function dismissWorldCupPreview(id){const r=worldCupPreviewStore().find(p=>p.id===id);if(r)r.viewed=true;closeModal();autosave();}
 function showPendingWorldCupPreview(){
   if(!game||document.querySelector('#modalRoot .sheet'))return false;
@@ -6350,16 +6396,17 @@ function worldCupReviewHtml(r){
     r.awards?.bowl?{label:'Leading wicket taker',id:r.awards.bowl.id,value:`${Number(r.awards.bowl.w||0)} wickets`}:null
   ].filter(Boolean);
   const nonresult=Number(r.aus?.noResult||0);
-  return `<div class="wc-review wc-review-v2">
-    <header class="wc-v2-hero">
+  return `<div class="wc-review wc-review-v2 tp283 ${r.event==='CT'?'tp283-platinum':''}">
+    <header class="wc-v2-hero tp283-hero">
+      <div class="tp283-trophy">${tournamentTrophy283()}</div>
       <div class="wc-v2-eyebrow">${esc(title)} <span>· ${esc(r.year)}</span></div>
-      <div class="wc-v2-crown">WORLD CHAMPIONS</div>
-      <div class="wc-v2-winner">${flagFor(teamNat(r.champion))}<strong>${esc(teamName(r.champion))}</strong></div>
+      <div class="wc-v2-crown">${r.event==='CT'?'TOURNAMENT CHAMPIONS':'WORLD CHAMPIONS'}</div>
+      <div class="wc-v2-winner">${flagFor(internationalNationCode(r.champion))}<strong>${esc(internationalTeamName(r.champion))}</strong></div>
       <div class="wc-v2-result">${esc(r.finalText||'Final completed')}</div>
-      <div class="wc-v2-finalists"><span>RUNNERS-UP</span><b>${flagFor(teamNat(r.runnerUp))} ${esc(teamName(r.runnerUp))}</b></div>
+      <div class="wc-v2-finalists"><span>RUNNERS-UP</span><b>${flagFor(internationalNationCode(r.runnerUp))} ${esc(internationalTeamName(r.runnerUp))}</b></div>
       <div class="wc-v2-host">HOSTED BY ${flagFor(host)} ${esc(NATIONS[host]||host||'Not recorded')}</div>
     </header>
-    <section class="wc-v2-section"><h3>TOURNAMENT HONOURS</h3>
+    <section class="wc-v2-section"><h3>TOURNAMENT HONOURS · ${r.fixturesCompleted??r.coverage??0} MATCHES</h3>
       <div class="wc-v2-awards">${awards.length?awards.map((x,i)=>`<div class="wc-v2-award ${i===0?'featured':''}"><div class="wc-v2-award-label">${x.label}</div><div class="wc-v2-award-person">${wcReviewPlayer(x.id)}</div>${x.value?`<div class="wc-v2-award-number">${x.value}</div>`:''}</div>`).join(''):'<div class="wc-review-note">Tournament honours unavailable.</div>'}</div>
       ${r.coverage<(r.fixturesCompleted||0)?`<div class="wc-review-note">Individual statistics cover ${r.coverage||0} of ${r.fixturesCompleted||0} completed matches.</div>`:''}
     </section>
@@ -6368,7 +6415,7 @@ function worldCupReviewHtml(r){
     </section>
     <section class="wc-v2-section"><h3>AUSTRALIA'S CAMPAIGN</h3>
       <div class="wc-v2-record"><div><strong>${Number(r.aus?.won||0)}</strong><span>Wins</span></div><div><strong>${Number(r.aus?.lost||0)}</strong><span>Losses</span></div>${nonresult?`<div><strong>${nonresult}</strong><span>No results</span></div>`:''}</div>
-      <div class="wc-review-info"><span>Semi-finalists</span><span class="wc-review-semis">${(r.semiFinalists||[]).map(t=>`<span title="${esc(teamName(t))}">${flagFor(teamNat(t))}</span>`).join(' ')||'Not recorded'}</span></div>
+      <div class="wc-review-info"><span>Semi-finalists</span><span class="wc-review-semis">${(r.semiFinalists||[]).map(t=>`<span title="${esc(teamName(t))}">${flagFor(internationalNationCode(t))}</span>`).join(' ')||'Not recorded'}</span></div>
       ${preview?`<div class="wc-review-info"><span>Pre-tournament favourite</span><span class="wc-review-favourite">${flagFor(preview.ranked?.[0]?.nat)} ${esc(NATIONS[preview.ranked?.[0]?.nat]||'—')}</span></div>`:''}
     </section>
   </div>`;
