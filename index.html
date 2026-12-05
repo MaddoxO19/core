@@ -1553,7 +1553,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.203 Build 280', title: 'Enhanced Diagnostics & Squad Integrity', engine: 'C3.1P Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.204 Build 281', title: 'Situational Batting Intelligence & White-Ball Calibration', engine: 'C3.1Q Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2761,6 +2761,7 @@ function createMatch(fx) {
   });
   rollConditions(M, fx);
   M.outcomeRules=227;
+  M.whiteBallEngine281=281; // Existing in-progress fixtures finish under their original engine.
   M.talentCalibration229={};
   for(const id of [...M.xi[M.home],...M.xi[M.away]]){const p=P(id);if(p)M.talentCalibration229[id]=[group(p),batRating(p,fmt),bowlRating(p,fmt),formMod(p),overall(p,fmt)];}
   return M;
@@ -3275,7 +3276,7 @@ function positionalBattingContext(M,inn,batter,sc,ctx){
   p.weights[0]*=Math.exp(.022*pen);p.weights[4]*=Math.exp(-.025*pen);p.weights[5]*=Math.exp(-.025*pen);
   return p;
 }
-function ballContext(M, inn, batter, bowler, sc) {
+function ballContext280(M, inn, batter, bowler, sc) {
   const base = ENGINE_EXPERIMENT_C3 ? ballContextC3(M, inn, batter, bowler, sc) : ballContextC23(M, inn, batter, bowler, sc);
   const styled = generationalBallEdge(M, inn, batter, bowler, sc, base);
   let out=whiteBallFinishing(M,inn,batter,bowler,sc,whiteBallEdge(M, inn, batter, bowler, styled));
@@ -3293,6 +3294,51 @@ function ballContext(M, inn, batter, bowler, sc) {
   if(M.dayNight&&M.comp==='TEST'&&isPace(bowler)&&inn.overNo<20&&Math.floor(M.balls/6)%90>=55)adjusted.pW=clamp(adjusted.pW*1.035,.007,.042);
   return adjusted;
 }
+// B281: convert tactical urgency into a bounded conditional scoring shift.
+// Applies after the existing matchup, field, pitch and death specialist effects.
+// No score floor, chase guarantee or direct rating edits. Manual batting retains B280.
+function whiteBallSituation281(M,inn,batter,bowler,sc,ctx){
+ if(!whiteBallMatch(M)||M.whiteBallEngine281!==281||M.superOver||whiteBallManual(M,inn.bat))return ctx;
+ const fmt=M.fmt, t20=fmt==='T20', total=mOvers(M)*6, left=total-inn.balls;
+ if(left<=0)return ctx;
+ const progress=clamp(inn.balls/total,0,1), hand=10-inn.wkts;
+ const resource=clamp((hand-1)/6,0,1), settled=clamp(sc.b/(t20?18:30),0,1);
+ const skill=clamp((matchBatSkill(batter,fmt)-45)/45,0,1);
+ const execution=(.40+.40*skill+.20*settled)*(.60+.40*resource);
+ const ph=phaseOf(fmt,inn.overNo,mOvers(M));
+ const late=clamp((progress-(t20?.60:.70))/(t20?.40:.30),0,1);
+ const final=clamp((19-left)/18,0,1);
+ let attack=0,rotation=0,protect=0;
+ if(!inn.target){
+  attack=(t20?.82:1.02)*late*(.28+.72*resource)+.34*final*resource;
+  if(ph==='pp'&&batter.style==='aggressor'&&t20)attack+=.18;
+ }else{
+  const need=inn.target-inn.runs, req=need*6/left, base=FORMATS[fmt].baseRR;
+  if(need<=0)return ctx;
+  const pressure=clamp((req/base-1)*1.25,0,1.5);
+  attack=pressure*(.48+.52*late)*(.65+.35*resource);
+  // Chase at a manageable rate without speculative boundary hunting.
+  if(req<=base*.83){rotation=clamp((base*.83-req)/base,0,.8)*(.55+.45*late);protect=rotation*.65;}
+  if(need<=3&&need<=left){attack=0;rotation=Math.max(rotation,.35);protect=Math.max(protect,.35);}
+ }
+ // Shortened innings use their actual allocation, with a modest resource-aware urgency premium.
+ if(total<FORMATS[fmt].overs*6&&(!inn.target||attack>0))attack+=.18*resource*clamp(1-total/(FORMATS[fmt].overs*6),0,1);
+ // Tactical settings still matter; defensive and aggressive coaching remain distinct.
+ const tactic=TACTICS.bat[tacticsFor(M,inn.bat).bat].intent;
+ attack*=clamp(1+.22*tactic,.72,1.28);
+ const a=clamp(attack*execution,0,1.45), r=rotation*execution;
+ if(a<=0&&r<=0)return ctx;
+ const w=ctx.weights.slice();
+ w[0]*=Math.exp(-.50*a-.38*r);
+ w[1]*=Math.exp(.08*a+.38*r);
+ w[2]*=Math.exp(.20*a+.18*r);
+ w[4]*=Math.exp(.55*a-.12*r);
+ w[5]*=Math.exp(.82*a-.30*r);
+ // Attacking has a genuine dismissal cost, but does not remove the existing matchup hazard.
+ const risk=Math.exp(.22*a-.14*protect*execution);
+ return {...ctx,weights:w,pW:clamp(ctx.pW*risk,t20?.014:.009,t20?.095:.065),situation281:a};
+}
+function ballContext(M,inn,batter,bowler,sc){return whiteBallSituation281(M,inn,batter,bowler,sc,ballContext280(M,inn,batter,bowler,sc));}
 const RUN_VALUES = [0, 1, 2, 3, 4, 6];
 function sampleRuns(w) {
   let tot = 0; for (const x of w) tot += x;
@@ -9702,12 +9748,12 @@ function diagnosticBallAfter280(d,ev){if(!d)return;
  for(const a of d.rows)diagAdd280(a,row);
  for(const w of d.windows){w.runs+=ev.runs;w.balls+=ev.legal?1:0;w.wickets+=ev.wkt?1:0;}
 }
-function diagSeason280(){const h=game.whiteBall280||(game.whiteBall280=[]);let r=h.find(x=>x.year===game.year);if(!r){r={year:game.year,firstDay:game.day,matches:0,completeInnings:0,partialInnings:0,competitions:{},styles:{},examples:[],resultAnomalies:[]};h.push(r);h.sort((a,b)=>a.year-b.year);while(h.length>DIAG280_HISTORY)h.shift();}return r;}
+function diagSeason280(M){const h=game.whiteBall280||(game.whiteBall280=[]),engine=M?.whiteBallEngine281===281?281:280;let r=h.find(x=>x.year===game.year&&(x.engineBuild||280)===engine);if(!r){r={year:game.year,engineBuild:engine,firstDay:game.day,matches:0,completeInnings:0,partialInnings:0,competitions:{},styles:{},examples:[],resultAnomalies:[]};h.push(r);h.sort((a,b)=>a.year-b.year||(a.engineBuild||280)-(b.engineBuild||280));const years=[...new Set(h.map(x=>x.year))];while(years.length>DIAG280_HISTORY){const y=years.shift();while(h.length&&h[0].year===y)h.shift();}}return r;}
 function recordWhiteBall280(M,fx){
  if(!whiteBallMatch(M))return;
  const anomalous=!!(M.result?.draw||fx.result?.draw);
  if(!game.devTools&&!anomalous)return;
- const r=diagSeason280();r.matches++;r.lastDay=game.day;
+ const r=diagSeason280(M);r.matches++;r.lastDay=game.day;
  if(anomalous&&r.resultAnomalies.length<30)r.resultAnomalies.push({fixture:M.fxId,comp:M.comp,result:fx.result||M.result});
  const comp=M.comp+(fx.event?'|'+fx.event:fx.stage==='associatequal'?'|qualifier':'');
  const c=r.competitions[comp]||(r.competitions[comp]={matches:0,abandoned:0,noResults:0,ties:0,draws:0,rows:{},scores:{},deathThree:{}});c.matches++;c.abandoned+=M.abandoned?1:0;c.noResults+=M.result?.noResult?1:0;c.ties+=M.result?.tie?1:0;c.draws+=anomalous?1:0;
@@ -9723,7 +9769,7 @@ function recordWhiteBall280(M,fx){
   }
  }
 }
-function whiteBallReport280(){return {method:'B280 actual delivery outcomes and final conditional ball-context weights; Developer Tools must be enabled. No historical delivery reconstruction. Super overs excluded from phase observations. Intent includes batting style; expected runs and boundary probability are conditional on scoring distribution, not unconditional forecasts. Last 3/5/10 windows overlap; do not sum them. Segment wickets are measured when first entered. Chase rate bands use pre-delivery required rate. Partial innings excluded from aggregates.',fields:DIAG280_FIELDS,scoreBands:{T20:['below100','100-129','130-159','160-189','190-219','220-249','250+'],OD:['below100','100-149','150-199','200-249','250-299','300-349','350+']},currentResultAnomalies:(game?.season?.fixtures||[]).filter(f=>f.result&&COMPS[f.comp]?.fmt!=='FC'&&(f.result.draw||(!f.result.winner&&!f.result.tie&&!f.result.noResult))).map(f=>({fixture:f.id,competition:f.comp,result:f.result})),retentionSeasons:DIAG280_HISTORY,seasons:game?.whiteBall280||[]};}
+function whiteBallReport280(){return {method:'B280/B281 actual delivery outcomes and final conditional ball-context weights. Season rows are separated by engineBuild (missing marker means B280); intent is the original tactical intent, not the additional B281 execution multiplier; Developer Tools must be enabled. No historical delivery reconstruction. Super overs excluded from phase observations. Intent includes batting style; expected runs and boundary probability are conditional on scoring distribution, not unconditional forecasts. Last 3/5/10 windows overlap; do not sum them. Segment wickets are measured when first entered. Chase rate bands use pre-delivery required rate. Partial innings excluded from aggregates.',fields:DIAG280_FIELDS,scoreBands:{T20:['below100','100-129','130-159','160-189','190-219','220-249','250+'],OD:['below100','100-149','150-199','200-249','250-299','300-349','350+']},currentResultAnomalies:(game?.season?.fixtures||[]).filter(f=>f.result&&COMPS[f.comp]?.fmt!=='FC'&&(f.result.draw||(!f.result.winner&&!f.result.tie&&!f.result.noResult))).map(f=>({fixture:f.id,competition:f.comp,result:f.result})),retentionSeasons:DIAG280_HISTORY,seasons:game?.whiteBall280||[]};}
 
 function recordPersistentCalibrationMatch(M){
   if(!game?.devTools||!M||M.abandoned||M.result?.noResult||!M.fxId||!PERSIST_CAL_FORMATS.includes(M.fmt))return;
@@ -9805,8 +9851,8 @@ function calibrationAuditPanel(){
   const venueStats=groundCalibrationReport();
   const venueRows=venueStats.filter(r=>r.matches>=1).slice(-12).reverse().map(r=>`<div class="kv"><span>${esc(r.year+' '+r.name)} · ${r.format} · ${r.matches} matches</span><span>${r.runsPerWicket??'–'} runs/wkt · ${r.averageFirst??'–'} 1st inns · ${r.sixShare??'–'}% sixes</span></div>`).join('');
   const historyRows=persistent.slice(-10).reverse().map(h=>{const f=h.formats.FC||{},o=h.formats.OD||{},t=h.formats.T20||{};return `<div class="kv"><span>${esc(h.season)} · ${h.matches} matches · ${esc(h.coverage)}</span><span>FC ${f.averageRuns??'–'} · OD ${o.averageRuns??'–'} · T20 ${t.averageRuns??'–'} avg</span></div>`;}).join('');
-  const phaseReport=whiteBallReport280(),latestPhase=phaseReport.seasons.find(r=>r.year===game.year);
-  const phaseNote=latestPhase?`${latestPhase.matches} limited-overs fixture observations · ${latestPhase.completeInnings} complete innings · ${latestPhase.partialInnings} partial or unobserved innings. Export the Match Engine Diagnostic for phase and chase details.`:'No B280 delivery observations yet. Complete a limited-overs match with Developer tools enabled.';
+  const phaseReport=whiteBallReport280(),latestPhase=phaseReport.seasons.find(r=>r.year===game.year&&r.engineBuild===281);
+  const phaseNote=latestPhase?`${latestPhase.matches} limited-overs fixture observations · ${latestPhase.completeInnings} complete innings · ${latestPhase.partialInnings} partial or unobserved innings. Export the Match Engine Diagnostic for phase and chase details.`:'No B281 delivery observations yet. Complete a limited-overs match with Developer tools enabled.';
   const summary=CALIBRATION_COMPS.map(id=>{
     const r=a.competitions[id];if(!r||!r.scheduled)return '';
     return `<div class="kv"><span>${esc(id==='CWC'?'ODI World Cup':COMPS[id]?.name||id)} · ${r.completed}/${r.scheduled} completed</span><span>${r.draws} draws · ${r.ties} ties · ${r.noResults} NR</span></div>`;
@@ -9820,7 +9866,7 @@ function calibrationAuditPanel(){
   return panel('Competition and AI calibration',
     `<div class="pb"><p class="s muted" style="margin-top:0">Read-only evidence from completed fixtures and current squads. Historical snapshots are recorded at season review, beginning with this build. Build 227 records first-class outcome context for newly started matches. Existing player ratings are never rewritten.</p>
     <button class="btn pri block" onclick="downloadCalibrationAudit()">Export calibration report (.json)</button></div>
-    <div class="mhead">Limited-overs delivery diagnostics · Build 280</div><div class="pb xs muted">${esc(phaseNote)}</div>    <div class="mhead">Career match scoring · persistent since Build 186</div>
+    <div class="mhead">Limited-overs delivery diagnostics · Build 281</div><div class="pb xs muted">${esc(phaseNote)}</div>    <div class="mhead">Career match scoring · persistent since Build 186</div>
     ${historyRows||'<div class="pb s muted">Collection begins with newly completed matches after this update. Existing completed seasons cannot be reconstructed.</div>'}
     <div class="pb xs muted">Average innings totals are shown by format. Partial seasons are labelled. Full batting-position aggregates and scoring bands are included in the exported report, without storing every scorecard.</div>
     <div class="mhead">Individual grounds · persistent since Build 188</div>${venueRows||'<div class="pb xs muted">Ground data begins with matches completed after this update.</div>'}
