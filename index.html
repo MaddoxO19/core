@@ -1570,7 +1570,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.222 Build 299', title: 'Live Field & Match Intelligence', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.223 Build 300', title: 'Live Field & Commentary Refinement', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -3635,18 +3635,33 @@ function fieldXY299(a,r,C=110){const t=a*Math.PI/180;return [C-Math.sin(t)*r,C+M
 function wicketLabel299(w){return `${pname(P(w.id))} · ${w.out.how} · ${w.pos}${w.out.fielder?' · '+pname(P(w.out.fielder)):''} · ${w.over} ov`;}
 function wicketMarkers299(rows){return rows.map((w,i)=>{const [x,y]=fieldXY299(w.a,w.r);return `<g><title>${esc(wicketLabel299(w))}</title><circle cx="${x}" cy="${y}" r="4.5" fill="#ef4444" stroke="#fecaca" stroke-width="1"/><text x="${x}" y="${y+2}" text-anchor="middle" font-size="5.5" fill="white">W</text></g>`;}).join('');}
 function wicketList299(cards){const rows=wicketRows299(cards),missing=cards.filter(c=>c.out&&!c.out.location299).length;return `<div style="text-align:left;margin-top:10px">${rows.length?`<details><summary class="xs" style="color:#fca5a5">Wickets · ${rows.length} mapped</summary>${rows.map(w=>`<div class="xs" style="padding:5px 0">${esc(wicketLabel299(w))}</div>`).join('')}</details>`:''}${missing?`<div class="xs muted">${missing} dismissal${missing===1?'':'s'} without recorded position</div>`:''}</div>`;}
+// Presentation only: infer a schematic endpoint from the exact selected phrase.
+// Generic defensive shots and unspecified extras deliberately have no endpoint.
+function commentaryLocation300(phrase,extra,layout){
+ const t=String(phrase).toLowerCase(), mirror=a=>layout.hand==='L'?(360-a)%360:a;
+ if(extra==='wd')return {a:mirror(195),r:16,delivery:true};
+ if(extra)return null;
+ if(/leaves it outside off|beaten outside off/.test(t))return {a:mirror(155),r:16,delivery:true};
+ if(/plays and misses/.test(t))return {a:180,r:13,delivery:true};
+ if(/back to the bowler/.test(t))return {a:0,r:34};
+ const pos=[['deep point','Deep point'],['point','Point'],['covers','Cover'],['cover','Cover'],['mid-off','Mid-off'],['mid-on','Mid-on'],['midwicket','Midwicket'],['square leg','Square leg']].find(x=>t.includes(x[0]));
+ if(pos){const f=layout.rows.find(x=>x.pos===pos[1]);const [a,r]=FIELD299[pos[1]];return f?{a:f.a,r:f.r}:{a:mirror(a),r};}
+ return null;
+}
 function fieldPanel299(M){
  const inn=curInn(M), last=inn.lastField299;
- const mode=ui.fieldView299==='next'?'next':'last';
  const current=P(inn.card[inn.striker]?.id), bowler=P(inn.curBowler);
- const layout=mode==='last'&&last?last.layout:fieldLayout299(M,inn,current,bowler);
- const event=mode==='last'?last:null;
+ const layout=last?last.layout:fieldLayout299(M,inn,current,bowler);
+ const event=last||null;
  const dots=layout.rows.map(f=>{const [x,y]=fieldXY299(f.a,f.r);return `<g><title>${esc(f.pos+' · '+pname(P(f.id)))}</title><circle cx="${x}" cy="${y}" r="3.4" fill="#e2e8f0" stroke="#64748b"/><text x="${x}" y="${y-5}" fill="#cbd5e1" font-size="6" text-anchor="middle">${esc(f.pos)}</text></g>`;}).join('');
- const end=event?.end, xy=end?fieldXY299(end.a,end.r):null, color=event?.wkt?'#ef4444':event?.sym==='6'?'#d9b54a':'#4ade80';
- const trail=xy?`<path d="M110 110 Q${(110+xy[0])/2} ${(110+xy[1])/2-8} ${xy[0]} ${xy[1]}" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="4 2"/><circle cx="${xy[0]}" cy="${xy[1]}" r="5" fill="${color}" stroke="white" stroke-width=".7"/>`:'';
- return `<div class="seg"><button class="${mode==='last'?'on':''}" onclick="setFieldView299('last')">Last ball</button><button class="${mode==='next'?'on':''}" onclick="setFieldView299('next')">Current field</button></div><div class="panel"><div class="pb center"><div class="b">${esc(teamName(inn.bowl))} · ${esc(TACTICS.field[layout.tactic]?.label||'Balanced')}</div><div class="xs muted">${esc(layout.phase)} · ${layout.hand==='L'?'Left':'Right'}-hand batter</div><svg class="wagon" viewBox="0 0 220 220" aria-label="Modelled field positions"><circle cx="110" cy="110" r="98" fill="#0f2a1e" stroke="#1f4d36"/><circle cx="110" cy="110" r="54" fill="none" stroke="#42634e" stroke-dasharray="3 3"/>${wagonPitchReference(110,110)}${trail}${dots}<circle cx="110" cy="110" r="3" fill="#d9b54a"/><circle cx="110" cy="140" r="3" fill="#d9b54a"/><text x="20" y="12" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Leg':'Off'}</text><text x="200" y="12" text-anchor="end" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Off':'Leg'}</text></svg><div class="xs muted">White: fielders · Gold: batters · Red: wicket</div>${event?`<div class="b" style="margin-top:10px;color:${event.wkt?'#fca5a5':'inherit'}">${esc(event.over+' · '+(event.wkt||event.sym))}</div><div class="xs">${esc(pname(P(event.batter))+' / '+pname(P(event.bowler)))}</div>${event.end?.pos?`<div class="xs">${esc(event.end.pos+(event.fielder?' · '+pname(P(event.fielder)):''))}</div>`:''}${!end?'<div class="xs muted">No recorded ball direction</div>':''}`:'<div class="xs muted">Projected field for the current coach plan. Bowler may change before delivery.</div>'}<details style="text-align:left;margin-top:12px"><summary class="xs">Fielding positions · ${layout.rows.length}</summary>${layout.rows.map(f=>`<div class="kv xs"><span>${esc(f.pos)}</span><span>${esc(pname(P(f.id)))}</span></div>`).join('')}</details>${wicketList299(inn.card)}<div class="xs muted" style="margin-top:10px">Modelled positions; existing coach tactics influence outcomes. Individual coordinates do not change wicket or run probabilities.</div></div></div>`;
+ const end=event?.end, xy=end?fieldXY299(end.a,end.r):null, color=event?.wkt?'#ef4444':event?.sym==='6'?'#d9b54a':event?.sym==='4'?'#4ade80':(event?.bat>0||/^[1235]$/.test(event?.sym||''))?'#7dd3fc':'#9ca3af';
+ const animate=!!event&&ui.fieldAnimate300===event;
+ if(animate)ui.fieldAnimate300=null;
+ const origin=end?.delivery?[110,144]:[110,110];
+ const path=xy?`M${origin[0]} ${origin[1]} ${end?.delivery?'L':'Q'+(110+xy[0])/2+' '+((110+xy[1])/2-8)} ${xy[0]} ${xy[1]}`:'';
+ const trail=xy?`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="4 2"/><circle cx="${xy[0]}" cy="${xy[1]}" r="5" fill="${color}" stroke="white" stroke-width=".7"/>${animate?`<circle r="2.8" fill="white"><animateMotion dur="0.4s" path="${path}" fill="freeze"/><animate attributeName="opacity" from="1" to="0" dur="0.4s" fill="freeze"/></circle>`:''}`:'';
+ return `<div class="panel"><div class="pb center"><div class="b">${esc(teamName(inn.bowl))} · ${esc(TACTICS.field[layout.tactic]?.label||'Balanced')}</div><div class="xs muted">${esc(({pp:'Powerplay',middle:'Middle Overs',death:'Death Overs',test:'First-class'})[layout.phase]||layout.phase)} · ${layout.hand==='L'?'Left':'Right'}-hand batter</div><svg class="wagon" viewBox="0 0 220 220" aria-label="Modelled field positions"><circle cx="110" cy="110" r="98" fill="#0f2a1e" stroke="#1f4d36"/><circle cx="110" cy="110" r="54" fill="none" stroke="#42634e" stroke-dasharray="3 3"/>${wagonPitchReference(110,110)}${trail}${dots}<circle cx="110" cy="110" r="3" fill="#d9b54a"/><circle cx="110" cy="140" r="3" fill="#d9b54a"/><text x="20" y="12" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Leg':'Off'}</text><text x="200" y="12" text-anchor="end" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Off':'Leg'}</text></svg><div class="xs muted">White: fielders · Gold: batters / sixes · Grey: dot / extras · Blue: runs · Green: four · Red: wicket</div>${event?`<div class="b" style="margin-top:10px;color:${event.wkt?'#fca5a5':'inherit'}">${esc(event.over+' · '+(event.wkt||event.sym))}</div><div class="xs">${esc(pname(P(event.batter))+' / '+pname(P(event.bowler)))}</div>${event.end?.pos?`<div class="xs">${esc(event.end.pos+(event.fielder?' · '+pname(P(event.fielder)):''))}</div>`:''}${event.text?`<div class="xs" style="margin-top:6px;line-height:1.5">${esc(event.text)}</div>`:''}`:'<div class="xs muted">Awaiting first recorded delivery.</div>'}<details style="text-align:left;margin-top:12px"><summary class="xs">Fielding positions · ${layout.rows.length}</summary>${layout.rows.map(f=>`<div class="kv xs"><span>${esc(f.pos)}</span><span>${esc(pname(P(f.id)))}</span></div>`).join('')}</details>${wicketList299(inn.card)}</div></div>`;
 }
-function setFieldView299(v){ui.fieldView299=v;const y=window.scrollY||0;render();window.scrollTo(0,y);}
 
 function dismissal(M, inn, bowler, sc, mix) {
   mix = mix || {};
@@ -3882,7 +3897,7 @@ function simBall(M) {
       }
     }
   }
-  if(M.fieldRules299===1 && (M.live||ev.wkt)) recordField299(M,inn,ev,batter,bowler,sc,fieldLayout299(M,inn,batter,bowler));
+  if((M.fieldRules299===1||M.live) && (M.live||ev.wkt)) recordField299(M,inn,ev,batter,bowler,sc,fieldLayout299(M,inn,batter,bowler));
   diagnosticBallAfter280(diagnostic280,ev);
   checkBallMilestones(M, inn, ev, bowler, sc);
   noteBallChance(M, inn, ev, batter, bowler);
@@ -3921,6 +3936,10 @@ function simBall(M) {
     // Break and drinks notes written by endOver belong after the ball that ended the over.
     const breakNotes = M.log.splice(0, M.log.length - logBefore);
     ev.text = commentary(M, inn, ev, bowler, batter, sc);
+    if(inn.lastField299){
+      const f=inn.lastField299; f.text=ev.text; f.over=`${ev.o}.${Math.min(6,ev.b)}`; f.bat=ev.bat;
+      if(!f.end)f.end=commentaryLocation300(ev.phrase||'',ev.extra,f.layout);
+    }
     ev.short = ev.chance || shortComm(M, inn, ev, bowler, batter, sc);
     ev.inn = M.innings.length; ev.score = `${inn.runs}/${inn.wkts}`; ev.bn = commentaryPlayerName(bowler);
     ev.cls = ev.chance ? 'chance' : ev.wkt ? 'w' : (ev.bat === 4 || ev.bat === 6) ? 'b' : '';
@@ -15251,8 +15270,9 @@ function liveStep(mode) {
   if (endInn && endInn.closed && !M.done && (M.fmt !== 'FC' ? M.innings.length >= 2 : predictNextBat(M) === null)) nextInnings(M);
   // Preserve the active scorecard or wagon-wheel innings and reading position.
   const beforeY = window.scrollY || document.documentElement.scrollTop || 0;
+  ui.fieldAnimate300=mode==='ball'&&guard===1&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?curInn(M)?.lastField299:null;
   commitCompletedLive();
-  autosave(); render(); window.scrollTo(0, beforeY); setTimeout(openPendingWeather, 0);
+  autosave(); render(); ui.fieldAnimate300=null; window.scrollTo(0, beforeY); setTimeout(openPendingWeather, 0);
 }
 // Build 158: the main live button follows the chosen step (ball or over); other choices are one-off jumps.
 function liveSkip(v) {
