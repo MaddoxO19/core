@@ -1571,7 +1571,7 @@ body.live-mode .actbar{display:none}
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
 let engineCache305 = null;
-const BUILD = { version: 'v0.9.246 Build 311.6', title: 'Consolidation and Recovery', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.247 Build 311.7', title: 'Final Engine Hardening', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2778,7 +2778,7 @@ function tacticsFor(M, teamId) {
 const ENGINE_FLAGS307=Object.freeze(['tacticalArchitecture289','fieldRules299','fieldRules303','fieldRules304','fieldGeometry3041','superOverRules290','outcomeRules','whiteBallEngine281','chaseCalibration285','engineCalibration287']);
 const ENGINE_PROFILES307=Object.freeze({position308:Object.freeze({id:'C3.1S-position-308',version:2}),production:Object.freeze({id:'C3.1S-production',version:1,rules:Object.freeze({tacticalArchitecture289:1,fieldRules299:1,fieldRules303:1,fieldRules304:1,fieldGeometry3041:1,superOverRules290:1,outcomeRules:227,whiteBallEngine281:285,chaseCalibration285:2,engineCalibration287:1})})});
 const PROFILE_STAGES311=Object.freeze([
- ['dismissalRules308','C3.1S-position-308',2],['dynamicField309','C3.1S-field-309',3],['dismissalCalibration3091','C3.1S-dismissal-309.1',4],['runoutRules3092','C3.1S-runout-309.2',5],['calibration311','C3.1S-calibration-311.1',6]
+ ['dismissalRules308','C3.1S-position-308',2],['dynamicField309','C3.1S-field-309',3],['dismissalCalibration3091','C3.1S-dismissal-309.1',4],['runoutRules3092','C3.1S-runout-309.2',5],['calibration311','C3.1S-calibration-311.1',6],['hardening3117','C3.1S-hardening-311.7',7]
 ].map(Object.freeze));
 function engineProfile307(M){
  const rules=Object.fromEntries(ENGINE_FLAGS307.map(k=>[k,M[k]??null]));
@@ -2798,7 +2798,7 @@ const checkedProfiles3071=new WeakSet(), profileDiagnostics3071=new WeakMap();
 function pinEngine307(M){
  if(!checkedProfiles3071.has(M)){
   const expected=engineProfile307(M),old=M.engineProfile307;
-  if(old){const differences=[...ENGINE_FLAGS307,'dismissalRules308','dynamicField309','dismissalCalibration3091','runoutRules3092','calibration311'].filter(k=>old.rules?.[k]!==expected.rules[k]);if(old.id!==expected.id)differences.push("id");if(old.version!==expected.version)differences.push("version");if(differences.length)profileDiagnostics3071.set(M,{differences,previousId:old.id,actualId:expected.id});}
+  if(old){const differences=[...ENGINE_FLAGS307,'dismissalRules308','dynamicField309','dismissalCalibration3091','runoutRules3092','calibration311','hardening3117'].filter(k=>old.rules?.[k]!==expected.rules[k]);if(old.id!==expected.id)differences.push("id");if(old.version!==expected.version)differences.push("version");if(differences.length)profileDiagnostics3071.set(M,{differences,previousId:old.id,actualId:expected.id});}
   M.engineProfile307=expected;checkedProfiles3071.add(M);
  }
  return M.engineProfile307;
@@ -2847,6 +2847,7 @@ function createMatch(fx) {
   M.dismissalCalibration3091 = 1;
   M.runoutRules3092 = 1;
   M.calibration311 = 1;
+  M.hardening3117 = 1;
   M.superOverRules290 = 1;
   rollConditions(M, fx);
   M.outcomeRules=227;
@@ -3759,7 +3760,7 @@ function spatialShot302(M,inn,ev,batter,bowler,layout,original){
  return {a:best.a,r:best.r};
 }
 function recordField299(M,inn,ev,batter,bowler,sc,layout){
- if(ev.wkt&&sc.out){const loc=wicketLocation299(M,inn,batter,bowler,sc.out,layout);if(loc){sc.out.location299=loc;if(ev.wkt==='run out'&&ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=sc.out.runout3092?.angle??loc.a;}}
+ if(ev.wkt&&sc.out){const loc=wicketLocation299(M,inn,batter,bowler,sc.out,layout);if(loc){sc.out.location299=loc;if(ev.wkt==='run out'&&ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=runoutRecord3117(sc.out)?.angle??loc.a;}}
  if(ev.field303?.pos&&ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=ev.field303.a;
  if(!M.live)return;
  let end=null;
@@ -3771,9 +3772,10 @@ function recordField299(M,inn,ev,batter,bowler,sc,layout){
  inn.lastField299={layout,end,batter:batter.id,bowler:bowler.id,sym:ev.sym,wkt:ev.wkt,extra:ev.extra,over:oversStr(inn.balls),fielder:sc.out?.fielder||ev.field303?.id||null};
 }
 // B311: map the recorded throw origin without changing historical dismissal data.
-function wicketRows299(cards){return cards.filter(c=>c.out?.location299).map(c=>{const out=c.out,r=out.how==='run out'?out.runout3092:null;return {id:c.id,out,...out.location299,...(r?.throwPosition&&Number.isFinite(r.angle)&&Number.isFinite(r.radius)?{a:r.angle,r:r.radius,pos:r.throwPosition}: {})};});}
+function runoutRecord3117(out){const r=out?.runout3092;if(!r)return null;return out.roles311?{...r,thrower:out.roles311.thrower??r.thrower,receiver:out.roles311.receiver??r.receiver??null}:r;}
+function wicketRows299(cards){return cards.filter(c=>c.out?.location299).map(c=>{const out=c.out,r=out.how==='run out'?runoutRecord3117(out):null;return {id:c.id,out,...out.location299,...(r?.throwPosition&&Number.isFinite(r.angle)&&Number.isFinite(r.radius)?{a:r.angle,r:r.radius,pos:r.throwPosition}: {})};});}
 function fieldXY299(a,r,C=110){const t=a*Math.PI/180;return [C-Math.sin(t)*r,C+Math.cos(t)*r];}
-function wicketLabel299(w){const r=w.out.how==='run out'?w.out.runout3092:null;const who=r?.thrower?' · '+pname(P(r.thrower))+(r.receiver&&r.receiver!==r.thrower?' / †'+pname(P(r.receiver)):''):w.out.fielder?' · '+pname(P(w.out.fielder)):'';return `${pname(P(w.id))} · ${w.out.how} · ${w.pos}${who} · ${w.over} ov`;}
+function wicketLabel299(w){const r=w.out.how==='run out'?runoutRecord3117(w.out):null;const who=r?.thrower?' · '+pname(P(r.thrower))+(r.receiver&&r.receiver!==r.thrower?' / †'+pname(P(r.receiver)):''):w.out.fielder?' · '+pname(P(w.out.fielder)):'';return `${pname(P(w.id))} · ${w.out.how} · ${w.pos}${who} · ${w.over} ov`;}
 function wicketMarkers299(rows){return rows.map((w,i)=>{const [x,y]=fieldDisplay3041(w.a,w.r);return `<g><title>${esc(wicketLabel299(w))}</title><circle cx="${x}" cy="${y}" r="4.5" fill="#ef4444" stroke="#fecaca" stroke-width="1"/><text x="${x}" y="${y+2}" text-anchor="middle" font-size="5.5" fill="white">W</text></g>`;}).join('');}
 function wicketList299(cards){const rows=wicketRows299(cards),missing=cards.filter(c=>c.out&&!c.out.location299).length;return `<div style="text-align:left;margin-top:10px">${rows.length?`<details><summary class="xs" style="color:#fca5a5">Wickets · ${rows.length} mapped</summary>${rows.map(w=>`<div class="xs" style="padding:5px 0">${esc(wicketLabel299(w))}</div>`).join('')}</details>`:''}${missing?`<div class="xs muted">${missing} dismissal${missing===1?'':'s'} without recorded position</div>`:''}</div>`;}
 // Presentation only: infer a schematic endpoint from the exact selected phrase.
@@ -3840,7 +3842,7 @@ function keeperRuns303(M,inn,ev,n,typ){
 // B308: sample an opportunity bearing first, then attribute it to a deployed fielder.
 // Hash sampling adds no gameplay RNG draws. This remains an outcome-first engine.
 // B309.2: retain striker-only scoring; select a thrower and optionally credit the keeper.
-function runoutCompleted3092(M,inn,ev){return (!inn.target||inn.target-inn.runs>2)&&fieldRoll303(M,inn,ev,'completed')<(M.calibration311===1?(M.fmt==='FC'?.15:.20):.12);}
+function runoutCompleted3092(M,inn,ev){return (!inn.target||inn.target-inn.runs>2)&&fieldRoll303(M,inn,ev,'completed')<(M.calibration311===1?(M.hardening3117===1?(M.fmt==='FC'?.18:.24):(M.fmt==='FC'?.15:.20)):.12);}
 function dismissalPosition308(M,inn,ev,batter,bowler,how){
  const layout=ev.layout311||fieldLayout299(M,inn,batter,bowler), spin=isSpin(bowler), fc=M.fmt==='FC', late=layout.phase==='death';
  const cordon=new Set(['Slip','Second slip','Third slip','Gully']);
@@ -3882,7 +3884,8 @@ const DISMISSAL_CAL311=Object.freeze({
  FC:Object.freeze({'bowled':.87,'lbw':.79,'caught':1.20,'caught behind':.98,'stumped':.76,'run out':.85,hazard:1.158,miss:1.39}),
  OD:Object.freeze({'bowled':.74,'lbw':.57,'caught':1.25,'caught behind':.97,'stumped':1.19,'run out':1.63,hazard:1.135,miss:1.34}),
  T20:Object.freeze({'bowled':.75,'lbw':.34,'caught':1.35,'caught behind':.87,'stumped':1.72,'run out':1.66,hazard:1.124,miss:1.23})});
-function dismissalCal311(M){return M.calibration311===1?DISMISSAL_CAL311[M.fmt]:M.dismissalCalibration3091===1?DISMISSAL_CAL3091[M.fmt]:null;}
+const DISMISSAL_CAL3117=Object.freeze({...DISMISSAL_CAL311,T20:Object.freeze({...DISMISSAL_CAL311.T20,stumped:1.60})});
+function dismissalCal311(M){return M.hardening3117===1&&M.calibration311===1?DISMISSAL_CAL3117[M.fmt]:M.calibration311===1?DISMISSAL_CAL311[M.fmt]:M.dismissalCalibration3091===1?DISMISSAL_CAL3091[M.fmt]:null;}
 function missChance3091(how,opportunity,skill,scale=1){
  const pos=opportunity?.pos;
  const base=how==='stumped'?.20:how==='caught behind'?.09:pos==='Bowler'?.165:['Slip','Second slip','Third slip','Gully'].includes(pos)?.22:['Short leg','Silly point'].includes(pos)?.325:(opportunity?.r||0)>=60?.215:.15;
@@ -3918,6 +3921,7 @@ function dismissal(M, inn, bowler, sc, mix, ev) {
   }
   sc.out = { how, bowler: how === 'run out' ? null : bowler.id, fielder, ...(ev?.runout3092?{runout3092:{...ev.runout3092}}:{}) };
   if(M.calibration311===1)sc.out.roles311={catcher:how==='caught'||how==='caught behind'?fielder:null,thrower:ev?.runout3092?.thrower??null,receiver:ev?.runout3092?.receiver??null,bowler:sc.out.bowler};
+  if(M.hardening3117===1&&sc.out.roles311&&sc.out.runout3092){delete sc.out.runout3092.thrower;delete sc.out.runout3092.receiver;}
   if (how !== 'run out') bowlerFig(inn, bowler.id).w++;
   inn.wkts++;
   inn.fow.push({ w: inn.wkts, r: inn.runs, ov: oversStr(inn.balls), id: sc.id });
@@ -4133,9 +4137,10 @@ function deliveryEvent306(M, inn, ev, sc, conceded, sequence) {
 const eventCache311=new WeakMap();
 function freezeEvent311(e){if(e&&typeof e==='object'){for(const v of Object.values(e))freezeEvent311(v);Object.freeze(e);}return e;}
 function sharedEvent311(M,inn,ev,sc,conceded){let e=eventCache311.get(ev);if(!e){e=freezeEvent311(deliveryEvent306(M,inn,ev,sc,conceded,null));eventCache311.set(ev,e);}return e;}
+// Each observer gets its own envelope; nested event data is recursively frozen and read-only.
 function emitDelivery306(M,inn,ev,sc,conceded) {
   const set=deliveryObservers306.get(observerRoot3062(M));if(!set)return;
-  for(const st of [...set]){try{callObserver3062(st,{...JSON.parse(JSON.stringify(sharedEvent311(M,inn,ev,sc,conceded))),sequence:++st.sequence});}catch(err){observerError3062(st,err,st.sequence);}}
+  for(const st of [...set]){try{callObserver3062(st,{...sharedEvent311(M,inn,ev,sc,conceded),sequence:++st.sequence});}catch(err){observerError3062(st,err,st.sequence);}}
 }
 function emitSudden3062(M,h,a){const set=deliveryObservers306.get(M);if(!set)return;for(const st of [...set])callObserver3062(st,{schema:1,kind:'suddenDeath',sequence:++st.sequence,fixture:M.fxId,...eventStamp3071(M),homeRuns:h,awayRuns:a});}
 // B306.1: optional streaming shadow reducer. Never writes to match or career state.
@@ -4216,6 +4221,7 @@ function simBallUncached305(M) {
   } else {
     sc.b++; bf.balls++; inn.balls++; M.balls++; inn.overBalls++; inn.part.b++;
     const hazard3091=dismissalCal311(M)?.hazard??1;
+    // FC intentionally retains the existing [0,1] probability domain; no evidence-based FC phase bounds yet.
     const bounds311=M.calibration311===1&&!M.superOver?WHITE_BALL_BOUNDS287[M.fmt]:null;
     const wicketChance311=bounds311?clamp(ctx.pW*hazard3091,bounds311[0]*hazard3091,bounds311[1]*hazard3091):Math.min(1,ctx.pW*hazard3091);
     if (rand() < wicketChance311) {
@@ -4449,7 +4455,7 @@ function dismissText(out) {
     case 'caught': return out.fielder === out.bowler ? 'c & b ' + b : `c ${f} b ${b}`;
     case 'caught behind': return `c †${f} b ${b}`;
     case 'stumped': return `st †${f} b ${b}`;
-    case 'run out': { const r=out.runout3092; return r?.thrower&&r.receiver&&r.thrower!==r.receiver ? `run out (${P(r.thrower).last}/†${P(r.receiver).last})` : `run out (${f})`; }
+    case 'run out': { const r=runoutRecord3117(out); return r?.thrower&&r.receiver&&r.thrower!==r.receiver ? `run out (${P(r.thrower).last}/†${P(r.receiver).last})` : `run out (${f})`; }
   }
   return out.how;
 }
@@ -4548,7 +4554,7 @@ function presentationDismissal310(event){
 }
 function commentary(M, inn, ev, bowler, batter, sc) {
   const head = `${ev.o}.${Math.min(6, ev.b)} ${commentaryPlayerName(bowler)} to ${commentaryPlayerName(batter)}, `;
-  if(ev.field303?.type==='drop'||ev.field303?.type==='missedStumping')return head+(ev.field303.type==='drop'?'Dropped catch by ':'Missed stumping by ')+commentaryPlayerName(P(ev.field303.id))+(ev.field303.pos?' at '+ev.field303.pos.toLowerCase():'')+'. No run.';
+  if(ev.field303?.type==='drop'||ev.field303?.type==='missedStumping')return head+(ev.field303.type==='drop'?'Dropped catch by ':'Missed stumping by ')+commentaryPlayerName(P(ev.field303.id))+(ev.field303.pos?' at '+ev.field303.pos.toLowerCase():ev.field303.type==='missedStumping'?' standing up':' behind the stumps')+'. No run.';
   if (ev.wkt) return head + (ev.runs?`${ev.runs} completed runs. `:'')+`OUT! ${commentaryPlayerName(batter)} ${dismissText(sc.out)} for ${sc.r} (${sc.b}). ${inn.runs}/${inn.wkts}.`+(ev.presentation310?.dismissal?' '+presentationDismissal310(ev.presentation310):'');
   if (ev.extra === 'wd') return head + (ev.field303?.type==='keeperError'?'wide, the keeper fumbles and it reaches the boundary for five wides.':ev.field303?.type==='keeperSave'?'wide, well stopped by the keeper.':ev.runs > 1 ? 'wide and it races away for five wides.' : 'wide, drifting down leg.');
   if (ev.extra === 'nb') return head + 'no-ball, overstepped' + (ev.bat ? `, and ${ev.bat} off the bat.` : '.');
