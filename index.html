@@ -1570,7 +1570,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.226 Build 303', title: 'Fielding & Running Intelligence', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.227 Build 304', title: 'Fielding Interception & Spatial Integrity', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -2775,6 +2775,7 @@ function createMatch(fx) {
   M.tacticalArchitecture289 = 1;
   M.fieldRules299 = 1;
   M.fieldRules303 = 1;
+  M.fieldRules304 = 1;
   M.superOverRules290 = 1;
   rollConditions(M, fx);
   M.outcomeRules=227;
@@ -3633,7 +3634,14 @@ function spatialShot302(M,inn,ev,batter,bowler,layout,original){
   const a=mirror((base+d+360)%360), [x,y]=fieldXY299(a,r,0);
   let clearance=100, finish=100;
   for(const [fx,fy] of field){const t=Math.max(0,Math.min(1,(fx*x+fy*y)/(r*r)));clearance=Math.min(clearance,Math.hypot(fx-t*x,fy-t*y));finish=Math.min(finish,Math.hypot(fx-x,fy-y));}
-  const score=n===6?-Math.abs(d-(h-.5)*30):Math.min(clearance,24)*(n===1?.65:1.5)+Math.min(finish,30)*(n===1?.15:.55)-Math.abs(d)*.12+hash01(`${h}:${d}:${r}`)*4;
+  let score=n===6?-Math.abs(d-(h-.5)*30):Math.min(clearance,24)*(n===1?.65:1.5)+Math.min(finish,30)*(n===1?.15:.55)-Math.abs(d)*.12+hash01(`${h}:${d}:${r}`)*4;
+  if(M.fieldRules304&&n>=2&&n<=4){
+   // Prefer a genuine gap rather than a line through a close or ring fielder.
+   for(const f of layout.rows){if(f.pos==='Keeper'||f.pos==='Bowler'||f.r>54)continue;
+    const [fx,fy]=fieldXY299(f.a,f.r,0),t=(fx*x+fy*y)/(r*r);
+    if(t>0&&t<1){const dist=Math.hypot(fx-t*x,fy-t*y);score-=Math.max(0,10-dist)*2;}
+   }
+  }
   if(!best||score>best.score)best={a,r,score};
  }}
  return {a:best.a,r:best.r};
@@ -3644,7 +3652,7 @@ function recordField299(M,inn,ev,batter,bowler,sc,layout){
  if(!M.live)return;
  let end=null;
  if(ev.wkt&&sc.out?.location299)end=sc.out.location299;
- else if(ev.field303?.pos){end={a:ev.field303.a,r:ev.field303.type==='misfield'&&ev.bat===4?98:ev.field303.r,pos:ev.field303.pos};if(ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=end.a;}
+ else if(ev.field303?.pos){end={a:ev.field303.a,r:ev.field303.endR??(ev.field303.type==='misfield'&&ev.bat===4?98:ev.field303.r),pos:ev.field303.pos};if(ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=end.a;}
  else if(ev.field303?.type==='drop'||ev.field303?.type==='missedStumping'){const f=layout.rows.find(x=>x.id===ev.field303.id);if(f)end={a:f.a,r:f.r,pos:f.pos};}
  else if(ev.bat>0){const shot=ev.zone&&sc.shots?.[sc.shots.length-1];if(shot){end=spatialShot302(M,inn,ev,batter,bowler,layout,shot[0]);shot[0]=end.a;}}
  // Dot balls and extras without a recorded direction are not invented.
@@ -3687,6 +3695,8 @@ function fieldPanel299(M){
 // B303: bounded outcome changes, applied identically in live and fast matches.
 function fieldRoll303(M,inn,ev,tag){return hash01(`303:${M.fxId}:${M.innings.length}:${inn.balls}:${ev.o}:${ev.b}:${inn.ext.w}:${inn.ext.nb}:${ev.batter}:${ev.bowler}:${tag}`);}
 function skill303(id,key){return Math.max(0,Math.min(1,((P(id)?.sk?.[key]??60)-RATING_SHIFT-20)/80));}
+// B304: conservative depth-aware cap for a successful clean interception.
+function cleanSave304(br,r){return Math.min(br-1,r<=34?0:r<=54?1:r<=72?2:3);}
 function fieldRun303(M,inn,ev,batter,bowler,br,zone,a,layout){
  if(br<1||br===6||br>4)return br;
  const radius=br===4?98:br===3?88:br===2?76:52;
@@ -3700,9 +3710,9 @@ function fieldRun303(M,inn,ev,batter,bowler,br,zone,a,layout){
  const skill=skill303(nearest.id,'field'), roll=fieldRoll303(M,inn,ev,'intercept');
  const reach=(1-nearest.d/14), stop=(.025+.09*skill)*reach, error=(.012+.055*(1-skill))*reach;
  let n=br, type=null;
- if(roll<stop){n=br===4?2:br-1;type='save';}
+ if(roll<stop){n=M.fieldRules304?cleanSave304(br,nearest.r):(br===4?2:br-1);type='save';}
  else if(br<4&&roll>1-error){n=br===3?4:br+1;type='misfield';}
- if(type)ev.field303={type,id:nearest.id,pos:nearest.pos,a:nearest.a,r:nearest.r,original:br};
+ if(type){ev.field303={type,id:nearest.id,pos:nearest.pos,a:nearest.a,r:nearest.r,original:br};if(M.fieldRules304){ev.field303.endR=type==='misfield'?Math.max(nearest.r,n===4?98:n===3?88:n===2?70:52):nearest.r;}}
  return n;
 }
 function keeperRuns303(M,inn,ev,n,typ){
@@ -4258,7 +4268,7 @@ function commentary(M, inn, ev, bowler, batter, sc) {
     : rand());
   if(ev.field303?.type==='save'||ev.field303?.type==='misfield'){
     const f=ev.field303;ev.phrase=(f.type==='save'?'well fielded by ':'misfield by ')+commentaryPlayerName(P(f.id))+' at '+f.pos.toLowerCase()+(ev.bat?' for '+ev.bat+' run'+(ev.bat===1?'':'s'):'; no run');
-  }else resolveDot301(M,inn,ev,batter,bowler);
+  }else if(M.fieldRules304&&ev.bat>=2&&ev.bat<=3){ev.phrase='places it into the gap for '+(ev.bat===2?'two':'three');}else resolveDot301(M,inn,ev,batter,bowler);
   let t = ev.bat === 4 ? `FOUR, ${ev.phrase.replace(/ for four$/, '')}.` : ev.bat === 6 ? `SIX, ${ev.phrase.replace(/ for six$/, '')}.` : `${ev.phrase}.`;
   if (ev.bat < 4 && sc.r >= 50 && sc.r - ev.bat < 50) t += ` That brings up a fifty for ${commentaryPlayerName(batter)}.`;
   if (sc.r >= 100 && sc.r - ev.bat < 100) t += ` HUNDRED for ${commentaryPlayerName(batter)}! A superb innings.`;
