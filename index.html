@@ -1570,7 +1570,7 @@ body.live-mode .actbar{display:none}
    ========================================================================= */
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
-const BUILD = { version: 'v0.9.223 Build 300', title: 'Live Field & Commentary Refinement', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.224 Build 301', title: 'Fielding Accuracy & Commentary Intelligence', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -3654,13 +3654,13 @@ function fieldPanel299(M){
  const layout=last?last.layout:fieldLayout299(M,inn,current,bowler);
  const event=last||null;
  const dots=layout.rows.map(f=>{const [x,y]=fieldXY299(f.a,f.r);return `<g><title>${esc(f.pos+' · '+pname(P(f.id)))}</title><circle cx="${x}" cy="${y}" r="3.4" fill="#e2e8f0" stroke="#64748b"/><text x="${x}" y="${y-5}" fill="#cbd5e1" font-size="6" text-anchor="middle">${esc(f.pos)}</text></g>`;}).join('');
- const end=event?.end, xy=end?fieldXY299(end.a,end.r):null, color=event?.wkt?'#ef4444':event?.sym==='6'?'#d9b54a':event?.sym==='4'?'#4ade80':(event?.bat>0||/^[1235]$/.test(event?.sym||''))?'#7dd3fc':'#9ca3af';
+ const end=event?.end, xy=end?fieldXY299(end.a,end.r):null, color=event?.wkt?'#ef4444':event?.extra?'#fb923c':event?.sym==='6'?'#d9b54a':event?.sym==='4'?'#4ade80':(event?.bat>0||/^[1235]$/.test(event?.sym||''))?'#7dd3fc':'#9ca3af';
  const animate=!!event&&ui.fieldAnimate300===event;
  if(animate)ui.fieldAnimate300=null;
  const origin=end?.delivery?[110,144]:[110,110];
  const path=xy?`M${origin[0]} ${origin[1]} ${end?.delivery?'L':'Q'+(110+xy[0])/2+' '+((110+xy[1])/2-8)} ${xy[0]} ${xy[1]}`:'';
  const trail=xy?`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="4 2"/><circle cx="${xy[0]}" cy="${xy[1]}" r="5" fill="${color}" stroke="white" stroke-width=".7"/>${animate?`<circle r="2.8" fill="white"><animateMotion dur="0.4s" path="${path}" fill="freeze"/><animate attributeName="opacity" from="1" to="0" dur="0.4s" fill="freeze"/></circle>`:''}`:'';
- return `<div class="panel"><div class="pb center"><div class="b">${esc(teamName(inn.bowl))} · ${esc(TACTICS.field[layout.tactic]?.label||'Balanced')}</div><div class="xs muted">${esc(({pp:'Powerplay',middle:'Middle Overs',death:'Death Overs',test:'First-class'})[layout.phase]||layout.phase)} · ${layout.hand==='L'?'Left':'Right'}-hand batter</div><svg class="wagon" viewBox="0 0 220 220" aria-label="Modelled field positions"><circle cx="110" cy="110" r="98" fill="#0f2a1e" stroke="#1f4d36"/><circle cx="110" cy="110" r="54" fill="none" stroke="#42634e" stroke-dasharray="3 3"/>${wagonPitchReference(110,110)}${trail}${dots}<circle cx="110" cy="110" r="3" fill="#d9b54a"/><circle cx="110" cy="140" r="3" fill="#d9b54a"/><text x="20" y="12" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Leg':'Off'}</text><text x="200" y="12" text-anchor="end" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Off':'Leg'}</text></svg><div class="xs muted">White: fielders · Gold: batters / sixes · Grey: dot / extras · Blue: runs · Green: four · Red: wicket</div>${event?`<div class="b" style="margin-top:10px;color:${event.wkt?'#fca5a5':'inherit'}">${esc(event.over+' · '+(event.wkt||event.sym))}</div><div class="xs">${esc(pname(P(event.batter))+' / '+pname(P(event.bowler)))}</div>${event.end?.pos?`<div class="xs">${esc(event.end.pos+(event.fielder?' · '+pname(P(event.fielder)):''))}</div>`:''}${event.text?`<div class="xs" style="margin-top:6px;line-height:1.5">${esc(event.text)}</div>`:''}`:'<div class="xs muted">Awaiting first recorded delivery.</div>'}<details style="text-align:left;margin-top:12px"><summary class="xs">Fielding positions · ${layout.rows.length}</summary>${layout.rows.map(f=>`<div class="kv xs"><span>${esc(f.pos)}</span><span>${esc(pname(P(f.id)))}</span></div>`).join('')}</details>${wicketList299(inn.card)}</div></div>`;
+ return `<div class="panel"><div class="pb center"><div class="b">${esc(teamName(inn.bowl))} · ${esc(TACTICS.field[layout.tactic]?.label||'Balanced')}</div><div class="xs muted">${esc(({pp:'Powerplay',middle:'Middle Overs',death:'Death Overs',test:'First-class'})[layout.phase]||layout.phase)} · ${layout.hand==='L'?'Left':'Right'}-hand batter</div><svg class="wagon" viewBox="0 0 220 220" aria-label="Modelled field positions"><circle cx="110" cy="110" r="98" fill="#0f2a1e" stroke="#1f4d36"/><circle cx="110" cy="110" r="54" fill="none" stroke="#42634e" stroke-dasharray="3 3"/>${wagonPitchReference(110,110)}${dots}<circle cx="110" cy="110" r="3" fill="#c084fc"/><circle cx="110" cy="140" r="3" fill="#c084fc"/>${trail}<text x="20" y="12" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Leg':'Off'}</text><text x="200" y="12" text-anchor="end" font-size="8" fill="#8ea7b8">${layout.hand==='L'?'Off':'Leg'}</text></svg><div class="xs muted" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;text-align:left;max-width:260px;margin:0 auto">${[['#e2e8f0','Fielders'],['#c084fc','Batters'],['#9ca3af','Dot balls'],['#7dd3fc','1–3 runs'],['#4ade80','Fours'],['#d9b54a','Sixes'],['#ef4444','Wickets'],['#fb923c','Extras']].map(([c,t])=>`<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:${c};flex:none"></span>${t}</span>`).join('')}</div>${event?`<div class="b" style="margin-top:10px;color:${event.wkt?'#fca5a5':'inherit'}">${esc(event.over+' · '+(event.wkt||event.sym))}</div><div class="xs">${esc(pname(P(event.batter))+' / '+pname(P(event.bowler)))}</div>${event.end?.pos?`<div class="xs">${esc(event.end.pos+(event.fielder?' · '+pname(P(event.fielder)):''))}</div>`:''}${event.text?`<div class="xs" style="margin-top:6px;line-height:1.5">${esc(event.text)}</div>`:''}`:'<div class="xs muted">Awaiting first recorded delivery.</div>'}<details style="text-align:left;margin-top:12px"><summary class="xs">Fielding positions · ${layout.rows.length}</summary>${layout.rows.map(f=>`<div class="kv xs"><span>${esc(f.pos)}</span><span>${esc(pname(P(f.id)))}</span></div>`).join('')}</details>${wicketList299(inn.card)}</div></div>`;
 }
 
 function dismissal(M, inn, bowler, sc, mix) {
@@ -4158,6 +4158,23 @@ function shortComm(M, inn, ev, bowler, batter, sc) {
   else if (sc.r >= 50 && sc.r - ev.bat < 50) t += `. Fifty for ${commentaryPlayerName(batter)}`;
   return t;
 }
+// B301: resolve generic contact against the recorded field, without gameplay RNG.
+function resolveDot301(M,inn,ev,batter,bowler){
+ if(ev.bat||ev.extra||ev.wkt)return;
+ const f=inn.lastField299;
+ if(!f?.layout)return;
+ const generic=ev.phrase==='defends'||ev.phrase==='pushes it straight to a fielder';
+ const back=ev.phrase==='blocks it back to the bowler';
+ if(!generic&&!back)return;
+ const close=['Point','Cover','Mid-off','Mid-on','Midwicket','Square leg','Bowler'];
+ const rows=f.layout.rows.filter(x=>back?x.pos==='Bowler':close.includes(x.pos));
+ if(!rows.length)return;
+ const h=hash01(`dot301:${M.fxId}:${M.innings.length}:${ev.o}:${ev.b}:${batter.id}:${bowler.id}`);
+ const target=rows[Math.floor(h*rows.length)];
+ f.end={a:target.a,r:target.r,pos:target.pos}; f.fielder=target.id;
+ if(generic){const name=h<0.22&&P(target.id)?commentaryPlayerName(P(target.id))+' at ':'';
+ ev.phrase=(ev.phrase==='defends'?'defends towards ':'pushes it straight to ')+name+target.pos.toLowerCase()+' for no run';}
+}
 function commentary(M, inn, ev, bowler, batter, sc) {
   const head = `${ev.o}.${Math.min(6, ev.b)} ${commentaryPlayerName(bowler)} to ${commentaryPlayerName(batter)}, `;
   if (ev.wkt) return head + `OUT! ${commentaryPlayerName(batter)} ${dismissText(sc.out)} for ${sc.r} (${sc.b}). ${inn.runs}/${inn.wkts}.`;
@@ -4167,6 +4184,7 @@ function commentary(M, inn, ev, bowler, batter, sc) {
   ev.phrase = shotPhrase(inn, ev, bowler, M.engineCalibration287===1
     ? hash01(`commentary:${M.fxId}:${M.innings.length}:${inn.balls}:${inn.overNo}:${inn.overBalls}:${batter.id}:${bowler.id}:${ev.bat}`)
     : rand());
+  resolveDot301(M,inn,ev,batter,bowler);
   let t = ev.bat === 4 ? `FOUR, ${ev.phrase.replace(/ for four$/, '')}.` : ev.bat === 6 ? `SIX, ${ev.phrase.replace(/ for six$/, '')}.` : `${ev.phrase}.`;
   if (ev.bat < 4 && sc.r >= 50 && sc.r - ev.bat < 50) t += ` That brings up a fifty for ${commentaryPlayerName(batter)}.`;
   if (sc.r >= 100 && sc.r - ev.bat < 100) t += ` HUNDRED for ${commentaryPlayerName(batter)}! A superb innings.`;
