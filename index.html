@@ -1571,7 +1571,7 @@ body.live-mode .actbar{display:none}
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
 let engineCache305 = null;
-const BUILD = { version: 'v0.9.288 Build 317A.D1.B3 test', title: 'Ecosystem anchor and engine update 7 (engine test mode)', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.289 Build 317A.D1.B3 test', title: 'Ecosystem anchor and engine update 8 (engine test mode)', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -3734,6 +3734,9 @@ function wicketLocation299(M,inn,batter,bowler,out,layout){
  if(!out)return null;
  let f=layout.rows.find(x=>x.id===out.fielder);
  if(out.how==='bowled'||out.how==='lbw')f={pos:'Striker',a:0,r:0};
+ if(!f&&out.how==='run out'){const ro=runoutRecord3117(out);f=ro&&Number.isFinite(ro.angle)&&Number.isFinite(ro.radius)?{pos:ro.throwPosition||'Run out',a:ro.angle,r:ro.radius}:{pos:out.fielder&&bowler&&out.fielder===bowler.id?'Bowler':'Non-striker end',a:180,r:.18};}
+ if(!f&&out.fielder&&bowler&&out.fielder===bowler.id)f={pos:'Bowler',a:180,r:.18};
+ if(!f&&(out.how==='caught behind'||out.how==='stumped'))f={pos:'Keeper',a:0,r:.12};
  if(!f)return null;
  return {pos:f.pos,a:f.a,r:f.r,hand:layout.hand,over:oversStr(inn.balls),model:299};
 }
@@ -3761,7 +3764,8 @@ function spatialShot302(M,inn,ev,batter,bowler,layout,original){
  return {a:best.a,r:best.r};
 }
 function recordField299(M,inn,ev,batter,bowler,sc,layout){
- if(ev.wkt&&sc.out){const loc=wicketLocation299(M,inn,batter,bowler,sc.out,layout);if(loc){sc.out.location299=loc;if(ev.wkt==='run out'&&ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=runoutRecord3117(sc.out)?.angle??loc.a;}}
+ const oc338=ev.wkt?(sc.out&&!sc.out.location299?sc:(inn.card||[]).find(c=>c.out&&!c.out.location299)):null;
+ if(oc338){const loc=wicketLocation299(M,inn,batter,bowler,oc338.out,layout);if(loc){oc338.out.location299=loc;if(ev.wkt==='run out'&&ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=runoutRecord3117(oc338.out)?.angle??loc.a;}}
  if(ev.field303?.pos&&ev.bat&&sc.shots?.length)sc.shots[sc.shots.length-1][0]=ev.field303.a;
  if(!M.live)return;
  let end=null;
@@ -4238,8 +4242,8 @@ function bowlingStages313(input){
  const lateral=lim(targetX+normal('lateral')*sigma,-1.8,1.8),pitchLength=lim(targetLength+normal('lengthError')*(.35+2.0*(1-acc))*(1+.3*fatigue),0,15);
  const base=({RF:141,LF:141,RFM:130,LFM:130,RM:116,OB:85,LB:83,SLA:84})[t]??110;
  const speed=lim(base+(skill-.6)*10+normal('speed')*(spin?3:4)-(variation==='slower'?18:variation==='cutter'?8:0)+(variation==='quicker'?7:0)-5*fatigue-4*(1-fitness),spin?65:80,spin?105:160);
- const fresh=Math.max(0,1-b.ballAgeOvers/(b.swingLife336??35)),green=(b.pitch==='green'?1.35:b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
- const dry=(['dry','cracked'].includes(b.pitch)?1.4:b.pitch==='green'?.75:1)*(b.turnRes336??1);
+ const fresh=Math.max(0,1-b.ballAgeOvers/(b.swingLife336??35)),green=(b.pitch==='green'?(b.greenSeam336??1.35):b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
+ const dry=(['dry','cracked'].includes(b.pitch)?(b.pitch==='cracked'?(b.crackedTurn336??1.4):(b.dryTurn336??1.4)):b.pitch==='green'?.75:1)*(b.turnRes336??1);
  const hand=input.batter.hand==='L'?-1:1,arm=['LF','LFM','SLA'].includes(t)?-1:1;
  const spinSign=(t==='OB'? -1:1)*(variation==='googly'?-1:1)*hand;
  const swing=spin?0:lim((u('swingDir')<.5?-1:1)*(.02+.25*skill)*fresh*cloud*(variation==='swing'?1.7:.65),-.65,.65);
@@ -6000,8 +6004,8 @@ function bowlingStagesD1B1(input){
  const pitchLength=lim(targetLength+dn('lengthErrorScatter')*(.35+2.0*(1-acc))*(1+.3*fatigue),0,15);
  const base=({RF:141,LF:141,RFM:130,LFM:130,RM:116,OB:85,LB:83,SLA:84})[t]??110;
  const speed=lim(base+(skill-.6)*10+dn('speedScatter')*(spin?3:4)-(variation==='slower'?18:variation==='cutter'?8:0)+(variation==='quicker'?7:0)-5*fatigue-4*(1-fitness),spin?65:80,spin?105:160);
- const fresh=Math.max(0,1-b.ballAgeOvers/(b.swingLife336??35)),green=(b.pitch==='green'?1.35:b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
- const dry=(['dry','cracked'].includes(b.pitch)?1.4:b.pitch==='green'?.75:1)*(b.turnRes336??1);
+ const fresh=Math.max(0,1-b.ballAgeOvers/(b.swingLife336??35)),green=(b.pitch==='green'?(b.greenSeam336??1.35):b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
+ const dry=(['dry','cracked'].includes(b.pitch)?(b.pitch==='cracked'?(b.crackedTurn336??1.4):(b.dryTurn336??1.4)):b.pitch==='green'?.75:1)*(b.turnRes336??1);
  const hand=input.batter.hand==='L'?-1:1,arm=['LF','LFM','SLA'].includes(t)?-1:1;
  const spinSign=(t==='OB'? -1:1)*(variation==='googly'?-1:1)*hand;
  const movementPlan=spin?'straight':(variation==='swing'||(b.ballAgeOvers<P.swingPlanFreshOvers&&skill>=P.swingPlanMinSkill))?((du('movementPlan')<P.preferredDirectionWeight)===(line==='off'||line==='wide')?'away':'in'):'straight';
@@ -6662,7 +6666,7 @@ function stagedTrace3161(M,inn,ev,sc,conceded,before){
  for(const st of [...set])callObserver3062(st,{...trace,sequence:++st.sequence});
 }
 // BEGIN D1 ENGINE TEST MODE (Claude). Opt-in career setting game.d1Test336; applies only to the user's team's matches.
-const D1_TEST_TUNING336={settleHead:{FC:10,OD:8,T20:8},swingLife:{FC:35,OD:14,T20:8},ppRampOvers:3,ph:{FC:{new:0,old:0},OD:{pp:.3,middle:.35,death:.6},T20:{pp:.25,middle:.05,death:.82}},seamK:3.0,turnK:2.0,batK:0.6,drive:{FC:1.05,OD:.97,T20:1.01},legBye:{FC:.14,OD:.16,T20:.16},byeMiss:.6,runBye:{FC:0,OD:.04,T20:.06}};
+const D1_TEST_TUNING336={greenSeam:1.2,dryTurn:1.25,crackedTurn:1.3,settleHead:{FC:10,OD:8,T20:8},swingLife:{FC:35,OD:14,T20:8},ppRampOvers:3,ph:{FC:{new:0,old:0},OD:{pp:.3,middle:.35,death:.6},T20:{pp:.25,middle:.05,death:.82}},seamK:3.0,turnK:2.0,batK:0.6,drive:{FC:1.05,OD:.97,T20:1.01},legBye:{FC:.14,OD:.16,T20:.16},byeMiss:.6,runBye:{FC:0,OD:.04,T20:.06}};
 function d1TestOn336(M){if(M.d1Test336===undefined)M.d1Test336=!!(game&&game.d1Test336&&(isUserTeam(M.home)||isUserTeam(M.away)));return M.d1Test336;}
 function d1TestBall336(M,inn,batter,bowler,ctx,sc){
  M.d1Idx336=(M.d1Idx336||0)+1;
@@ -6682,7 +6686,7 @@ function d1TestBall336(M,inn,batter,bowler,ctx,sc){
  const cf=k=>{try{return M.cond?condFactor(M,k):1;}catch(e){return 1;}},base=k=>(PITCHES[pk]?.[k]??1)*(SKIES[sk]?.[k]??1);
  const paceRes=Math.max(.8,Math.min(1.25,cf('pace')/base('pace'))),spinRes=Math.max(.8,Math.min(1.25,cf('spin')/base('spin'))),batF=Math.max(.8,Math.min(1.25,cf('bat')));
  const ci=compactInput317A2(src,{...state,profile:RESOLUTION_PROFILE317A2},intent),cal=CALIBRATION317A62[fm],drive=TM.drive[fm]*Math.pow(batF,TM.batK);
- const head=TM.settleHead[fm]||0;const input={...ci,battingInput:{...ci.battingInput,ballsFaced:(ci.battingInput.ballsFaced||0)+head},bowlingInput:{...ci.bowlingInput,swingLife336:TM.swingLife[fm]||35,seamRes336:Math.pow(paceRes,TM.seamK),turnRes336:Math.pow(spinRes,TM.turnK)},calibration317A62:{...cal,drive:cal.drive*drive,defence:cal.defence*Math.pow(batF,TM.batK)}};
+ const head=TM.settleHead[fm]||0;const input={...ci,battingInput:{...ci.battingInput,ballsFaced:(ci.battingInput.ballsFaced||0)+head},bowlingInput:{...ci.bowlingInput,greenSeam336:TM.greenSeam,dryTurn336:TM.dryTurn,crackedTurn336:TM.crackedTurn,swingLife336:TM.swingLife[fm]||35,seamRes336:Math.pow(paceRes,TM.seamK),turnRes336:Math.pow(spinRes,TM.turnK)},calibration317A62:{...cal,drive:cal.drive*drive,defence:cal.defence*Math.pow(batF,TM.batK)}};
  const stages=evaluateStagesD1B3(input);
  let e=scoreDelivery317A3(state,input,stages).event;
  const L=stages.laws,ph2=L?.physical,h=k=>hash01('d1x336:'+M.fxId+':'+innNo+':'+M.d1Idx336+':'+k);
@@ -7974,9 +7978,10 @@ function ensureIntlSquad(nat) {
 // New careers only (game.eco337). Fictional worlds are aligned at creation; every career then steers future
 // intake (international debutants, draft prospects, club recruits) and international turnover towards the anchors.
 // No existing player is re-rated after creation.
-const ECO_ANCHOR337=Object.freeze({"DOM":{"PACE":75.4,"SPIN":77.1,"BAT":78.1,"AR":74.8,"WK":79},"NAT":{"IND":[88.5,87.6,85.8],"ENG":[87.9,88.7,85.9],"SA":[86.5,85.3,85.1],"NZ":[84.7,85.6,84.4],"PAK":[83.7,85.8,84.1],"SL":[78.3,78.5,77.7],"WI":[79.8,78.5,79.8],"AFG":[80.5,80.7,82.5],"BAN":[81.6,80.5,79.9],"IRE":[75.9,77,78.7],"ZIM":[78.7,77.4,77.7],"SCO":[75.6,77,78.5],"NED":[75.7,76.1,75.5],"NEP":[78.3,78.4,77.4],"USA":[73.9,74.5,75.6],"CAN":[75.3,75.9,76],"NAM":[75.1,75.8,76.6],"OMA":[75.2,75.7,75.9],"UAE":[75.6,76.2,75.3]},"DOM_SD":{"PACE":3.82,"SPIN":3.83,"BAT":5.26,"AR":3.64,"WK":3.62}});
+const ECO_ANCHOR337=Object.freeze({"DOM":{"PACE":75.4,"SPIN":77.1,"BAT":78.1,"AR":74.8,"WK":79},"NAT":{"IND":[88.5,87.6,85.8],"ENG":[87.9,88.7,85.9],"SA":[86.5,85.3,85.1],"NZ":[84.7,85.6,84.4],"PAK":[83.7,85.8,84.1],"SL":[78.3,78.5,77.7],"WI":[79.8,78.5,79.8],"AFG":[80.5,80.7,82.5],"BAN":[81.6,80.5,79.9],"IRE":[75.9,77,78.7],"ZIM":[78.7,77.4,77.7],"SCO":[75.6,77,78.5],"NED":[75.7,76.1,75.5],"NEP":[78.3,78.4,77.4],"USA":[73.9,74.5,75.6],"CAN":[75.3,75.9,76],"NAM":[75.1,75.8,76.6],"OMA":[75.2,75.7,75.9],"UAE":[75.6,76.2,75.3]},"DOM_SD":{"PACE":3.82,"SPIN":3.83,"BAT":5.26,"AR":3.64,"WK":3.62},"TAIL":{"dom":{"PACE":50.9,"SPIN":49.6},"intl":{"PACE":46.4,"SPIN":46.5}}});
 // Fictional domestic squads use the authentic role mix (more front-line quicks, fewer top-order batters).
 const ECO_SQUAD_TEMPLATE337=Object.freeze(['OPEN','OPEN','OPEN','MID','MID','MID','MID','WK','WK','BAR','BAR','BWAR','PACE','PACE','PACE','PACE','PACE','SEAM','OFF','SPIN2']);
+const ECO_TAIL_GAIN337=2,ECO_TAIL_MAX337=20,ECO_TAIL_DEV337=.8;
 const ECO_TUNE337={natIntakeGap:3,natIntakeGain:1.5,natAdjMax:8,turnoverAge:31,turnoverMax:3,turnoverTrigger:.75,domGain:1.5,domAdjMax:8};
 function eco337On(){return !!(game&&game.eco337)&&!globalThis.ECO337_DISABLE;}
 function ecoM337(p){return mean(FMT_LIST.map(f=>overall(p,f)));}
@@ -7987,6 +7992,10 @@ function ecoShift337(p,d,withPot=true){
  if(p.sk.keep>40)p.sk.keep=clamp(Math.round(p.sk.keep+d),15,99);
  if(withPot)p.pot=boundedPotential(p,p.pot+d);
 }
+function ecoBatShift337(p,d){d=Math.round(d);if(!d)return;['tech','temp','power','rot'].forEach(k=>p.sk[k]=clamp(Math.round(p.sk[k]+d),15,99));}
+function ecoScope337(p){return TEAM_DEFS.some(t=>t.id===p.teamId)?'dom':String(p.teamId||'').startsWith('X_')?'intl':null;}
+function ecoTailLevels337(){const by={};for(const p of Object.values(game.players)){if(p.retired||p.prospect)continue;const sc=ecoScope337(p),g=group(p);if(!sc||!['PACE','SPIN'].includes(g))continue;(by[sc+'|'+g]=by[sc+'|'+g]||[]).push(batRating(p,'FC'));}return Object.fromEntries(Object.entries(by).map(([k,v])=>[k,mean(v)]));}
+function ecoTailIntake337(p,sc){if(!eco337On()||!p)return;const g=group(p);if(!['PACE','SPIN'].includes(g))return;const adj=game.eco337.tailAdj?.[sc+'|'+g]??0;if(Math.abs(adj)>=.5)ecoBatShift337(p,adj);}
 function ecoDomPlayers337(){return Object.values(game.players).filter(p=>!p.retired&&!p.prospect&&TEAM_DEFS.some(t=>t.id===p.teamId));}
 function ecoDomLevels337(){const by={};for(const p of ecoDomPlayers337()){const g=group(p);(by[g]=by[g]||[]).push(ecoM337(p));}return Object.fromEntries(Object.entries(by).map(([g,v])=>[g,mean(v)]));}
 function ecoNatPool337(nat){const tid='X_'+nat;return Object.values(game.players).filter(p=>!p.retired&&nationalMember(p,tid));}
@@ -7999,6 +8008,7 @@ function ecoAlignNew337(){
   for(const [g,a] of Object.entries(ECO_ANCHOR337.DOM)){if(lv[g]==null)continue;const ps=ecoDomPlayers337().filter(p=>group(p)===g),ms=ps.map(ecoM337),mu=mean(ms),sd=Math.sqrt(mean(ms.map(x=>(x-mu)**2)))||1,tsd=ECO_ANCHOR337.DOM_SD?.[g]??sd,ratio=pass===0?clamp(tsd/sd,.5,1.5):1;
    ps.forEach((p,i)=>{const d=clamp(a+(ms[i]-mu)*ratio-ms[i],-14,14);if(Math.abs(d)>=.5)ecoShift337(p,d);});}
   for(const nat of Object.keys(ECO_ANCHOR337.NAT)){const sq=ecoNatPool337(nat),lvl=ecoNatLevel337(nat,sq),t=ecoNatTarget337(nat);if(lvl==null||t==null)continue;const d=clamp(t-lvl,-12,12);if(Math.abs(d)<.5)continue;sq.forEach(p=>ecoShift337(p,d));}
+  const tl=ecoTailLevels337();for(const [k,v] of Object.entries(tl)){const [sc,g]=k.split('|'),a=ECO_ANCHOR337.TAIL?.[sc]?.[g];if(a==null)continue;const d=clamp(a-v,-12,12);if(Math.abs(d)<.5)continue;Object.values(game.players).filter(p=>!p.retired&&!p.prospect&&ecoScope337(p)===sc&&group(p)===g).forEach(p=>ecoBatShift337(p,d));}
  }
  game.eco337.aligned=game.year;
 }
@@ -8009,7 +8019,7 @@ function ecoNatIntakeBase337(nat,fallback){
  const adj=game.eco337.natAdj?.[nat]??0;return t-ECO_TUNE337.natIntakeGap+adj;
 }
 function ecoDomIntake337(p){
- if(!eco337On()||!p)return;const adj=game.eco337.domAdj?.[group(p)]??0;if(Math.abs(adj)>=.5)ecoShift337(p,adj);
+ if(!eco337On()||!p)return;const adj=game.eco337.domAdj?.[group(p)]??0;if(Math.abs(adj)>=.5)ecoShift337(p,adj);ecoTailIntake337(p,'dom');
 }
 // Offseason: measure every pool against its anchor, set intake adjustments, and let national selectors move on
 // from declining veterans when a nation has fallen below its reference level.
@@ -8027,8 +8037,12 @@ function ecoOffseason337(rep){
  }
  const lv=ecoDomLevels337();
  for(const [g,a] of Object.entries(ECO_ANCHOR337.DOM)){if(lv[g]==null)continue;E.domAdj[g]=clamp(T.domGain*(a-lv[g]),-T.domAdjMax,T.domAdjMax);log.dom[g]={level:+lv[g].toFixed(2),target:a,adj:+E.domAdj[g].toFixed(2)};}
+ E.tailAdj=E.tailAdj||{};const tl=ecoTailLevels337();log.tail={};
+ for(const [k,v] of Object.entries(tl)){const [sc,g]=k.split('|'),a=ECO_ANCHOR337.TAIL?.[sc]?.[g];if(a==null)continue;E.tailAdj[k]=clamp(ECO_TAIL_GAIN337*(a-v),-ECO_TAIL_MAX337,ECO_TAIL_MAX337);log.tail[k]={level:+v.toFixed(2),target:a,adj:+E.tailAdj[k].toFixed(2)};}
  E.history=(E.history||[]).filter(x=>x.year!==game.year).concat(log).slice(-30);
+ const before=new Set(Object.keys(game.players));
  Object.keys(NATION_STRENGTH).forEach(n=>{try{ensureIntlSquad(n);}catch(e){}});
+ for(const [id,p] of Object.entries(game.players)){if(!before.has(id)&&!p.retired&&ecoScope337(p)==='intl')ecoTailIntake337(p,'intl');}
 }
 // END B337 ECOSYSTEM ANCHOR
 
@@ -13573,7 +13587,7 @@ function developPlayer(p) {
   if (grp === 'BAT' || grp === 'WK') bat.forEach(k => bump(k, g > 0 ? batM : 1));
   if (grp === 'WK') bump('keep', 1);
   if (grp === 'AR') { bat.forEach(k => bump(k, g > 0 ? batM : 1)); if (canBowl(p)) bowl.forEach(k => bump(k, g > 0 ? bowlM : 1)); }
-  if (grp === 'PACE' || grp === 'SPIN') { bowl.forEach(k => bump(k, g > 0 ? bowlM : 1)); if (isPace(p) && p.age >= 36 && g < -1.4) p.sk.bowl = clamp(p.sk.bowl - 1, 15, 99); }
+  if (grp === 'PACE' || grp === 'SPIN') { bowl.forEach(k => bump(k, g > 0 ? bowlM : 1)); if (g > 0 && eco337On()) bat.forEach(k => bump(k, batM * ECO_TAIL_DEV337)); if (isPace(p) && p.age >= 36 && g < -1.4) p.sk.bowl = clamp(p.sk.bowl - 1, 15, 99); }
   bump('field', 0.6);
   if (g < 0) p.sk.stamina = clamp(p.sk.stamina - randInt(0, 2), 15, 99);
   if (p.age >= 27) p.pot = boundedPotential(p, p.pot - 1);
