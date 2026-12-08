@@ -1571,7 +1571,7 @@ body.live-mode .actbar{display:none}
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
 let engineCache305 = null;
-const BUILD = { version: 'v0.9.286 Build 317A.D1.B3 test', title: 'Ecosystem anchor and engine update 5 (engine test mode)', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.288 Build 317A.D1.B3 test', title: 'Ecosystem anchor and engine update 7 (engine test mode)', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -4238,7 +4238,7 @@ function bowlingStages313(input){
  const lateral=lim(targetX+normal('lateral')*sigma,-1.8,1.8),pitchLength=lim(targetLength+normal('lengthError')*(.35+2.0*(1-acc))*(1+.3*fatigue),0,15);
  const base=({RF:141,LF:141,RFM:130,LFM:130,RM:116,OB:85,LB:83,SLA:84})[t]??110;
  const speed=lim(base+(skill-.6)*10+normal('speed')*(spin?3:4)-(variation==='slower'?18:variation==='cutter'?8:0)+(variation==='quicker'?7:0)-5*fatigue-4*(1-fitness),spin?65:80,spin?105:160);
- const fresh=Math.max(0,1-b.ballAgeOvers/35),green=(b.pitch==='green'?1.35:b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
+ const fresh=Math.max(0,1-b.ballAgeOvers/(b.swingLife336??35)),green=(b.pitch==='green'?1.35:b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
  const dry=(['dry','cracked'].includes(b.pitch)?1.4:b.pitch==='green'?.75:1)*(b.turnRes336??1);
  const hand=input.batter.hand==='L'?-1:1,arm=['LF','LFM','SLA'].includes(t)?-1:1;
  const spinSign=(t==='OB'? -1:1)*(variation==='googly'?-1:1)*hand;
@@ -6000,7 +6000,7 @@ function bowlingStagesD1B1(input){
  const pitchLength=lim(targetLength+dn('lengthErrorScatter')*(.35+2.0*(1-acc))*(1+.3*fatigue),0,15);
  const base=({RF:141,LF:141,RFM:130,LFM:130,RM:116,OB:85,LB:83,SLA:84})[t]??110;
  const speed=lim(base+(skill-.6)*10+dn('speedScatter')*(spin?3:4)-(variation==='slower'?18:variation==='cutter'?8:0)+(variation==='quicker'?7:0)-5*fatigue-4*(1-fitness),spin?65:80,spin?105:160);
- const fresh=Math.max(0,1-b.ballAgeOvers/35),green=(b.pitch==='green'?1.35:b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
+ const fresh=Math.max(0,1-b.ballAgeOvers/(b.swingLife336??35)),green=(b.pitch==='green'?1.35:b.pitch==='flat'?.7:1)*(b.seamRes336??1),cloud=['overcast','showers'].includes(b.sky)?1.15:1;
  const dry=(['dry','cracked'].includes(b.pitch)?1.4:b.pitch==='green'?.75:1)*(b.turnRes336??1);
  const hand=input.batter.hand==='L'?-1:1,arm=['LF','LFM','SLA'].includes(t)?-1:1;
  const spinSign=(t==='OB'? -1:1)*(variation==='googly'?-1:1)*hand;
@@ -6319,8 +6319,8 @@ const previewMatchDeliveryD1B2=(()=>{
 // END D1.B2 DEVELOPMENT BLOCK
 // BEGIN D1.B3 DEVELOPMENT BLOCK
 // D1 Revision 1.1 section 8: contact from bat-ball geometry; stumps and pads by ballistic geometry; legacy law logic unchanged.
-const D1_B3_PARAMETERS=freezeEvent311({"attackAdjustLoss":0.15,"contactAcrossM":0.8,"contactBackM":0.4,"contactFrontM":1.2,"cordonKeeperDiveM":1.5,"cordonKeeperReactS":0.12,"cordonSlipDiveM":0.2,"cordonSlipReactS":0.25,"corridorHiM":0.35,"corridorIndecision":0.03,"corridorLoM":0.05,"edgeBearingNoiseDeg":16,"edgeFineDeg":4,"edgeM":0.054,"edgeSpeedThick":0.3,"edgeSpeedThin":0.55,"edgeWideDeg":50,"etaZScale":0.5,"frictionPace":0.85,"frictionSpin":0.8,"insideEdgeDeflectMaxDeg":45,"insideEdgeDeflectMinDeg":3,"insideEdgeDeflectNoise":0.5,"keeperUpM":6,"lateLeaveM":0.2,"lateLeaveSpinM":0.5,"middleXM":0.05,"middleZM":0.08,"missM":0.09,"padCorridors":{"across":[-0.3,0.2,1.2],"back":[-0.15,0.08,0.7],"front":[-0.2,0.12,1.8],"still":[-0.18,0.1,0.5]},"padCushion":0.6,"padHeightM":0.85,"rIntercept":0.5,"releaseDistanceM":19.0,"releaseHeightMediumM":2.1,"releaseHeightPaceM":2.2,"releaseHeightSpinM":1.9,"restitutionPace":0.5,"restitutionSpin":0.45,"rollingHeightM":0.03,"stanceJitterM":0.04,"timingXWeight":0.4,"timingZWeight":0.9,"wideLegFCM":0.55,"wideLegLOM":0.3,"wideOffFCM":0.95,"wideOffLOM":0.8,"yorkerNoBounceM":0.35});
-const D1_B3_PARAMETER_SET_SHA256="f6617c2714d2f7a32c0b194c83a806226eb0487a7150172a35be5251d826f239";
+const D1_B3_PARAMETERS=freezeEvent311({"attackAdjustLoss":0.15,"contactAcrossM":0.8,"contactBackM":0.4,"contactFrontM":1.2,"cordonKeeperDiveM":1.5,"cordonKeeperReactS":0.12,"cordonSlipDiveM":0.2,"cordonSlipReactS":0.25,"corridorHiM":0.35,"corridorIndecision":0.07,"corridorLoM":0.05,"edgeBearingNoiseDeg":16,"edgeFineDeg":4,"edgeM":0.054,"edgeSpeedThick":0.3,"edgeSpeedThin":0.55,"edgeWideDeg":50,"etaZScale":0.5,"frictionPace":0.85,"frictionSpin":0.8,"insideEdgeDeflectMaxDeg":45,"insideEdgeDeflectMinDeg":3,"insideEdgeDeflectNoise":0.5,"keeperUpM":6,"lateLeaveM":0.2,"lateLeaveSpinM":0.5,"middleXM":0.05,"middleZM":0.08,"missM":0.09,"padCorridors":{"across":[-0.33,0.22,1.2],"back":[-0.18,0.1,0.7],"front":[-0.24,0.15,1.8],"still":[-0.21,0.12,0.5]},"padCushion":0.6,"padHeightM":0.85,"rIntercept":0.5,"releaseDistanceM":19.0,"releaseHeightMediumM":2.1,"releaseHeightPaceM":2.2,"releaseHeightSpinM":1.9,"restitutionPace":0.5,"restitutionSpin":0.45,"rollingHeightM":0.03,"stanceJitterM":0.04,"timingXWeight":0.4,"timingZWeight":0.9,"wideLegFCM":0.55,"wideLegLOM":0.3,"wideOffFCM":0.95,"wideOffLOM":0.8,"yorkerNoBounceM":0.35});
+const D1_B3_PARAMETER_SET_SHA256="b188eda3d01f1e82ea6a944a1486d82461a9093897de227e010ecfdcb10cd4b9";
 function d1B3U(seed,label){let x=(hash01('d1.b3:'+seed+':'+label)*4294967296)>>>0;x=Math.imul(x^(x>>>16),0x7feb352d);x=Math.imul(x^(x>>>15),0x846ca68b);const v=((x^(x>>>16))>>>0)/4294967296;return Math.min(1-1e-9,Math.max(1e-9,v));}
 function d1B3N(seed,label){return Math.sqrt(-2*Math.log(d1B3U(seed,label+'a')))*Math.cos(2*Math.PI*d1B3U(seed,label+'b'));}
 // Ballistic model. Returns height (m) of the ball at distance dist (m) in front of the stumps, plus helpers.
@@ -6539,7 +6539,7 @@ function fieldingStageD1B3(input,flight,law){
  const finalCompleted=opportunity&&!wicketBroken?attempted:completed;
  return result(hit,null,{completed:finalCompleted,attempted,returnTimeS:round(decision?.time??Math.min(...returns.map(e=>e.time))),thrower:collector.id,receivingEnd:decision?.end??null,runOutOpportunity:opportunity,throwOnTarget:onTarget,atRiskBatterId:opportunity?decision.runner.id:null,directHit,receiverId:receiverReady&&!directHit?receiver.p.id:null,wicketBroken,dismissedBatterId:wicketBroken?decision.runner.id:null,arrivalMarginS:decision?round(decision.margin):null,runnerArrivalS:attempted?runners.map(p=>({id:p.id,timeS:round(arrival(p,attempted))})):[]});
 }
-const D1_B3_COMBINED_SHA256="7efe480721659f3292d518cbf5ef5d57cd4b26d1a35a4d2638e873733a67a258";
+const D1_B3_COMBINED_SHA256="9e820fc36bb3aaae480821e80b96a147b6fc53d14455b271390bb87183856999";
 function evaluateStagesD1B3(input){
  const b1=bowlingStagesD1B1(input),bowling={...b1,delivery:{...b1.delivery,heightAtStumpsM:Math.round(d1HeightAt(b1.delivery,0)*1000)/1000}},batting=battingStageD1B3(input,bowling),initial=deliveryLawsD1B3(input,bowling,batting,{}),p=initial.physical,law=initial.legality;
  const fielders=input.fieldingInput.fielders.map(f=>{const r=Math.hypot(f.xM,f.yM),a=Math.atan2(f.xM,f.yM);if(r<20)return f;const scale=boundaryRadius317A2(input.fieldingInput.venuePhysics,a)/boundaryRadius3163(input.fieldingInput.venuePhysics,a);return {...f,xM:f.xM*scale,yM:f.yM*scale};});
@@ -6662,7 +6662,7 @@ function stagedTrace3161(M,inn,ev,sc,conceded,before){
  for(const st of [...set])callObserver3062(st,{...trace,sequence:++st.sequence});
 }
 // BEGIN D1 ENGINE TEST MODE (Claude). Opt-in career setting game.d1Test336; applies only to the user's team's matches.
-const D1_TEST_TUNING336={ppRampOvers:3,ph:{FC:{new:0,old:0},OD:{pp:.3,middle:.35,death:.6},T20:{pp:.25,middle:.05,death:.82}},seamK:3.0,turnK:2.0,batK:1.0,drive:{FC:1,OD:.95,T20:1.01},legBye:{FC:.14,OD:.16,T20:.16},byeMiss:.6,runBye:{FC:0,OD:.04,T20:.06}};
+const D1_TEST_TUNING336={settleHead:{FC:10,OD:8,T20:8},swingLife:{FC:35,OD:14,T20:8},ppRampOvers:3,ph:{FC:{new:0,old:0},OD:{pp:.3,middle:.35,death:.6},T20:{pp:.25,middle:.05,death:.82}},seamK:3.0,turnK:2.0,batK:0.6,drive:{FC:1.05,OD:.97,T20:1.01},legBye:{FC:.14,OD:.16,T20:.16},byeMiss:.6,runBye:{FC:0,OD:.04,T20:.06}};
 function d1TestOn336(M){if(M.d1Test336===undefined)M.d1Test336=!!(game&&game.d1Test336&&(isUserTeam(M.home)||isUserTeam(M.away)));return M.d1Test336;}
 function d1TestBall336(M,inn,batter,bowler,ctx,sc){
  M.d1Idx336=(M.d1Idx336||0)+1;
@@ -6682,7 +6682,7 @@ function d1TestBall336(M,inn,batter,bowler,ctx,sc){
  const cf=k=>{try{return M.cond?condFactor(M,k):1;}catch(e){return 1;}},base=k=>(PITCHES[pk]?.[k]??1)*(SKIES[sk]?.[k]??1);
  const paceRes=Math.max(.8,Math.min(1.25,cf('pace')/base('pace'))),spinRes=Math.max(.8,Math.min(1.25,cf('spin')/base('spin'))),batF=Math.max(.8,Math.min(1.25,cf('bat')));
  const ci=compactInput317A2(src,{...state,profile:RESOLUTION_PROFILE317A2},intent),cal=CALIBRATION317A62[fm],drive=TM.drive[fm]*Math.pow(batF,TM.batK);
- const input={...ci,bowlingInput:{...ci.bowlingInput,seamRes336:Math.pow(paceRes,TM.seamK),turnRes336:Math.pow(spinRes,TM.turnK)},calibration317A62:{...cal,drive:cal.drive*drive,defence:cal.defence*Math.pow(batF,TM.batK)}};
+ const head=TM.settleHead[fm]||0;const input={...ci,battingInput:{...ci.battingInput,ballsFaced:(ci.battingInput.ballsFaced||0)+head},bowlingInput:{...ci.bowlingInput,swingLife336:TM.swingLife[fm]||35,seamRes336:Math.pow(paceRes,TM.seamK),turnRes336:Math.pow(spinRes,TM.turnK)},calibration317A62:{...cal,drive:cal.drive*drive,defence:cal.defence*Math.pow(batF,TM.batK)}};
  const stages=evaluateStagesD1B3(input);
  let e=scoreDelivery317A3(state,input,stages).event;
  const L=stages.laws,ph2=L?.physical,h=k=>hash01('d1x336:'+M.fxId+':'+innNo+':'+M.d1Idx336+':'+k);
@@ -7227,9 +7227,11 @@ function rollPitch(fmt, v) {
   if(profile?.weights){
     const keys=['standard','green','flat','dry','cracked'];
     const weights=profile.weights.slice();
-    if(fmt!=='FC'){weights[0]+=weights[4];weights[4]=0;const transfer=Math.round(weights[1]*.2);weights[1]-=transfer;weights[0]+=transfer;}
+    if(fmt!=='FC'&&eco337On()){weights[0]+=weights[4];weights[4]=0;const g=weights[1]*.5,d=weights[3]*.4;weights[1]-=g;weights[3]-=d;weights[0]+=.6*(g+d);weights[2]+=.4*(g+d);}
+    else if(fmt!=='FC'){weights[0]+=weights[4];weights[4]=0;const transfer=Math.round(weights[1]*.2);weights[1]-=transfer;weights[0]+=transfer;}
     return weightedPick(keys.filter((k,i)=>weights[i]>0),k=>weights[keys.indexOf(k)]);
   }
+  if(eco337On()&&v){const dv={green:(v.pace??1)-1,flat:(v.bat??1)-1,dry:(v.spin??1)-1},top=Object.keys(dv).sort((a,b)=>dv[b]-dv[a])[0],lean=profile?.lean??(dv[top]>=.02?top:'standard'),fc=fmt==='FC',w=fc?{standard:5,green:lean==='green'?3.1:1.3,flat:lean==='flat'?3.1:1.3,dry:lean==='dry'?3:1.3,cracked:lean==='dry'?0.95:0.5}:{standard:5,flat:lean==='flat'?3.5:2.5,green:lean==='green'?1.6:0.7,dry:lean==='dry'?1.6:0.7,cracked:0};return weightedPick(Object.keys(w).filter(k=>w[k]>0),k=>w[k]);}
   const w = profile ? {standard:5,green:profile.lean==='green'?3.1:1.8,flat:profile.lean==='flat'?3.1:2,dry:profile.lean==='dry'?3:1.9,cracked:fmt==='FC'?(profile.lean==='dry'?0.95:0.55):0} : { standard:5, green:2 + (v.pace - 1) * 45, flat:2 + (v.bat - 1) * 45, dry:2 + (v.spin - 1) * 45, cracked: fmt === 'FC' ? 0.6 + (v.spin - 1) * 20 : 0 };
   return weightedPick(Object.keys(w), k => Math.max(0.2, w[k]));
 }
