@@ -1571,7 +1571,7 @@ body.live-mode .actbar{display:none}
 
 // §1 BUILD + CONFIGURATION ------------------------------------------------
 let engineCache305 = null;
-const BUILD = { version: 'v0.9.301 Build 317A.D1.B3 RC', title: 'Release candidate: new match engine and engine-based commentary', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
+const BUILD = { version: 'v0.9.303 Build 317A.D1.B3 RC', title: 'Release candidate: new match engine and engine-based commentary', engine: 'C3.1S Ball-by-Ball with Venue Profiles' };
 const SAVE_PREFIX = 'minime_cricket_v01_slot_'; // legacy key name: keep it so existing saves still load
 const SAVE_BACKUP_PREFIX = SAVE_PREFIX + 'backup_';
 // v0.7 lifted the whole rating scale. Player skills sit RATING_SHIFT higher than before and staff
@@ -6669,7 +6669,7 @@ function stagedTrace3161(M,inn,ev,sc,conceded,before){
  for(const st of [...set])callObserver3062(st,{...trace,sequence:++st.sequence});
 }
 // BEGIN D1 MATCH ENGINE (Claude). Default for every match from v0.9.300; career setting game.classicEngine300 restores the classic engine.
-const D1_TEST_TUNING336={newBall:{FC:.55,OD:0,T20:0},loftCarry:{FC:1,OD:.92,T20:.9},runNoise:{FC:1,OD:1.2,T20:1},runMargin:{FC:0,OD:0,T20:.056},loftScale:{FC:.6,OD:.8,T20:.8},setAccel:{FC:0,OD:.35,T20:3.0},greenSeam:1.05,dryTurn:1.25,crackedTurn:1.3,settleHead:{FC:28,OD:12,T20:30},swingLife:{FC:22,OD:14,T20:8},ppRampOvers:1,ph:{FC:{new:0,old:0},OD:{pp:0,middle:.3,death:.8},T20:{pp:-.8,middle:.1,death:1.3}},seamK:3.0,turnK:2.0,batK:0.6,drive:{FC:1.25,OD:.98,T20:1.06},legBye:{FC:.95,OD:.95,T20:.6},byeMiss:.25,softRun:{FC:0,OD:0,T20:.35},lbBody:{FC:.04,OD:.025,T20:0},newCaution:{FC:.5,OD:.2,T20:.8},newCautionBalls:8,compIntent:{TEST:.3,SHIELD:0},compDrive:{TEST:1.15},compMargin:{},tailLift:{FC:.3,OD:0,T20:0},tailRef:60,spinTurn:1,attackAdd:{FC:0,OD:0,T20:0},googlyFreq:.55,deathYorker:.7,deathFull:5,compOverLoss:{SHIELD:.08},friction:{FC:1.55,OD:1,T20:1},deathLoft:{FC:1,OD:1.6,T20:2.6},googlyTurn:.6,vsSpin:{FC:0,OD:-3,T20:0},vsPace:{FC:-5,OD:-3,T20:0},runBye:{FC:0,OD:.02,T20:.06}};
+const D1_TEST_TUNING336={newBall:{FC:.55,OD:0,T20:0},loftCarry:{FC:1,OD:.92,T20:.9},runNoise:{FC:1,OD:1.2,T20:1},runMargin:{FC:0,OD:0,T20:.056},loftScale:{FC:.6,OD:.8,T20:.8},setAccel:{FC:0,OD:.35,T20:3.0},greenSeam:1.05,dryTurn:1.25,crackedTurn:1.3,settleHead:{FC:28,OD:12,T20:30},swingLife:{FC:22,OD:14,T20:8},ppRampOvers:1,ph:{FC:{new:0,old:0},OD:{pp:0,middle:.3,death:.8},T20:{pp:-.8,middle:.1,death:1.3}},seamK:3.0,turnK:2.0,batK:0.6,drive:{FC:1.25,OD:.98,T20:1.06},legBye:{FC:.95,OD:.95,T20:.6},byeMiss:.25,softRun:{FC:0,OD:0,T20:.35},lbBody:{FC:.04,OD:.025,T20:0},newCaution:{FC:.5,OD:.2,T20:.8},newCautionBalls:8,compIntent:{TEST:.3,SHIELD:0},compDrive:{TEST:1.15},compMargin:{},tailLift:{FC:.3,OD:0,T20:0},tailRef:60,spinTurn:1,attackAdd:{FC:0,OD:0,T20:0},googlyFreq:.55,deathYorker:.7,deathFull:5,compOverLoss:{SHIELD:.08},chaseK:{FC:0,OD:.6,T20:.6},chaseLoft:{FC:0,OD:.8,T20:.8},chaseEnd:{FC:0,OD:.8,T20:.8},chasePar:{FC:3,OD:5.5,T20:8},chaseWindow:{FC:0,OD:36,T20:18},chase:{cancel:1,urgency:1,window:{OD:36,T20:24}},friction:{FC:1.55,OD:1,T20:1},deathLoft:{FC:1,OD:1.6,T20:2.6},googlyTurn:.6,vsSpin:{FC:0,OD:-3,T20:0},vsPace:{FC:-5,OD:-3,T20:0},runBye:{FC:0,OD:.02,T20:.06}};
 function d1TestOn336(M){if(M.d1Test336===undefined)M.d1Test336=!(game&&game.classicEngine300);return M.d1Test336;}
 // C1 (Claude): ball-by-ball commentary built from what the new engine actually did. Presentation only: it reads the
 // engine's stage record and draws no random numbers, so match outcomes are unchanged.
@@ -6756,10 +6756,16 @@ function d1Phrase336(ev,v,short){
   if(v.candidate==='lbw'&&v.allowed===false)return pre+'hits the pad, a big appeal for lbw, not out';
   return pre+(v.outsideLeg?'pitches outside leg and hits the pad':!v.inLine?'struck on the pad outside the line':v.arrival>0?'hits the pad, missing off stump':'hits the pad, going down leg');
  }
- if(edge)return pre+(v.contact==='insideEdge'?'inside edge onto the pad':v.contact==='leadingEdge'?'leading edge, safely to '+(to||'the off side'):'outside edge, along the ground to '+(to||'the slips'));
- if(v.contact==='mistimed')return pre+'mistimes the '+noun+(to?' to '+to:'');
+ const near=v.dist<4,behind=v.bearing!=null&&v.bearing>120&&v.bearing<240;
+ if(edge){
+  if(v.contact==='insideEdge')return pre+(near?'inside edge into the ground':behind?'inside edge, and it rolls behind the stumps':'inside edge onto the pad');
+  if(v.contact==='leadingEdge')return pre+'leading edge, safely to '+(to&&pos!=='Keeper'?to:'the off side');
+  return pre+(near?'outside edge into the ground':'outside edge, along the ground to '+(to||'the slips'));
+ }
+ if(v.contact==='mistimed')return pre+'mistimes the '+noun+(near?', and it goes nowhere':to&&pos!=='Keeper'?' to '+to:'');
+ if(near&&pos!=='Bowler')return pre+(def?(v.shot==='digOut'?'digs it out, and it goes nowhere':'defends it into the ground'):'the '+noun+' only finds the ground at the crease');
  if(pos==='Bowler')return pre+obj+' back to the bowler';
- if(pos==='Keeper')return pre+obj+', through to the keeper';
+ if(pos==='Keeper')return pre+obj+', and it trickles behind off the bat';
  return pre+obj+(to?' to '+to:'')+', no run';
 }
 function d1WicketDetail336(how,v){
@@ -6780,6 +6786,28 @@ function d1WicketDetail336(how,v){
  return '';
 }
 
+function d1ShortWicket336(how,v){
+ if(!v)return '';
+ const pos=v.it&&v.it.pos?v.it.pos:'',p=posName336(pos),edge=/edge/i.test(v.contact),[,noun]=shot336(v);
+ if(how==='bowled')return v.playedOn?'dragged on':v.shot==='leave'?'shouldered arms':v.spin&&Math.abs(v.turn)>.06?'beaten by the turn':v.arrival<0.02?'beaten on the inside':'through the gate';
+ if(how==='lbw')return v.shot==='leave'?'no shot offered, trapped in front':'trapped in front playing the '+noun;
+ if(how==='caught behind')return 'edged behind'+(v.keeperUp?', keeper standing up':'');
+ if(how==='caught'){if(pos==='Bowler')return 'caught and bowled, chipped straight back';if(edge&&/slip|gully/i.test(pos))return 'edged to '+p;if(v.contact==='topEdge'||v.contact==='leadingEdge')return (v.contact==='topEdge'?'top edge':'leading edge')+' to '+p;return (v.carry>40?'caught in the deep at ':'caught at ')+p;}
+ if(how==='stumped')return 'beaten'+(v.spin?' in the flight':'')+' and stumped';
+ return '';
+}
+
+function d1Chase336(M,inn){
+ if(M.fmt==='FC'||!inn.target||M.superOver)return 0;
+ const T=D1_TEST_TUNING336.chase||{},F=FORMATS[M.fmt],ballsLeft=Math.max(1,mOvers(M)*6-inn.balls),need=inn.target-inn.runs;
+ if(need<=0)return 0;
+ const req=need/ballsLeft*6,legacy=Math.max(-0.5,Math.min(1.1,(req-F.baseRR)/F.baseRR*0.9));
+ let a=legacy<0?-legacy*(T.cancel??1):0;
+ const win=T.window?.[M.fmt]??(M.fmt==='T20'?24:36),wih=10-inn.wkts;
+ if(ballsLeft<=win)a+=(T.urgency??1)*(0.3+0.9*(win-ballsLeft)/win)*(wih>=4?1:wih>=2?.6:.3);
+ return a;
+}
+function chaseIntent336(M,inn){try{const T=D1_TEST_TUNING336,fm=M.fmt;if(fm==='FC'||!inn||M.innings.length<2||M.innings[M.innings.length-1]!==inn||inn.superOver)return 0;const k=T.chaseK?.[fm]||0,e=T.chaseEnd?.[fm]||0;if(!k&&!e)return 0;const first=M.innings[M.innings.length-2],need=(first.runs||0)+1-(inn.runs||0),limit=6*(M.overs||FORMATS[fm].overs),left=Math.max(1,limit-(inn.balls||0));if(need<=0)return 0;const rrr=6*need/left,par=T.chasePar?.[fm]||8,win=T.chaseWindow?.[fm]||18,inHand=10-(inn.wkts||0);let x=k*Math.min(1,(inn.balls||0)/limit*1.25)*Math.max(-.4,Math.min(2,(rrr-par)/par));if(left<=win&&inHand>=3)x+=e*(1-left/win);return x;}catch(err){return 0;}}
 function d1TestBall336(M,inn,batter,bowler,ctx,sc){
  if(!M.d1Idx336&&M.fmt==='FC'&&M.maxBalls&&(D1_TEST_TUNING336.compOverLoss?.[M.comp]||0)>0)M.maxBalls=Math.max(6,M.maxBalls-6*Math.round(M.maxBalls/6*D1_TEST_TUNING336.compOverLoss[M.comp]));
  M.d1Idx336=(M.d1Idx336||0)+1;
@@ -6793,13 +6821,13 @@ function d1TestBall336(M,inn,batter,bowler,ctx,sc){
  const state=newResolutionState317A3(scope,M.d1Idx336,sc.id,nonId);
  const D1PH=D1_TEST_TUNING336.ph,ph=src.bowlingInput.phase;
  // Engine intent = the phase baseline the staged engine was calibrated with, plus the game's relative tactical intent (tactics, chase pressure).
- const intent=Math.max(-1.5,Math.min(1.5,(M.superOver?1.2:(D1PH[M.fmt]?.[ph]??0)*(ph==='pp'?Math.min(1,inn.overNo/D1_TEST_TUNING336.ppRampOvers):1)+(D1_TEST_TUNING336.setAccel[M.fmt]||0)*Math.min(1,(inn.card[inn.striker]?.b||0)/30))+(Number(src.battingInput.intent)||0)+(D1_TEST_TUNING336.compIntent?.[M.comp]||0)));
+ const intent=Math.max(-1.5,Math.min(1.5,d1Chase336(M,inn)+(M.superOver?1.2:(D1PH[M.fmt]?.[ph]??0)*(ph==='pp'?Math.min(1,inn.overNo/D1_TEST_TUNING336.ppRampOvers):1)+(D1_TEST_TUNING336.setAccel[M.fmt]||0)*Math.min(1,(inn.card[inn.striker]?.b||0)/30))+(Number(src.battingInput.intent)||0)+(D1_TEST_TUNING336.compIntent?.[M.comp]||0)+chaseIntent336(M,inn)));
  // Test-mode match settings (Update 4): venue and pitch-wear conditions, scoring scale, byes and leg byes.
  const TM=D1_TEST_TUNING336,fm=M.fmt,pk=M.cond?.pitch||'standard',sk=M.cond?.days?.[matchDayIndex(M)]?.sky||'sunny';
  const cf=k=>{try{return M.cond?condFactor(M,k):1;}catch(e){return 1;}},base=k=>(PITCHES[pk]?.[k]??1)*(SKIES[sk]?.[k]??1);
  const paceRes=Math.max(.8,Math.min(1.25,cf('pace')/base('pace'))),spinRes=Math.max(.8,Math.min(1.25,cf('spin')/base('spin'))),batF=Math.max(.8,Math.min(1.25,cf('bat')));
  const ci=compactInput317A2(src,{...state,profile:RESOLUTION_PROFILE317A2},intent),cal=CALIBRATION317A62[fm],drive=TM.drive[fm]*(TM.compDrive?.[M.comp]??1)*Math.pow(batF,TM.batK);
- const head=TM.settleHead[fm]||0;const input={...ci,battingInput:{...ci.battingInput,technique:ci.battingInput.technique+(['OB','LB','SLA'].includes(src.bowler.type)?(TM.vsSpin[fm]||0):(TM.vsPace[fm]||0))+(TM.tailLift[fm]||0)*Math.max(0,(TM.tailRef||60)-ci.battingInput.technique),temperament:ci.battingInput.temperament+(TM.tailLift[fm]||0)*Math.max(0,(TM.tailRef||60)-ci.battingInput.temperament),ballsFaced:(ci.battingInput.ballsFaced||0)+head,intent:(ci.battingInput.intent??0)-(TM.newCaution[fm]||0)*Math.max(0,1-(ci.battingInput.ballsFaced||0)/(TM.newCautionBalls||8))},bowlingInput:{...ci.bowlingInput,newBall336:TM.newBall[fm]||0,greenSeam336:TM.greenSeam,dryTurn336:TM.dryTurn,crackedTurn336:TM.crackedTurn,swingLife336:TM.swingLife[fm]||35,seamRes336:Math.pow(paceRes,TM.seamK),turnRes336:(TM.spinTurn??1)*Math.pow(spinRes,TM.turnK)},calibration317A62:{...cal,friction:cal.friction*(TM.friction?.[fm]??1),loftCarry:TM.loftCarry[fm]??1,margin:cal.margin+(TM.runMargin[fm]??0)+(TM.compMargin?.[M.comp]??0),noise:cal.noise*(TM.runNoise[fm]??1),loft:cal.loft*(TM.loftScale[fm]??1)*(ci.bowlingInput?.phase==='death'?(TM.deathLoft?.[fm]??1):1),drive:cal.drive*drive,defence:cal.defence*Math.pow(batF,TM.batK),attack:Math.min(.95,(cal.attack||0)+(TM.attackAdd?.[fm]||0))}};
+ const head=TM.settleHead[fm]||0;const input={...ci,battingInput:{...ci.battingInput,technique:ci.battingInput.technique+(['OB','LB','SLA'].includes(src.bowler.type)?(TM.vsSpin[fm]||0):(TM.vsPace[fm]||0))+(TM.tailLift[fm]||0)*Math.max(0,(TM.tailRef||60)-ci.battingInput.technique),temperament:ci.battingInput.temperament+(TM.tailLift[fm]||0)*Math.max(0,(TM.tailRef||60)-ci.battingInput.temperament),ballsFaced:(ci.battingInput.ballsFaced||0)+head,intent:(ci.battingInput.intent??0)-(TM.newCaution[fm]||0)*Math.max(0,1-(ci.battingInput.ballsFaced||0)/(TM.newCautionBalls||8))},bowlingInput:{...ci.bowlingInput,newBall336:TM.newBall[fm]||0,greenSeam336:TM.greenSeam,dryTurn336:TM.dryTurn,crackedTurn336:TM.crackedTurn,swingLife336:TM.swingLife[fm]||35,seamRes336:Math.pow(paceRes,TM.seamK),turnRes336:(TM.spinTurn??1)*Math.pow(spinRes,TM.turnK)},calibration317A62:{...cal,friction:cal.friction*(TM.friction?.[fm]??1),loftCarry:TM.loftCarry[fm]??1,margin:cal.margin+(TM.runMargin[fm]??0)+(TM.compMargin?.[M.comp]??0),noise:cal.noise*(TM.runNoise[fm]??1),loft:cal.loft*(TM.loftScale[fm]??1)*(ci.bowlingInput?.phase==='death'?(TM.deathLoft?.[fm]??1):1)*(1+(TM.chaseLoft?.[fm]||0)*Math.max(0,chaseIntent336(M,inn))),drive:cal.drive*drive,defence:cal.defence*Math.pow(batF,TM.batK),attack:Math.min(.95,(cal.attack||0)+(TM.attackAdd?.[fm]||0))}};
  const stages=evaluateStagesD1B3(input);
  let e=scoreDelivery317A3(state,input,stages).event;
  if(e)e={...e,view336:d1View336(stages,src)};
@@ -7191,6 +7219,8 @@ function shotPhrase(inn, ev, bowler, r) {
 }
 function shortComm(M, inn, ev, bowler, batter, sc) {
   if(ev.field303?.type==='drop'||ev.field303?.type==='missedStumping')return ev.text;
+  if (ev.wkt && ev.d1v336 && ev.wkt !== 'run out') { const oc = ev.outId && ev.outId !== batter.id ? inn.card.find(x => x.id === ev.outId) : sc; const d = d1ShortWicket336(ev.wkt, ev.d1v336); return `${commentaryPlayerName(P(oc.id))} ${dismissText(oc.out)} ${oc.r} (${oc.b})${ev.runs?` · ${ev.runs} completed runs`:''}`+(d?' · '+d:''); }
+  if (ev.wkt && ev.d1v336 && ev.outId && ev.outId !== batter.id) { const oc = inn.card.find(x => x.id === ev.outId); if (oc) return `${commentaryPlayerName(P(oc.id))} ${dismissText(oc.out)} ${oc.r} (${oc.b}), non-striker`+(ev.presentation310?.dismissal?' · '+presentationDismissal310(ev.presentation310):''); }
   if (ev.wkt) return `${commentaryPlayerName(batter)} ${dismissText(sc.out)} ${sc.r} (${sc.b})${ev.runs?` · ${ev.runs} completed runs`:''}`+(ev.presentation310?.dismissal?' · '+presentationDismissal310(ev.presentation310):'');
   if (ev.extra === 'wd') return ev.runs > 1 ? 'Wide, runs away for five' : 'Wide';
   if (ev.extra === 'nb') return 'No-ball' + (ev.bat ? `, ${ev.bat} off the bat` : '');
